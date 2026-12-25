@@ -15,6 +15,8 @@ WINDOWS10_RELEASE="22H2"
 WINDOWS10_ICON_THEME="FLASH-Windows10-Light"
 WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
+WINDOWS10_CURSOR_SOURCE_COMMIT="79d13bb90eb9346a40a2da5a1f5cb24cb919f256"
+WINDOWS10_CURSOR_SOURCE_URL="https://codeload.github.com/yeyushengfan258/Win10OS-cursors/tar.gz/${WINDOWS10_CURSOR_SOURCE_COMMIT}"
 WINDOWS10_DEFAULT_WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows10-default-hero-4k.jpg"
 WINDOWS10_DEFAULT_WALLPAPER_URL="https://www.sunjw.us/blog/wp-content/uploads/2018/11/img0_3840x2160.jpg"
 WINDOWS10_DEFAULT_WALLPAPER_MIRROR="https://www.deskmodder.de/blog/wp-content/uploads/2017/03/win10.jpg"
@@ -888,12 +890,15 @@ WINDOWS10ICONLIST
 
 write_windows10_cursor_theme() {
   local root="$HOME/.local/share/icons/$WINDOWS10_CURSOR_THEME"
+  local cursor_dir="$root/cursors"
   local env_dir="$HOME/.config/environment.d"
   local env_file="$env_dir/90-flash-windows10-cursor.conf"
-  local xrdb_tmp
+  local xrdb_tmp download_dir archive source_root cursor_count item resolved
+  local cursor_pack_ready=0
 
   # Do not follow user-controlled symlinks while writing theme or session files.
-  if [[ -L "$root" || -L "$root/index.theme" ]]; then
+  if [[ -L "$root" || -L "$root/index.theme" || -L "$cursor_dir" ||
+        -L "$root/THIRD_PARTY_LICENSE" ]]; then
     warn "Refusing to overwrite a symbolic-link Windows 10 cursor theme path: $root"
     return 0
   fi
@@ -902,14 +907,92 @@ write_windows10_cursor_theme() {
     return 0
   fi
 
-  install -d -m 0700 "$root" "$env_dir"
-  cat > "$root/index.theme" <<'WINDOWS10CURSORS'
+  install -d -m 0700 "$root" "$cursor_dir" "$env_dir"
+
+  # Prefer the real Win10OS Xcursor pack, pinned to an immutable upstream
+  # commit. The precompiled assets avoid build dependencies such as librsvg
+  # and xcursorgen and work with Xcursor on X11 and supported Wayland sessions.
+  if [[ -s "$cursor_dir/default" && -e "$cursor_dir/left_ptr" &&
+        -e "$cursor_dir/text" && -e "$cursor_dir/watch" &&
+        -e "$cursor_dir/hand2" && -e "$cursor_dir/bottom_right_corner" ]]; then
+    cursor_count="$(find "$cursor_dir" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -print | wc -l | tr -d '[:space:]')"
+    [[ "$cursor_count" =~ ^[0-9]+$ ]] && (( cursor_count >= 80 )) && cursor_pack_ready=1
+  fi
+
+  if (( ! cursor_pack_ready )) && command -v tar >/dev/null 2>&1 &&
+     { command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1; }; then
+    download_dir="$(mktemp -d "${TMPDIR:-/tmp}/flash-win10-cursors.XXXXXX")" || download_dir=""
+    if [[ -n "$download_dir" ]]; then
+      archive="$download_dir/win10os-cursors.tar.gz"
+      source_root="$download_dir/source"
+      install -d -m 0700 "$source_root"
+      if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 2 --connect-timeout 10 --max-time 120 \
+          --proto '=https' --tlsv1.2 "$WINDOWS10_CURSOR_SOURCE_URL" -o "$archive" >/dev/null 2>&1 || true
+      else
+        wget --https-only --tries=2 --timeout=45 -O "$archive" "$WINDOWS10_CURSOR_SOURCE_URL" >/dev/null 2>&1 || true
+      fi
+
+      if [[ -s "$archive" ]] &&
+         tar -xzf "$archive" -C "$source_root" --strip-components=1 >/dev/null 2>&1 &&
+         [[ -s "$source_root/LICENSE" && -s "$source_root/dist/cursors/default" &&
+            -e "$source_root/dist/cursors/left_ptr" &&
+            -e "$source_root/dist/cursors/text" &&
+            -e "$source_root/dist/cursors/watch" &&
+            -e "$source_root/dist/cursors/hand2" &&
+            -e "$source_root/dist/cursors/bottom_right_corner" ]]; then
+        cursor_count="$(find "$source_root/dist/cursors" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -print | wc -l | tr -d '[:space:]')"
+        if [[ "$cursor_count" =~ ^[0-9]+$ ]] && (( cursor_count >= 80 )); then
+          # Refuse archive symlinks that resolve outside the cursor directory.
+          cursor_pack_ready=1
+          while IFS= read -r -d '' item; do
+            resolved="$(realpath -m -- "$item" 2>/dev/null || true)"
+            case "$resolved" in
+              "$source_root/dist/cursors/"*) ;;
+              *) cursor_pack_ready=0; break ;;
+            esac
+          done < <(find "$source_root/dist/cursors" -mindepth 1 -maxdepth 1 -type l -print0)
+
+          if (( cursor_pack_ready )); then
+            rm -rf -- "$cursor_dir"
+            install -d -m 0755 "$cursor_dir"
+            cp -a -- "$source_root/dist/cursors/." "$cursor_dir/"
+            cp -- "$source_root/LICENSE" "$root/THIRD_PARTY_LICENSE"
+            chmod 0644 "$root/THIRD_PARTY_LICENSE"
+            info "Installed the pinned Win10OS cursor pack ($cursor_count cursor names, upstream commit $WINDOWS10_CURSOR_SOURCE_COMMIT)."
+          fi
+        fi
+      fi
+      rm -rf -- "$download_dir"
+    fi
+  fi
+
+  if [[ -s "$cursor_dir/default" && -e "$cursor_dir/left_ptr" &&
+        -e "$cursor_dir/text" && -e "$cursor_dir/watch" &&
+        -e "$cursor_dir/hand2" && -e "$cursor_dir/bottom_right_corner" ]]; then
+    cursor_count="$(find "$cursor_dir" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -print | wc -l | tr -d '[:space:]')"
+    [[ "$cursor_count" =~ ^[0-9]+$ ]] && (( cursor_count >= 80 )) && cursor_pack_ready=1
+  fi
+
+  if (( cursor_pack_ready )); then
+    cat > "$root/index.theme" <<'WINDOWS10CURSORS'
 [Icon Theme]
 Name=FLASH Windows 10 Cursors
-Comment=Windows-style white pointer with dark outline, using installed DMZ/Adwaita cursor assets
+Comment=Win10OS Cursors by yeyushengfan258; GPL-3.0; pinned upstream cursor artwork
+Inherits=Adwaita
+WINDOWS10CURSORS
+    chmod 0644 "$root/index.theme"
+  else
+    cat > "$root/index.theme" <<'WINDOWS10CURSORS'
+[Icon Theme]
+Name=FLASH Windows 10 Cursors
+Comment=Offline fallback using installed white-pointer assets; Win10OS pack download unavailable
 Inherits=DMZ-White,Adwaita
 WINDOWS10CURSORS
-  chmod 0644 "$root/index.theme"
+    chmod 0644 "$root/index.theme"
+    warn "The actual Windows 10 cursor pack could not be downloaded; using the installed DMZ-White/Adwaita pointer fallback."
+  fi
+
   cat > "$env_file" <<EOF
 XCURSOR_THEME=$WINDOWS10_CURSOR_THEME
 XCURSOR_SIZE=$WINDOWS10_CURSOR_SIZE
@@ -934,7 +1017,11 @@ EOF
 
   export XCURSOR_THEME="$WINDOWS10_CURSOR_THEME"
   export XCURSOR_SIZE="$WINDOWS10_CURSOR_SIZE"
-  info "Windows-style cursor preference installed (theme=$WINDOWS10_CURSOR_THEME, size=$WINDOWS10_CURSOR_SIZE)."
+  if (( cursor_pack_ready )); then
+    info "Windows 10 cursor artwork is active (theme=$WINDOWS10_CURSOR_THEME, size=$WINDOWS10_CURSOR_SIZE)."
+  else
+    info "Windows-style cursor fallback is active (theme=$WINDOWS10_CURSOR_THEME, size=$WINDOWS10_CURSOR_SIZE)."
+  fi
 }
 
 apply_xfce_desktop_icons() {

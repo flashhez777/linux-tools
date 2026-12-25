@@ -158,5 +158,34 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             self.assertIn(value.lower(), self.readme.lower())
 
 
+    def test_windows_10_cursor_theme_contains_real_pointer_assets_not_only_inheritance(self):
+        for value in (
+            "WINDOWS10_CURSOR_SOURCE_COMMIT",
+            "79d13bb90eb9346a40a2da5a1f5cb24cb919f256",
+            "codeload.github.com/yeyushengfan258/Win10OS-cursors",
+            "dist/cursors",
+            "LICENSE",
+            "FLASH-Windows10-Cursors",
+            "left_ptr",
+            "default",
+            "text",
+            "watch",
+            "hand2",
+            "bottom_right_corner",
+            "Win10OS Cursors",
+            "GPL-3.0",
+            "Inherits=Adwaita",
+        ):
+            self.assertIn(value, self.source)
+
+        self.assertIn("The actual Windows 10 cursor pack could not be downloaded", self.source)
+        self.assertIn("Inherits=DMZ-White,Adwaita", self.source)
+
+
+    def test_cursor_update_keeps_required_xfce_desktop_helpers(self):
+        for helper in ("apply_xfce_desktop_icons", "choose_existing_icon_theme"):
+            self.assertIn(helper + "() {", self.source)
+
+
 if __name__ == "__main__":
     unittest.main()
