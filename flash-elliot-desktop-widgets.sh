@@ -1093,7 +1093,7 @@ purge_apt_dependencies() {
 
   log "Purging ${#planned[@]} verified FLASH-owned APT package(s) with root privileges..."
   if DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' \
-      purge -y --no-auto-remove "${candidates[@]}"; then
+      purge -y --no-auto-remove "${planned[@]}"; then
     log 'APT package purge completed without autoremove.'
   else
     status=$?
