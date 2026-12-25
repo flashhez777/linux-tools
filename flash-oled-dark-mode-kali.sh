@@ -844,7 +844,7 @@ install_windows10_icon_base() {
     return 0
   fi
 
-  temporary="$(mktemp -d "\${TMPDIR:-/tmp}/flash-we10x-icons.XXXXXX")" || return 1
+  temporary="$(mktemp -d "${TMPDIR:-/tmp}/flash-we10x-icons.XXXXXX")" || return 1
   archive="$temporary/we10x-icon-theme.tar.gz"
   if command -v curl >/dev/null 2>&1; then
     curl --fail --location --silent --show-error --retry 3 \
@@ -871,6 +871,11 @@ install_windows10_icon_base() {
     rm -rf -- "$temporary"
     return 1
   }
+  if ! tar -tzf "$archive" | awk 'BEGIN { bad=0 } /^\\// { bad=1 } /(^|\\/)\\.\\.?($|\\/)/ { bad=1 } END { exit bad }'; then
+    warn "The icon archive contains an absolute or traversal path; refusing extraction."
+    rm -rf -- "$temporary"
+    return 1
+  fi
   tar -xzf "$archive" -C "$temporary" || {
     warn "Could not extract the pinned icon theme archive."
     rm -rf -- "$temporary"
@@ -881,13 +886,13 @@ install_windows10_icon_base() {
   mapfile -t index_files < <(
     find "$temporary" -mindepth 3 -maxdepth 3 -type f -path '*/src/index.theme' -print
   )
-  if (("\${#index_files[@]}" != 1)); then
+  if (("${#index_files[@]}" != 1)); then
     warn "Icon archive did not contain exactly one src/index.theme; refusing an ambiguous payload."
     rm -rf -- "$temporary"
     return 1
   fi
-  index_file="\${index_files[0]}"
-  source_root="\${index_file%/src/index.theme}"
+  index_file="${index_files[0]}"
+  source_root="${index_file%/src/index.theme}"
 
   if [[ ! -f "$source_root/COPYING" ]] ||
      ! grep -Fq "GNU GENERAL PUBLIC LICENSE" "$source_root/COPYING" ||
@@ -913,7 +918,7 @@ install_windows10_icon_base() {
     case "$resolved" in
       "$source_root/src/"*) ;;
       *)
-        warn "Icon archive contains an unsafe symlink: \${link#"$source_root/src/"}"
+        warn "Icon archive contains an unsafe symlink: ${link#"$source_root/src/"}"
         rm -rf -- "$temporary"
         return 1
         ;;
@@ -1123,7 +1128,7 @@ WINDOWS10ICONLIST
 
 find_windows_media_dir() {
   local candidate resolved
-  if [[ -n "\${FLASH_WINDOWS_MEDIA_DIR:-}" ]]; then
+  if [[ -n "${FLASH_WINDOWS_MEDIA_DIR:-}" ]]; then
     [[ -d "$FLASH_WINDOWS_MEDIA_DIR" ]] || return 1
     resolved="$(readlink -f "$FLASH_WINDOWS_MEDIA_DIR" 2>/dev/null || true)"
     [[ -n "$resolved" && -d "$resolved" ]] || return 1
@@ -1134,8 +1139,8 @@ find_windows_media_dir() {
   for candidate in \
     "$HOME/Windows/Media" "$HOME/windows/Media" \
     /mnt/Windows/Media /mnt/windows/Windows/Media \
-    /media/"\${USER:-$(id -un)}"/Windows/Media \
-    /run/media/"\${USER:-$(id -un)}"/Windows/Media \
+    /media/"${USER:-$(id -un)}"/Windows/Media \
+    /run/media/"${USER:-$(id -un)}"/Windows/Media \
     /media/*/Windows/Media /run/media/*/Windows/Media \
     /mnt/*/Windows/Media; do
     [[ -d "$candidate" ]] || continue
@@ -1184,7 +1189,7 @@ WINDOWS10SOUNDTHEME
       source_file="$(find "$media" -maxdepth 1 -type f -iname "$source_name" -print -quit 2>/dev/null || true)"
       [[ -n "$source_file" ]] || continue
       if ! windows_wave_is_valid "$source_file"; then
-        warn "Skipping an invalid or oversized Windows WAV file: \${source_file##*/}"
+        warn "Skipping an invalid or oversized Windows WAV file: ${source_file##*/}"
         continue
       fi
       install -m 0644 "$source_file" "$root/stereo/$event.wav" || {
@@ -1400,7 +1405,7 @@ apply_windows10_sound_settings() {
     *":canberra-gtk-module:"*) ;;
     *)
       if [[ -n "$modules" ]]; then
-        xfconf_set xsettings /Gtk/Modules "\${modules}:canberra-gtk-module" string ||
+        xfconf_set xsettings /Gtk/Modules "${modules}:canberra-gtk-module" string ||
           warn "Could not append the libcanberra GTK module without replacing existing modules."
       else
         xfconf_set xsettings /Gtk/Modules "canberra-gtk-module" string ||
