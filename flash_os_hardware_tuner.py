@@ -639,7 +639,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             reconcile_profile()
         )
         print(json.dumps(result, indent=2, sort_keys=True))
-        return 2 if isinstance(result, dict) and (result.get("error") or result.get("conflicts")) else 0
+        return 2 if isinstance(result, dict) and (result.get("error") or result.get("conflicts") or result.get("missing") or result.get("boot_profile_saved") is False) else 0
     except (OSError, PermissionError, ValueError, TypeError) as exc:
         print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
         return 2
