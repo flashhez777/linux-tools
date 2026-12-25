@@ -5256,7 +5256,7 @@ choose_arch_kali_mint_assets() {
   if command -v xfconf-query >/dev/null 2>&1; then
     local current_icon current_cursor current_gtk current_wm
     current_icon="$(xfconf-query -c xsettings -p /Net/IconThemeName 2>/dev/null || true)"
-    current_cursor="$(xfconf-query -c xsettings -p /Net/CursorThemeName 2>/dev/null || true)"
+    current_cursor="$(xfconf-query -c xsettings -p /Gtk/CursorThemeName 2>/dev/null || true)"
     current_gtk="$(xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || true)"
     current_wm="$(xfconf-query -c xfwm4 -p /general/theme 2>/dev/null || true)"
     if [[ -n "$current_icon" ]] && arch_icon_available "$current_icon"; then
