@@ -112,6 +112,12 @@ class ControllerKernelInstallerTests(unittest.TestCase):
         self.assertNotIn("module.sig_enforce=0", self.installer.lower())
         self.assertNotIn("mokutil --import", self.installer.lower())
 
+    def test_installer_loads_and_persists_joydev_for_chromium(self):
+        self.assertIn("sudo modprobe joydev", self.installer)
+        self.assertIn('printf \'%s\\n%s\\n\' "$MODULE_NAME" "joydev"', self.installer)
+        self.assertIn("joydev handler is not registered", self.installer)
+        self.assertIn("Chromium requires for Linux Gamepad API enumeration", self.installer)
+
     def test_virtual_gamepad_acl_and_profiles_are_not_steam_shortcuts(self):
         self.assertNotIn("steam://", self.installer.lower())
         self.assertNotIn("shortcuts.vdf", self.installer.lower())
