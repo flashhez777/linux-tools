@@ -178,7 +178,7 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("--create --force-array", self.source)
         self.assertNotIn("--array", self.source)
 
-    def test_xfce_panel_configuration_is_preserved_and_legacy_restore_remains(self):
+    def test_xfce_panel_configuration_is_preserved_and_explicit_restore_remains(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
         end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
@@ -191,6 +191,8 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertIn(value, self.source)
         self.assertIn("XDG_SESSION_DESKTOP", self.source)
         self.assertIn("pgrep -x xfdesktop", self.source)
+        self.assertNotIn("restore_legacy_profile_if_detected", self.source)
+        self.assertIn('info "Existing first-run backup preserved; installation will not restore or reset user settings."', self.source)
 
     def test_windows10_desktop_entries_provide_explorer_task_manager_and_shortcut(self):
         for value in (
