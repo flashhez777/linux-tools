@@ -96,7 +96,7 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         self.assertIn("FLASH_WINDOWS10_TINT2_V1", self.source)
         self.assertIn("flash-windows10-tint2.pid", self.source)
         self.assertIn("/proc/$taskbar_pid/cmdline", self.source)
-        self.assertIn("Windows 10 Tint2 taskbar and custom FLASH Start menu verified", self.source)
+        self.assertIn("Windows 10 Tint2 taskbar process and custom FLASH Start menu verified", self.source)
 
     def test_installer_does_not_overwrite_foreign_profile_or_follow_symlink(self):
         self.assertIn('[[ ! -L "$PROFILE_PATH" ]]', self.source)
