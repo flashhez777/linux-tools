@@ -280,13 +280,40 @@ class Windows10ShellAppsTests(unittest.TestCase):
         ):
             self.assertIn(value, self.profile)
 
+    def test_shell_app_installer_expands_download_array_and_uses_a_temporary_directory(self):
+        for value in (
+            'mktemp -d "${TMPDIR:-/tmp}/flash-windows10-apps.XXXXXX"',
+            'for entry in "${app_files[@]}"; do',
+            'filename="${entry%%|*}"',
+            'marker="${entry#*|}"',
+            'FLASH_WINDOWS10_UPDATE_APPS:-0',
+            'if [[ -f "$target" ]] && grep -Fq "$marker" "$target"',
+            'mv -f -- "$staged" "$target"',
+        ):
+            self.assertIn(value, self.profile)
+        self.assertNotIn('\\${app_files[@]}', self.profile)
+
+    def test_shell_apps_install_only_from_flash_owned_sources(self):
+        for marker in (
+            "FLASH_WINDOWS10_EXPLORER_V1",
+            "FLASH_WINDOWS10_TASK_MANAGER_V1",
+            "FLASH_WINDOWS10_WINVER_V1",
+            "FLASH_WINDOWS10_DWM_CONTROL_V1",
+            "FLASH_WINDOWS10_MEDIA_PLAYER_V1",
+            "FLASH_WINDOWS10_PHOTO_VIEWER_V1",
+        ):
+            self.assertIn(marker, self.profile)
+        self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main/apps", self.profile)
+        self.assertIn("python3 -m py_compile", self.profile)
+        self.assertIn("Refusing to replace an unowned shell application", self.profile)
+
     def test_shell_apps_have_expected_desktop_names_and_mime_defaults(self):
         for value in (
             '"File Explorer"',
             '"Task Manager"',
             '"About Windows"',
             '"Desktop Window Manager"',
-            '"Movies & TV"',
+            '"Windows Media Player"',
             '"Photos"',
             "inode/directory;",
             "video/mp4;",
