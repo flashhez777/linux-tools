@@ -126,7 +126,7 @@ class KernelGamepadProfilePersistenceTests(unittest.TestCase):
         bad.symlink_to(evil, target_is_directory=True)
         self.write_config({
             "version": 1,
-            "controllers": {"0123456789abcdef": {"deadzone": 100}},
+            "controllers": {"aaaaaaaaaaaaaaaa": {"deadzone": 100}},
         })
         result = profiles.apply_all_profiles(config_path=self.config, sysfs_root=self.sysfs)
         self.assertEqual(result.applied, 0)
