@@ -40,8 +40,12 @@ def build_original_argv(
     is_login: bool,
 ) -> list[str]:
     """Build argv for the original shell without losing login-shell semantics."""
+    arguments = list(shell_args)
+    login_markers = {"-flash-root-login-shell", "-flash-root-login-shell.py"}
+    if is_login and arguments and arguments[0] in login_markers:
+        arguments.pop(0)
     argv0 = "-" + Path(original_shell).name if is_login else original_shell
-    return [argv0, *shell_args]
+    return [argv0, *arguments]
 
 
 def add_shell_registration(lines: Sequence[str], marker: str, wrapper: str) -> list[str]:
