@@ -511,3 +511,133 @@ def apply_dpi(dpi: int = DEFAULT_DPI, quiet: bool = False) -> int:
         print(f"FLASH display override active: {dpi} DPI, 100% scaling, HiDPI auto-scaling disabled.")
         print("The 4K display mode and refresh rate were left unchanged.")
     return 0
+
+
+def install(dpi: int = DEFAULT_DPI) -> int:
+    if os.geteuid() == 0:
+        print("Run the installer as the logged-in desktop user, not with sudo.", file=sys.stderr)
+        return 2
+    try:
+        dpi = validate_dpi(dpi)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    messages = install_autostart()
+    result = apply_dpi(dpi, quiet=True)
+    for message in messages:
+        print(message)
+    if result != 0:
+        return result
+    print(f"Persistent FLASH display override installed: {dpi} DPI / 100% / HiDPI off.")
+    print("The override reapplies at each graphical login. Log out and back in for toolkit environment changes.")
+    return 0
+
+
+def restore_x11(state: dict[str, Any]) -> list[str]:
+    messages: list[str] = []
+    if not os.environ.get("DISPLAY"):
+        return ["No X11 display detected; session DPI will be restored on the next graphical session."]
+    original_dpi = state.get("x11", {}).get("original_dpi")
+    if (
+        original_dpi is not None
+        and not os.environ.get("WAYLAND_DISPLAY")
+        and shutil.which("xrandr")
+    ):
+        result = run(["xrandr", "--dpi", str(original_dpi)], timeout=4)
+        messages.append(
+            f"Restored original X11 DPI {original_dpi}."
+            if result and result.returncode == 0 else "Could not restore original X11 DPI."
+        )
+    if shutil.which("xrdb"):
+        current = run(["xrdb", "-query"], timeout=4)
+        if current and current.returncode == 0:
+            original = state.get("x11", {}).get("original_xft_dpi")
+            if original is not None:
+                result = run(["xrdb", "-merge"], input_text=f"Xft.dpi: {original}\n", timeout=4)
+            else:
+                preserved = [
+                    line for line in current.stdout.splitlines()
+                    if not re.match(r"^\s*Xft\.dpi\s*:", line)
+                ]
+                payload = "\n".join(preserved) + ("\n" if preserved else "")
+                result = run(["xrdb", "-load"], input_text=payload, timeout=4)
+            messages.append(
+                "Restored the original Xft.dpi X resource."
+                if result and result.returncode == 0 else "Could not restore the original Xft.dpi X resource."
+            )
+    return messages
+
+
+def restore() -> int:
+    if os.geteuid() == 0:
+        print("Run restore as the logged-in desktop user, not with sudo.", file=sys.stderr)
+        return 2
+    try:
+        state = load_state()
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    messages: list[str] = []
+    messages.extend(restore_xfconf(state))
+    messages.extend(restore_gsettings(state))
+    messages.extend(restore_kconfig(state))
+    messages.extend(restore_x11(state))
+    messages.append(remove_managed_file(AUTOSTART_FILE, AUTOSTART_MARKER))
+    messages.append(remove_managed_file(AUTOSTART_WRAPPER, AUTOSTART_MARKER))
+    messages.append(remove_managed_file(ENVIRONMENT_FILE, ENV_MARKER))
+    messages.append(remove_managed_file(XRESOURCES_FILE, XRESOURCES_MARKER))
+    if STATE_FILE.exists() and not STATE_FILE.is_symlink():
+        try:
+            STATE_FILE.unlink()
+            messages.append("Removed FLASH display DPI restore state.")
+            try:
+                STATE_DIR.rmdir()
+            except OSError:
+                pass
+        except OSError as exc:
+            messages.append(f"Could not remove display DPI state: {exc}")
+    for message in messages:
+        print(message)
+    print("FLASH display DPI override removed; subsequent sessions use the restored desktop settings.")
+    return 0
+
+
+def status() -> int:
+    state = load_state()
+    print(f"FLASH Kali Display DPI Override {VERSION}")
+    print(f"Override state: {'installed' if STATE_FILE.is_file() else 'not installed'}")
+    print(f"Configured DPI: {state.get('dpi', DEFAULT_DPI)}")
+    print("Scaling target: 100% (1x); automatic HiDPI scaling: disabled")
+    print(f"Session: {detect_session()}")
+    print(f"Xfce Xft DPI: {xfconf_get('xsettings', '/Xft/DPI') or 'not configured'}")
+    print(f"Xfce GDK window scale: {xfconf_get('xsettings', '/Gdk/WindowScalingFactor') or 'not configured'}")
+    print(f"Login autostart: {'present' if AUTOSTART_FILE.is_file() and not AUTOSTART_FILE.is_symlink() else 'not installed'}")
+    print("Display resolution and refresh rate are not modified.")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Persistent reversible Kali Linux display DPI override; default disables HiDPI at 96 DPI."
+    )
+    sub = parser.add_subparsers(dest="command")
+    install_parser = sub.add_parser("install", help="Install persistent login override and apply it now")
+    install_parser.add_argument("--dpi", type=int, default=DEFAULT_DPI)
+    apply_parser = sub.add_parser("apply", help="Apply the override to the current graphical session")
+    apply_parser.add_argument("--dpi", type=int, default=DEFAULT_DPI)
+    apply_parser.add_argument("--quiet", action="store_true")
+    sub.add_parser("status", help="Read the active display DPI configuration")
+    sub.add_parser("restore", help="Remove the override and restore unchanged saved settings")
+    args = parser.parse_args(argv)
+    command = args.command or "status"
+    if command == "install":
+        return install(args.dpi)
+    if command == "apply":
+        return apply_dpi(args.dpi, quiet=args.quiet)
+    if command == "restore":
+        return restore()
+    return status()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
