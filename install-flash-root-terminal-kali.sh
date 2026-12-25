@@ -108,6 +108,10 @@ fetch_component() {
     [[ -s "$destination" ]] || fail "Downloaded component is empty: $relative_path"
 }
 
+root_run() {
+    if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi
+}
+
 run_manager() {
     if [[ $EUID -eq 0 ]]; then
         python3 "$CLI_PATH" "$1" --uid "$TARGET_UID"
@@ -158,23 +162,23 @@ PY
             fail "A non-FLASH command already exists at $LAUNCHER_PATH; preserving it."
     fi
 
-    sudo install -d -o root -g root -m 0755 "$INSTALL_DIR"
-    sudo install -o root -g root -m 0755 "$TMP_DIR/flash-root-terminal.py" "$CLI_PATH.new"
-    sudo install -o root -g root -m 0755 "$TMP_DIR/flash-root-login-shell.py" "$WRAPPER_SOURCE.new"
-    sudo mv -f -- "$CLI_PATH.new" "$CLI_PATH"
-    sudo mv -f -- "$WRAPPER_SOURCE.new" "$WRAPPER_SOURCE"
+    root_run install -d -o root -g root -m 0755 "$INSTALL_DIR"
+    root_run install -o root -g root -m 0755 "$TMP_DIR/flash-root-terminal.py" "$CLI_PATH.new"
+    root_run install -o root -g root -m 0755 "$TMP_DIR/flash-root-login-shell.py" "$WRAPPER_SOURCE.new"
+    root_run mv -f -- "$CLI_PATH.new" "$CLI_PATH"
+    root_run mv -f -- "$WRAPPER_SOURCE.new" "$WRAPPER_SOURCE"
 
     cat > "$TMP_DIR/flash-root-terminal-launcher" <<'LAUNCHER'
 #!/usr/bin/env bash
 # FLASH_ROOT_TERMINAL_LAUNCHER_V2
 exec /usr/bin/python3 /usr/local/libexec/flash-root-terminal/flash-root-terminal.py "$@"
 LAUNCHER
-    sudo install -o root -g root -m 0755 "$TMP_DIR/flash-root-terminal-launcher" "$LAUNCHER_PATH.new"
-    sudo mv -f -- "$LAUNCHER_PATH.new" "$LAUNCHER_PATH"
+    root_run install -o root -g root -m 0755 "$TMP_DIR/flash-root-terminal-launcher" "$LAUNCHER_PATH.new"
+    root_run mv -f -- "$LAUNCHER_PATH.new" "$LAUNCHER_PATH"
 
     run_manager install
     log "Universal root-terminal default is installed for UID $TARGET_UID."
-    log "Close and reopen terminal windows in XFCE, GNOME, KDE, XTerm, Kitty, Alacritty, or other apps using the account's default shell."
+    log "Log out of the desktop and log back in so every terminal launcher receives the new account shell; then reopen terminal windows."
     log "Status: flash-root-terminal status"
     log "Normal user shell: flash-root-terminal user-shell"
     log "Uninstall: flash-root-terminal uninstall"
