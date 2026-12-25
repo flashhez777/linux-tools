@@ -45,7 +45,7 @@ class Windows10XfceInstallerTests(unittest.TestCase):
             "build-essential", "pkg-config", "libgtk-3-dev", "libcanberra-dev",
             "libcanberra0", "libcanberra-gtk3-module",
             "libcanberra-pulse", "gnome-session-canberra", "sound-theme-freedesktop",
-            "xfce4-screenshooter", "xfce4-clipman",
+            "xfce4-screenshooter", "xfce4-clipman", "tint2", "wmctrl", "exo-utils",
         ):
             self.assertIn(package, self.source)
         self.assertIn('package_installed "$package" || missing+=("$package")', self.source)
@@ -66,7 +66,9 @@ class Windows10XfceInstallerTests(unittest.TestCase):
     def test_installer_validates_full_windows10_panel_and_desktop_identity(self):
         self.assertIn("xfce_menu_plugins() {", self.source)
         self.assertIn("whiskermenu|applicationsmenu", self.source)
-        self.assertIn("xfce4-whiskermenu-plugin", self.source)
+        self.assertIn("tint2", self.source)
+        self.assertIn("wmctrl", self.source)
+        self.assertIn("flash-start-menu", self.source)
         self.assertIn("apply_xfce_windows10_taskbar() {", self.source)
         self.assertIn('WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"', self.source)
         self.assertIn("write_windows10_desktop_identity() {", self.source)
@@ -77,10 +79,12 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, self.source)
 
-    def test_missing_menu_plugin_package_is_installed_before_profile_adds_start_menu(self):
-        self.assertIn("No existing Whisker/Applications Menu item was found", self.source)
-        self.assertIn("Whisker is installed; the profile will add its Start-menu plug-in", self.source)
-        self.assertIn("xfce4-panel --add=whiskermenu", (ROOT / "flash-oled-dark-mode-kali.sh").read_text(encoding="utf-8"))
+    def test_custom_flash_start_menu_does_not_require_or_create_a_whisker_plugin(self):
+        profile = (ROOT / "flash-oled-dark-mode-kali.sh").read_text(encoding="utf-8")
+        self.assertIn("Exec=flash-start-menu", profile)
+        self.assertIn("FLASH_WINDOWS10_START_MENU_V1", profile)
+        self.assertNotIn("xfce4-panel --add=whiskermenu", profile)
+        self.assertNotIn("xfce4-whiskermenu-plugin", self.source)
 
     def test_installer_runs_persistent_windows10_xfce_profile_and_checks_start_icon(self):
         self.assertIn('"$PROFILE_PATH" install --desktop xfce', self.source)
