@@ -331,6 +331,8 @@ class StandardGamepadMappingTests(unittest.TestCase):
     def test_custom_key_events_are_captured_and_auto_mapped(self):
         controller = make_controller()
         controller.fd = 17
+        controller.pending = False
+        controller.sync_lost = False
         custom = 0x2B0
         controller.key_bits[custom // 8] |= 1 << (custom % 8)
         events = (
