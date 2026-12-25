@@ -3,8 +3,8 @@
 # One-command installer for the FLASH Windows 10 Xfce desktop profile.
 set -Eeuo pipefail
 
-readonly API_PROFILE_URL="https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main"
-readonly RAW_PROFILE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh"
+readonly API_PROFILE_URL="https://api.github.com/repos/flashhez777/linux-tools/contents/flash-windows10-light-oled-legacy.sh?ref=main"
+readonly RAW_PROFILE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-windows10-light-oled-legacy.sh"
 readonly PROFILE_MARKER="# FLASH_OLED_DARK_MODE_KALI_V1"
 PROFILE_PATH="${HOME}/.local/bin/flash-oled-dark-mode-kali.sh"
 TMP_DIR=""
@@ -75,15 +75,15 @@ Usage:
   For a private repository (GitHub CLI):
   gh auth login --hostname github.com --git-protocol https --web
   gh api -H 'Accept: application/vnd.github.raw+json' \
-    'repos/flashhez777/linux-tools/contents/install-flash-windows10-xfce.sh?ref=main' | bash
+    'repos/flashhez777/linux-tools/contents/install-flash-windows10-xfce-legacy.sh?ref=main' | bash
 
 Usage (with an exported GH_TOKEN that has Contents: read access):
   curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
     -H 'Accept: application/vnd.github.raw+json' \
-    'https://api.github.com/repos/flashhez777/linux-tools/contents/install-flash-windows10-xfce.sh?ref=main' | bash
+    'https://api.github.com/repos/flashhez777/linux-tools/contents/install-flash-windows10-xfce-legacy.sh?ref=main' | bash
 
 Saved-file usage:
-  bash install-flash-windows10-xfce.sh [--skip-dependencies]
+  bash install-flash-windows10-xfce-legacy.sh [--skip-dependencies]
 
 GitHub access:
   Public repository: no GitHub credentials are required.
@@ -206,7 +206,7 @@ ensure_dependencies() {
 download_profile() {
   TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-windows10-xfce.XXXXXX")" ||
     fail "Could not create a temporary download directory."
-  local downloaded="$TMP_DIR/flash-oled-dark-mode-kali.sh"
+  local downloaded="$TMP_DIR/flash-windows10-light-oled-legacy.sh"
 
   download_private_profile "$downloaded" ||
     fail "Download failed: Windows 10 desktop profile. Check network access; if the repository is private, authenticate with 'gh auth login' or GH_TOKEN/GITHUB_TOKEN with Contents: read permission."
@@ -342,7 +342,7 @@ main() {
   require_user_and_xfce
   ensure_dependencies "$skip_dependencies"
   download_profile
-  install_profile_file "$TMP_DIR/flash-oled-dark-mode-kali.sh"
+  install_profile_file "$TMP_DIR/flash-windows10-light-oled-legacy.sh"
 
   log "Applying and enabling the persistent Windows 10 Xfce profile."
   "$PROFILE_PATH" install --desktop xfce --motion balanced
