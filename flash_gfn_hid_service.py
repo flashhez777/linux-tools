@@ -110,7 +110,8 @@ UHID_DESTROY = 1
 UHID_OUTPUT = 6
 UHID_INPUT2 = 12
 UHID_OUTPUT_REPORT = 1
-UHID_EVENT_SIZE = 4 + 128 + 64 + 64 + 2 + 2 + 16 + 4096
+UHID_DATA_MAX = 4096
+UHID_EVENT_SIZE = 4 + 128 + 64 + 64 + 2 + 2 + 16 + UHID_DATA_MAX
 EVENT_STRUCT = struct.Struct("@llHHi")
 ABSINFO_STRUCT = struct.Struct("=iiiiii")
 INPUT_ID_STRUCT = struct.Struct("=HHHH")
@@ -579,8 +580,8 @@ class Controller:
         if len(event) < 4:
             raise OSError("UHID device disconnected")
         event_type = struct.unpack_from("<I", event, 0)[0]
-        if event_type == UHID_OUTPUT and len(event) >= 4 + 4096 + 3:
-            size = struct.unpack_from("<H", event, 4 + 4096)[0]
+        if event_type == UHID_OUTPUT and len(event) >= 4 + UHID_DATA_MAX + 3:
+            size = struct.unpack_from("<H", event, 4 + UHID_DATA_MAX)[0]
             report_type = event[4 + 4096 + 2]
             if report_type == UHID_OUTPUT_REPORT and size <= 4096:
                 # The reverse HID report channel is retained for vendor
