@@ -600,7 +600,7 @@ xfconf_targets() {
         for menu_property in \
           button-icon button-title show-button-icon show-button-title \
           launcher-show-name launcher-show-description launcher-show-tooltip \
-          recent-items-max favorites-in-recent display-recent-default \
+          recent-items-max favorites-in-recent default-category \
           menu-width menu-height menu-opacity; do
           printf 'xfce4-panel|/plugins/plugin-%s/%s\n' "$menu_plugin_id" "$menu_property"
         done
@@ -1128,7 +1128,8 @@ apply_windows10_whiskermenu_xfconf() {
   xfconf_set xfce4-panel "$root/launcher-show-tooltip" true bool || return 1
   xfconf_set xfce4-panel "$root/recent-items-max" 8 int || return 1
   xfconf_set xfce4-panel "$root/favorites-in-recent" true bool || return 1
-  xfconf_set xfce4-panel "$root/display-recent-default" false bool || return 1
+  # Whisker 2.8+ stores the default category as an enum: Favorites = 0.
+  xfconf_set xfce4-panel "$root/default-category" 0 int || return 1
   xfconf_set xfce4-panel "$root/menu-width" 520 int || return 1
   xfconf_set xfce4-panel "$root/menu-height" 580 int || return 1
   xfconf_set xfce4-panel "$root/menu-opacity" 100 int || return 1
@@ -1175,6 +1176,7 @@ launcher-show-description|false
 launcher-show-tooltip|true
 recent-items-max|8
 favorites-in-recent|true
+default-category|0
 display-recent-default|false
 menu-width|520
 menu-height|580
