@@ -238,6 +238,15 @@ def detect_power_manager_conflict(
             continue
         if result.returncode == 0:
             return True
+        try:
+            enabled = _run(runner, ["systemctl", "is-enabled", unit], timeout=4)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        enabled_state = (enabled.stdout or "").strip().lower()
+        if enabled.returncode == 0 and enabled_state in {
+            "enabled", "enabled-runtime", "linked", "linked-runtime",
+        }:
+            return True
     return False
 
 
