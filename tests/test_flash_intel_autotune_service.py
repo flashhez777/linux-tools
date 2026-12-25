@@ -149,11 +149,11 @@ class PowerPolicyTests(unittest.TestCase):
             if command == ["systemctl", "is-active", "--quiet", "tlp.service"]:
                 return subprocess.CompletedProcess(command, 3, "", "inactive")
             if command == ["systemctl", "is-enabled", "tlp.service"]:
-                return subprocess.CompletedProcess(command, 0, "enabled\\n", "")
+                return subprocess.CompletedProcess(command, 0, "enabled" + chr(10), "")
             if command == ["systemctl", "is-active", "--quiet", "auto-cpufreq.service"]:
                 return subprocess.CompletedProcess(command, 3, "", "inactive")
             if command == ["systemctl", "is-enabled", "auto-cpufreq.service"]:
-                return subprocess.CompletedProcess(command, 1, "disabled\\n", "")
+                return subprocess.CompletedProcess(command, 1, "disabled" + chr(10), "")
             return subprocess.CompletedProcess(command, 1, "", "not found")
 
         self.assertTrue(service.detect_power_manager_conflict(runner))
