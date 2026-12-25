@@ -27,6 +27,15 @@ class KernelGamepadInstallerTests(unittest.TestCase):
         self.assertIn('fetch_repo_file "drivers/flash-gfn-gamepad/$file"', self.source)
         self.assertIn('fetch_repo_file "flash_gfn_gamepad_profiles.py"', self.source)
 
+    def test_installer_disables_legacy_userspace_bridge_before_loading_kernel_module(self):
+        self.assertIn('LEGACY_BRIDGE_SERVICE="flash-geforce-now-controller-bridge.service"', self.source)
+        self.assertIn('systemctl disable --now "$LEGACY_BRIDGE_SERVICE"', self.source)
+        self.assertIn("two competing input owners", self.source)
+        self.assertLess(
+            self.source.index('systemctl disable --now "$LEGACY_BRIDGE_SERVICE"'),
+            self.source.index('modprobe "$MODULE_NAME" ||'),
+        )
+
     def test_installer_uses_dkms_and_matching_running_kernel_headers(self):
         self.assertIn("dkms add -m", self.source)
         self.assertIn("dkms build -m", self.source)
