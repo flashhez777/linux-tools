@@ -4,6 +4,7 @@ set -Eeuo pipefail
 
 RAW_BRANCH="${FLASH_GFN_GAMEPAD_REF:-main}"
 RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/${RAW_BRANCH}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 MODULE_NAME="flash_gfn_gamepad"
 PACKAGE_NAME="flash-gfn-gamepad"
 PACKAGE_VERSION="1.0.0"
@@ -21,6 +22,20 @@ warn() { printf '[FLASH][GAMEPAD-KERNEL][WARN] %s\n' "$*" >&2; }
 fail() { printf '[FLASH][GAMEPAD-KERNEL][ERROR] %s\n' "$*" >&2; exit 1; }
 cleanup() { if [ -n "$TEMP_DIR" ] && [ -d "$TEMP_DIR" ]; then rm -rf -- "$TEMP_DIR"; fi; }
 trap cleanup EXIT
+
+fetch_repo_file() {
+    local relative_path="$1"
+    local destination="$2"
+    local local_source="$SCRIPT_DIR/$relative_path"
+
+    if [ -f "$local_source" ] && [ ! -L "$local_source" ]; then
+        install -m 0644 "$local_source" "$destination"
+        return 0
+    fi
+
+    curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
+        --proto '=https' --tlsv1.2 "$RAW_BASE/$relative_path" -o "$destination"
+}
 
 usage() {
     cat <<'EOF'
@@ -112,21 +127,17 @@ fi
 
 TEMP_DIR="$(mktemp -d)"
 for file in flash_gfn_gamepad.c flash_gfn_gamepad_map.h Makefile dkms.conf; do
-    curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
-        --proto '=https' --tlsv1.2 "$RAW_BASE/drivers/flash-gfn-gamepad/$file" \
-        -o "$TEMP_DIR/$file" || fail "Could not download $file from ref $RAW_BRANCH."
-    [ -s "$TEMP_DIR/$file" ] || fail "Downloaded $file is empty."
+    fetch_repo_file "drivers/flash-gfn-gamepad/$file" "$TEMP_DIR/$file" \
+        || fail "Could not read $file from the local checkout or download it from ref $RAW_BRANCH."
+    [ -s "$TEMP_DIR/$file" ] || fail "Source file $file is empty."
 done
 
-curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
-    --proto '=https' --tlsv1.2 "$RAW_BASE/flash_gfn_gamepad_profiles.py" \
-    -o "$TEMP_DIR/flash_gfn_gamepad_profiles.py" || fail "Could not download the per-controller profile manager."
-curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
-    --proto '=https' --tlsv1.2 "$RAW_BASE/udev/72-flash-gfn-gamepad.rules" \
-    -o "$TEMP_DIR/72-flash-gfn-gamepad.rules" || fail "Could not download the gamepad profile udev rule."
-curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
-    --proto '=https' --tlsv1.2 "$RAW_BASE/config/flash-gfn-gamepad-profiles.json" \
-    -o "$TEMP_DIR/profiles.json" || fail "Could not download the default gamepad profile config."
+fetch_repo_file "flash_gfn_gamepad_profiles.py" "$TEMP_DIR/flash_gfn_gamepad_profiles.py" \
+    || fail "Could not read the per-controller profile manager from the local checkout or ref $RAW_BRANCH."
+fetch_repo_file "udev/72-flash-gfn-gamepad.rules" "$TEMP_DIR/72-flash-gfn-gamepad.rules" \
+    || fail "Could not read the gamepad profile udev rule from the local checkout or ref $RAW_BRANCH."
+fetch_repo_file "config/flash-gfn-gamepad-profiles.json" "$TEMP_DIR/profiles.json" \
+    || fail "Could not read the default gamepad profile config from the local checkout or ref $RAW_BRANCH."
 
 [ -s "$TEMP_DIR/flash_gfn_gamepad_profiles.py" ] || fail "Controller profile manager download is empty."
 [ -s "$TEMP_DIR/72-flash-gfn-gamepad.rules" ] || fail "Controller profile udev rule download is empty."
