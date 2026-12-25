@@ -296,11 +296,20 @@ windows10_desktop_dir() {
 }
 
 write_managed_desktop_entry() {
-  local target="$1" marker="$2" temporary
-  if [[ -L "$target" || -L "$(dirname "$target")" ]]; then
-    warn "Refusing to write a Windows desktop entry through a symbolic link: $target"
+  local target="$1" marker="$2" temporary current_dir
+  current_dir="$(dirname "$target")"
+  if [[ -L "$target" ]]; then
+    warn "Refusing to replace a symbolic-link desktop entry: $target"
     return 0
   fi
+  while [[ "$current_dir" == "$HOME" || "$current_dir" == "$HOME/"* ]]; do
+    if [[ -L "$current_dir" ]]; then
+      warn "Refusing to write a Windows desktop entry through a symbolic-link directory: $current_dir"
+      return 0
+    fi
+    [[ "$current_dir" == "$HOME" ]] && break
+    current_dir="$(dirname "$current_dir")"
+  done
   if [[ -e "$target" ]] && ! grep -Fqx "X-FLASH-Owned=$marker" "$target" 2>/dev/null; then
     warn "Preserving an existing user desktop entry that FLASH does not own: $target"
     return 0
@@ -2094,7 +2103,7 @@ Version=1.0
 Type=Application
 Name=This PC
 Comment=Browse computer drives and mounted locations
-Exec=thunar computer:///
+Exec=flash-explorer /
 Icon=computer
 Terminal=false
 Categories=System;
