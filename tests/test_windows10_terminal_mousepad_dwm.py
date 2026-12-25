@@ -54,7 +54,7 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             "MiscDefaultGeometry '100x30'",
             "MiscCursorShape 'TERMINAL_CURSOR_SHAPE_IBEAM'",
             "ScrollingLines '10000'",
-            "TabPosition 'GTK_POS_TOP'",
+            "TitleMode 'TERMINAL_TITLE_REPLACE'",
             "TitleInitial 'Command Prompt'",
         ):
             self.assertIn(value, terminal)
