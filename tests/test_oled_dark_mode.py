@@ -376,7 +376,9 @@ with log.open("a", encoding="utf-8") as handle:
             fake_xdg_dir = fake_bin / "xdg-user-dir"
             fake_xdg_dir.write_text("#!/bin/sh\nprintf '%s/Desktop\\n' \"$HOME\"\n", encoding="utf-8")
             fake_xdg_dir.chmod(0o755)
-            for executable in ("thunar", "xfce4-taskmanager", "xfce4-terminal"):
+            for executable in ("thunar", "xfce4-taskmanager", "xfce4-terminal",
+                               "xfce4-appfinder", "xfce4-popup-whiskermenu", "exo-open",
+                               "tint2", "wmctrl", "pkill"):
                 fake = fake_bin / executable
                 fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
                 fake.chmod(0o755)
@@ -401,6 +403,7 @@ markers = {
     "flash_windows10_run.py": "FLASH_WINDOWS10_RUN_DIALOG_V1",
     "flash_windows10_snipping_tool.py": "FLASH_WINDOWS10_SNIPPING_TOOL_V1",
     "flash_windows10_shortcuts.py": "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1",
+    "flash_windows10_task_view.py": "FLASH_WINDOWS10_TASK_VIEW_V1",
 }
 filename = url.split("?", 1)[0].rsplit("/", 1)[-1]
 if filename in markers:
@@ -633,8 +636,30 @@ else:
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             autostart = home / ".config/autostart/flash-oled-dark-mode.desktop"
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
+            tint2_config = home / ".config/tint2/flash-windows10.tint2rc"
+            tint2_autostart = home / ".config/autostart/flash-windows10-taskbar.desktop"
+            tint2_wrapper = home / ".local/bin/flash-windows10-taskbar"
+            start_launcher = home / ".local/share/applications/flash-windows10-start.desktop"
+            search_launcher = home / ".local/share/applications/flash-windows10-search.desktop"
+            task_view_launcher = home / ".local/share/applications/flash-windows10-task-view.desktop"
+            task_view_app = home / ".local/lib/flash-windows10/apps/flash_windows10_task_view.py"
             self.assertTrue(autostart.is_file())
             self.assertTrue(wrapper.is_file())
+            self.assertTrue(tint2_config.is_file())
+            self.assertTrue(tint2_autostart.is_file())
+            self.assertTrue(tint2_wrapper.is_file())
+            self.assertTrue(start_launcher.is_file())
+            self.assertTrue(search_launcher.is_file())
+            self.assertTrue(task_view_launcher.is_file())
+            self.assertTrue(task_view_app.is_file())
+            tint2_text = tint2_config.read_text(encoding="utf-8")
+            self.assertIn("panel_items = LTSC", tint2_text)
+            self.assertIn("panel_size = 100% 40", tint2_text)
+            self.assertIn("launcher_item_app =", tint2_text)
+            self.assertIn("Exec=xfce4-popup-whiskermenu", start_launcher.read_text(encoding="utf-8"))
+            self.assertIn("Exec=xfce4-appfinder --collapsed", search_launcher.read_text(encoding="utf-8"))
+            self.assertIn("flash-task-view", task_view_launcher.read_text(encoding="utf-8"))
+            self.assertIn("tint2 -c", tint2_wrapper.read_text(encoding="utf-8"))
             self.assertIn("FLASH Windows 10 Light OLED", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
@@ -692,6 +717,13 @@ else:
             self.assertIn("xfce4-panel|/plugins/plugin-11/show-button-title|bool|true", restored_xfconf)
             self.assertFalse(file_manager_launcher.exists())
             self.assertFalse(task_manager_launcher.exists())
+            self.assertFalse(tint2_config.exists())
+            self.assertFalse(tint2_autostart.exists())
+            self.assertFalse(tint2_wrapper.exists())
+            self.assertFalse(start_launcher.exists())
+            self.assertFalse(search_launcher.exists())
+            self.assertFalse(task_view_launcher.exists())
+            self.assertFalse(task_view_app.exists())
             self.assertFalse(this_pc.exists())
             self.assertFalse(recycle_bin.exists())
             self.assertFalse(wallpaper.exists())
