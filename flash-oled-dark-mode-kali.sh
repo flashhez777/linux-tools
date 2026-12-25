@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH_ARCH_KALI_MINT_OLED_V1
-# Arch × Kali × Linux Mint palette; Kali desktop identity and layout are preserved.
+# Kali-first Arch × Kali × Linux Mint palette; Kali desktop identity and layout are preserved.
 set -Eeuo pipefail
 
 readonly PROFILE_MARKER="FLASH_ARCH_KALI_MINT_OLED_V1"
@@ -60,7 +60,8 @@ Mint: subtle green state indicators, readable typography and comfortable spacing
 
 Per-user appearance only. No desktop-environment replacement, panel replacement,
 app removal, repository changes, kernel/boot/login-manager changes or security
-control disabling. First apply creates a backup; reapply preserves that snapshot.
+control disabling. Performance tuning is separate; this profile changes appearance
+only. First apply creates a backup; reapply preserves that snapshot.
 HELP
 }
 
@@ -99,7 +100,7 @@ read_xfconf() {
 }
 
 choose_arch_kali_mint_assets() {
-  local candidate current_icon
+  local candidate current_icon current_cursor
   current_icon="$(read_xfconf xsettings /Net/IconThemeName)"
   if [[ "$current_icon" == *Kali* || "$current_icon" == Flat-Remix-Blue-Dark ]]; then
     ICON_THEME="$current_icon"
@@ -119,7 +120,8 @@ choose_arch_kali_mint_assets() {
     if theme_exists "$candidate"; then WM_THEME="$candidate"; break; fi
   done
 
-  CURSOR_THEME="$(read_xfconf xsettings /Net/CursorThemeName)"
+  current_cursor="$(read_xfconf xsettings /Net/CursorThemeName)"
+  CURSOR_THEME="$current_cursor"
   [[ -n "$CURSOR_THEME" ]] || CURSOR_THEME="Adwaita"
   if [[ ! -d "$HOME/.icons/$CURSOR_THEME" && ! -d "/usr/share/icons/$CURSOR_THEME" ]]; then CURSOR_THEME="Adwaita"; fi
 
@@ -546,10 +548,14 @@ COLORS
   if command -v kwriteconfig6 >/dev/null 2>&1; then config="kwriteconfig6"
   elif command -v kwriteconfig5 >/dev/null 2>&1; then config="kwriteconfig5"; fi
   if [[ -n "$config" ]]; then
-    "$config" --file kdeglobals --group General --key ColorScheme FLASH-Kali-OLED
+    "$config" --file kdeglobals --group General --key ColorScheme FLASH-Arch-Kali-Mint-OLED
     "$config" --file kdeglobals --group Icons --key Theme "$ICON_THEME"
     "$config" --file kdeglobals --group General --key font "$UI_FONT,10,-1,5,50,0,0,0,0,0"
     "$config" --file kdeglobals --group General --key fixed "$MONO_FONT,10,-1,5,50,0,0,0,0,0"
+  fi
+  if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
+    plasma-apply-colorscheme FLASH-Arch-Kali-Mint-OLED >/dev/null 2>&1 ||
+      warn "Could not activate the FLASH Plasma color scheme; the saved KDE color configuration remains available."
   fi
 }
 
@@ -665,6 +671,7 @@ apply_arch_kali_mint_desktop() {
   set_xfconf xsettings /Gtk/MonospaceFontName string "$MONO_FONT 10"
   set_xfconf xsettings /Net/CursorThemeName string "$CURSOR_THEME"
   set_xfconf xsettings /Net/CursorThemeSize int 24
+  # Does not replace Kali's panel, menu, icon pack or sound theme.
   # Native Xfwm4 compositor settings; this does not launch a second compositor.
   set_xfconf xfwm4 /general/theme string "$WM_THEME"
   set_xfconf xfwm4 /general/use_compositing bool true
