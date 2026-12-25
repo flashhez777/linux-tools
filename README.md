@@ -899,7 +899,7 @@ gh auth status >/dev/null 2>&1 || \
 
 gh api -H 'Accept: application/vnd.github.raw+json' \
   'repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main' \
-  -o "$tmp"
+  > "$tmp"
 
 bash -n "$tmp"
 bash "$tmp" install --desktop auto --motion balanced
@@ -947,7 +947,7 @@ gh auth status >/dev/null 2>&1 || \
   gh auth login --hostname github.com --git-protocol https --web
 gh api -H 'Accept: application/vnd.github.raw+json' \
   'repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main' \
-  -o "$tmp"
+  > "$tmp"
 bash -n "$tmp"
 bash "$tmp" install --desktop auto --performance
 ```
