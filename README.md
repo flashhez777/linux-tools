@@ -1793,6 +1793,8 @@ flash-oled-dark-mode-kali.sh restore</code></pre>
 
 The desktop tuner keeps its own preference snapshot under the user's XDG state directory. The appearance engine keeps the first-run file and Xfconf snapshot under ~/.local/state/flash-oled-dark-mode. The repair command restores the saved pre-FLASH UI settings and re-applies Windows 10 Light OLED; restore returns to the saved original appearance.
 
+The Windows 10 profile renders its Start logo as four white panes on a solid Windows blue tile (#0078D7), regenerates the Start-menu icon aliases on every apply, and keeps that identity across the existing Whisker/Applications Menu button. Re-running `install` or `apply` preserves the active profile and its first-run backup; it does not automatically restore the pre-FLASH desktop. Rollback remains an explicit `restore` or `repair` operation.
+
 ### Wallpaper and compositor boundaries
 
 The Windows 10 Light OLED wallpaper is a local 4K SVG. Supported non-Xfce X11/Wayland sessions can render a grayscale 8-second H.264 loop locally; playback pauses under fullscreen/maximized applications when the compositor/backend exposes the required state. Xfce intentionally uses its native static wallpaper because the previous transparent desktop-video overlay could disrupt xfdesktop and desktop icons. Recovery stops the old FLASH layer and restarts xfdesktop only when its environment contains the old LD_PRELOAD shim or the desktop process is missing.
