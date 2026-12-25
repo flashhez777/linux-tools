@@ -25,7 +25,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             ["bash", str(SCRIPT), "help"], capture_output=True, text=True, check=False
         )
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
-        for value in ("Windows 10 icons", "Windows 10 cursor", "4K Hero wallpaper",
+        for value in ("Windows 10 icon theme", "cursor", "4K Hero wallpaper",
                       "desktop icons", "Task Manager", "File Explorer"):
             self.assertIn(value.lower(), help_result.stdout.lower())
 
@@ -49,24 +49,24 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             "write_windows10_icon_theme",
             "FLASH-Windows10-Light",
             ".local/share/icons/FLASH-Windows10-Light",
-            "start-here.svg",
-            "system-file-manager.svg",
-            "utilities-system-monitor.svg",
-            "utilities-terminal.svg",
-            "folder.svg",
-            "folder-open.svg",
-            "user-home.svg",
-            "user-desktop.svg",
-            "user-trash.svg",
-            "computer.svg",
-            "network-workgroup.svg",
-            "drive-harddisk.svg",
-            "drive-removable-media.svg",
-            "application-pdf.svg",
-            "image-x-generic.svg",
-            "video-x-generic.svg",
-            "audio-x-generic.svg",
-            "package-x-generic.svg",
+            "start-here|start|apps",
+            "system-file-manager|file-manager|apps",
+            "utilities-system-monitor|taskmgr|apps",
+            "utilities-terminal|terminal|apps",
+            "folder|folder|places",
+            "folder-open|folder-open|places",
+            "user-home|home|places",
+            "user-desktop|desktop|places",
+            "user-trash|trash|places",
+            "computer|computer|places",
+            "network-workgroup|network|places",
+            "drive-harddisk|drive|devices",
+            "drive-removable-media|usb|devices",
+            "application-pdf|pdf|mimetypes",
+            "image-x-generic|image|mimetypes",
+            "video-x-generic|video|mimetypes",
+            "audio-x-generic|audio|mimetypes",
+            "package-x-generic|package|mimetypes",
             "gtk-update-icon-cache",
         ):
             self.assertIn(value, self.source)
@@ -88,7 +88,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         for value in (
             "write_windows10_cursor_theme",
             "FLASH-Windows10-Cursors",
-            ".local/share/icons/FLASH-Windows10-Cursors/index.theme",
+            'local/share/icons/$WINDOWS10_CURSOR_THEME/index.theme',
             "Xcursor.theme",
             "Xcursor.size",
             "XCURSOR_THEME=FLASH-Windows10-Cursors",
@@ -126,6 +126,21 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             'rm -rf -- "$target"',
         ):
             self.assertIn(value, self.source)
+
+
+    def test_existing_xfce_panel_and_all_items_are_left_untouched(self):
+        start = self.source.index("apply_xfce_windows10_taskbar() {")
+        end = self.source.index("\\n}\\n", start)
+        panel_function = self.source[start:end]
+        for operation in (
+            "xfconf_set xfce4-panel",
+            "xfconf_array_set xfce4-panel",
+            "restart_xfce_panel",
+            "write_windows10_xfce_launchers",
+        ):
+            self.assertNotIn(operation, panel_function)
+        self.assertIn("Preserving the existing Xfce panel", panel_function)
+        self.assertIn("return 0", panel_function)
 
     def test_docs_describe_wallpaper_source_and_windows_10_icon_mouse_design(self):
         for value in (
