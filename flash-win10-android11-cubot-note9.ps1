@@ -426,107 +426,7 @@ function Get-PackageHomeActivity {
         '-c', 'android.intent.category.HOME',
         '-p', $Package
     ) -AllowFailure
-    $match = [Regex]::Match($raw, '(?m)^([A-Za-z0-9._]+/[A-Za-z0-9.$_]+)\\s*
-
-function Restore-Profile {
-    if (-not (Test-Path -LiteralPath $script:BackupPath -PathType Leaf)) {
-        throw "No first-run backup exists at $script:BackupPath. Refusing to guess previous settings."
-    }
-    $backup = Get-Content -LiteralPath $script:BackupPath -Raw | ConvertFrom-Json
-    if ($backup.Serial -ne $script:Serial) {
-        throw 'The backup belongs to a different ADB serial. Restore refused.'
-    }
-
-    foreach ($property in $backup.Settings.PSObject.Properties) {
-        $parts = $property.Name -split '\.', 2
-        if ($parts.Count -ne 2) { continue }
-        $namespace = $parts[0]
-        $key = $parts[1]
-        $oldValue = [string]$property.Value
-        if ($oldValue -eq 'null' -or [string]::IsNullOrWhiteSpace($oldValue)) {
-            Invoke-Adb -Arguments @('shell', 'settings', 'delete', $namespace, $key) | Out-Null
-        }
-        else {
-            Invoke-Adb -Arguments @('shell', 'settings', 'put', $namespace, $key, $oldValue) | Out-Null
-        }
-        $readBack = Get-Setting -Namespace $namespace -Key $key
-        if ($oldValue -eq 'null') { $expected = 'null' } else { $expected = $oldValue }
-        if ($readBack -ne $expected) {
-            throw "Restore read-back mismatch for $namespace.$key: expected '$expected', got '$readBack'. Backup retained."
-        }
-    }
-
-    $nightMode = [string]$backup.Settings.'secure.ui_night_mode'
-    switch ($nightMode) {
-        '1' { Invoke-Adb -Arguments @('shell', 'cmd', 'uimode', 'night', 'no') | Out-Null }
-        '2' { Invoke-Adb -Arguments @('shell', 'cmd', 'uimode', 'night', 'yes') | Out-Null }
-        default { Invoke-Adb -Arguments @('shell', 'cmd', 'uimode', 'night', 'auto') | Out-Null }
-    }
-
-    $oldHome = [string]$backup.OriginalHomeActivity
-    if (-not [string]::IsNullOrWhiteSpace($oldHome) -and $oldHome -notmatch 'FallbackHome') {
-        Invoke-Adb -Arguments @('shell', 'cmd', 'package', 'set-home-activity', $oldHome) -AllowFailure | Out-Null
-    }
-    Write-Ok 'Original backed-up animation/debug settings and Home activity have been restored.'
-    Write-Warn 'The previous wallpaper is not backed up by this tool; reselect it from Android wallpaper settings if required.'
-}
-
-function Show-Status {
-    Write-Host ''
-    Write-Host 'FLASH // WINDOWS 10 ANDROID STATUS' -ForegroundColor Cyan
-    Write-Host "Device       : $($script:Device.Model)"
-    Write-Host "Android      : $($script:Device.Android) (API $($script:Device.Api))"
-    Write-Host "Fingerprint  : $($script:Device.Fingerprint)"
-    Write-Host "Serial       : $script:Serial"
-    Write-Host "Backup       : $script:BackupPath"
-    foreach ($item in @(
-        @{ Namespace = 'global'; Key = 'window_animation_scale' },
-        @{ Namespace = 'global'; Key = 'transition_animation_scale' },
-        @{ Namespace = 'global'; Key = 'animator_duration_scale' },
-        @{ Namespace = 'secure'; Key = 'ui_night_mode' }
-    )) {
-        $value = Get-Setting -Namespace $item.Namespace -Key $item.Key
-        Write-Host ("{0}.{1} = {2}" -f $item.Namespace, $item.Key, $value)
-    }
-    Write-Host ("Home activity: {0}" -f (Get-CurrentHomeActivity))
-}
-
-try {
-    Ensure-PlatformTools
-    Connect-AdbDevice
-    Test-CubotNote9Android11
-
-    switch ($Mode) {
-        'Status' {
-            Show-Status
-        }
-        'Restore' {
-            Restore-Profile
-        }
-        'Launcher' {
-            Set-SquareHomeLauncher
-        }
-        'Apply' {
-            Apply-SystemProfile
-            if (-not $SkipWallpaper) {
-                Apply-Wallpaper
-            }
-            if (-not $SkipLauncher) {
-                Set-SquareHomeLauncher
-            }
-            Write-Host ''
-            Write-Ok 'Windows 10 appearance profile stage completed.'
-            Write-Info 'This changes the supported Android settings, wallpaper flow and Home launcher. It does not replace the Android 11 framework, notification shade, status bar, Settings app, lock-screen framework or Recents with Windows binaries.'
-            Write-Info 'No root, bootloader unlock, fastboot flash, firmware write or partition change is performed.'
-            Write-Host "Restore backed-up settings: .\flash-win10-android11-cubot-note9.bat -Mode Restore"
-        }
-    }
-}
-catch {
-    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
-    exit 1
-}
-)
+    $match = [Regex]::Match($raw, '(?m)^([A-Za-z0-9._]+/[A-Za-z0-9.$_]+)\s*$')
     if (-not $match.Success) {
         return ''
     }
@@ -569,7 +469,6 @@ function Set-SquareHomeLauncher {
     }
     Write-Info 'Square Home provides the Windows 10 / Metro tile-style Start screen. Configure tiles, icon sizes, colors and widgets inside Square Home.'
 }
-
 function Restore-Profile {
     if (-not (Test-Path -LiteralPath $script:BackupPath -PathType Leaf)) {
         throw "No first-run backup exists at $script:BackupPath. Refusing to guess previous settings."
