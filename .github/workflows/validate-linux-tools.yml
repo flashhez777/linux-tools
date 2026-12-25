@@ -225,7 +225,6 @@ jobs:
 
       - name: Run FLASH GeForce NOW controller, installer and Ultimate tests
         run: |
-          python3 -m unittest discover -s tests -p test_-v
           python3 -m unittest discover -s tests -p test_flash_gfn_unified_hid.py -v
           python3 -m unittest discover -s tests -p test_flash_gfn_controller_bridge_install.py -v
           python3 -m unittest discover -s tests -p test_flash_gfn_ultimate_network.py -v
