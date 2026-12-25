@@ -26,16 +26,18 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
         cls.kernel_udev_rule = KERNEL_UDEV_RULE.read_text(encoding="utf-8")
         cls.udev_rule = UDEV_RULE.read_text(encoding="utf-8")
 
-    def test_base_installer_enables_native_dkms_driver_and_manager_by_default(self):
+    def test_base_installer_enables_unified_uhid_bridge_by_default(self):
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.base_installer)
-        self.assertIn("install-flash-gfn-gamepad-kernel.sh", self.base_installer)
-        self.assertIn('bash "$KERNEL_GAMEPAD_INSTALLER_FILE"', self.base_installer)
-        self.assertIn('sudo env FLASH_GFN_GAMEPAD_REF=', self.base_installer)
-        self.assertIn("Installing the FLASH Xbox-compatible kernel gamepad driver through DKMS", self.base_installer)
+        self.assertIn("install-flash-geforce-now-controller-bridge.sh", self.base_installer)
+        self.assertIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" FLASH_GFN_RAW_BASE="$RAW_BASE"', self.base_installer)
+        self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', self.base_installer)
+        self.assertIn("Installing the unified FLASH UHID gamepad service", self.base_installer)
+        self.assertIn("flash-geforce-now-controller.service", self.base_installer)
         self.assertIn("flash-hid-kernel-manager.service", self.base_installer)
-        self.assertIn("systemctl is-active --quiet flash-hid-kernel-manager.service", self.base_installer)
+        self.assertIn("joydev", self.base_installer)
+        self.assertIn("systemctl is-active --quiet flash-geforce-now-controller.service", self.base_installer)
         self.assertIn("--no-controller-bridge", self.base_installer)
-        self.assertNotIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE"', self.base_installer)
+        self.assertIn('bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall', self.base_installer)
 
     def test_installer_loads_uhid_without_compiling_a_custom_dkms_module(self):
         for marker in (
