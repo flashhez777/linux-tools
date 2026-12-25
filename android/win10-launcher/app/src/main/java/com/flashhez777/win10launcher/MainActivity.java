@@ -118,13 +118,8 @@ public final class MainActivity extends Activity {
                         }
                         stream.flush();
                     }
-                    if (original instanceof BitmapDrawable) {
-                        Bitmap source = ((BitmapDrawable) original).getBitmap();
-                        if (source != backup && !source.isRecycled()) {
-                            // The source bitmap is owned by WallpaperManager; do not recycle it.
-                        }
-                    }
-                    if (backup != original && !backup.isRecycled()) {
+                    // The backup bitmap is a private copy; recycle it after writing the PNG.
+                    if (!backup.isRecycled()) {
                         backup.recycle();
                     }
                     prefs.edit().putBoolean(PREF_BACKUP, true).apply();
