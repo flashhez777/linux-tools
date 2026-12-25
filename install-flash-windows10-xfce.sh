@@ -193,7 +193,7 @@ ensure_dependencies() {
     install_missing_packages "${missing[@]}"
   fi
 
-  for command_name in xfconf-query xfce4-panel tint2 wmctrl xfce4-appfinder exo-open; do
+  for command_name in xfconf-query xfce4-panel tint2 wmctrl exo-open; do
     command -v "$command_name" >/dev/null 2>&1 ||
       fail "Required command is still missing after dependency installation: $command_name"
   done
@@ -218,6 +218,8 @@ download_profile() {
   grep -Fq 'apply_xfce_windows10_taskbar() {' "$downloaded" ||
     fail "Downloaded profile is missing Xfce shell integration."
   grep -Fq 'write_windows10_tint2_taskbar() {' "$downloaded" ||
+    fail "Downloaded profile is missing the dedicated Windows 10 taskbar."
+  grep -Fq 'write_windows10_tint2_taskbar() {' "$downloaded" ||
     fail "Downloaded profile is missing the dedicated Windows 10 Tint2 taskbar."
   grep -Fq 'panel_position = bottom center horizontal' "$downloaded" ||
     fail "Downloaded profile is missing the bottom taskbar position."
@@ -227,10 +229,8 @@ download_profile() {
     fail "Downloaded profile is missing the custom FLASH Start launcher."
   grep -Fq 'write_windows10_desktop_identity() {' "$downloaded" ||
     fail "Downloaded profile is missing the Windows desktop identity shortcuts."
-  grep -Fq 'xfconf_set xfce4-panel "$root/button-icon" "start-here" string' "$downloaded" ||
-    fail "Downloaded profile is missing the Windows 10 Start icon."
-  grep -Fq 'xfconf_set xfce4-panel "$root/default-category" 0 int' "$downloaded" ||
-    fail "Downloaded profile is missing the modern Whisker Favorites default."
+  grep -Fq 'Exec=flash-start-menu' "$downloaded" ||
+    fail "Downloaded profile is missing the FLASH Start menu launcher."
   bash -n "$downloaded" || fail "Downloaded profile failed Bash syntax validation."
 }
 
