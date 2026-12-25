@@ -776,7 +776,6 @@ static int flash_gfn_connect(struct input_handler *handler,
         pad->auto_button_map[index] = FLASH_GFN_MAP_NONE;
     }
 
-    pad->handle.dev = source;
     /*
      * Pre-allocate extension slots in ascending Linux key-code order. This
      * keeps extra physical buttons stable across presses and reconnects.
@@ -788,6 +787,7 @@ static int flash_gfn_connect(struct input_handler *handler,
             (void)flash_gfn_map_button(pad, index);
     }
 
+    pad->handle.dev = source;
     pad->handle.handler = &flash_gfn_handler;
     pad->handle.name = "flash-gfn-gamepad";
     pad->handle.private = pad;
