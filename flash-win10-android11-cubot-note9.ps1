@@ -493,7 +493,7 @@ function Restore-Profile {
         $readBack = Get-Setting -Namespace $namespace -Key $key
         if ($oldValue -eq 'null') { $expected = 'null' } else { $expected = $oldValue }
         if ($readBack -ne $expected) {
-            throw "Restore read-back mismatch for $namespace.$key: expected '$expected', got '$readBack'. Backup retained."
+            throw "Restore read-back mismatch for ${namespace}.${key}: expected '$expected', got '$readBack'. Backup retained."
         }
     }
 
