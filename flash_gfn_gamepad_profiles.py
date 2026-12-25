@@ -104,7 +104,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
 def load_config(path: str | Path = PROFILE_CONFIG) -> dict[str, Any]:
     config_path = Path(path)
     if config_path.is_symlink():
-        raise ValueError(f"Refusing a symbolic-link controller profile config: {config_path}")
+        raise ValueError(f"Refusing a symbolic link controller profile config: {config_path}")
     if not config_path.exists():
         return {"version": PROFILE_VERSION, "controllers": {}}
     if not config_path.is_file():
@@ -118,7 +118,7 @@ def load_config(path: str | Path = PROFILE_CONFIG) -> dict[str, Any]:
 
 def _read_profile_id(sysfs_device: Path) -> str:
     if sysfs_device.is_symlink() or not sysfs_device.is_dir():
-        raise ValueError(f"Refusing non-directory or symbolic-link sysfs device path: {sysfs_device}")
+        raise ValueError(f"Refusing non-directory or symbolic link sysfs device path: {sysfs_device}")
     profile_group = sysfs_device / "flash_gfn"
     if profile_group.is_symlink() or not profile_group.is_dir():
         raise ValueError(f"Kernel gamepad profile group is missing or unsafe: {profile_group}")
