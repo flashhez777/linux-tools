@@ -1056,8 +1056,6 @@ static bool flash_gfn_match(struct input_handler *handler,
 	if (!test_bit(EV_KEY, dev->evbit) ||
 	    !test_bit(BTN_GAMEPAD, dev->keybit))
 		return false;
-	if (dev->id.vendor == 0x28de && dev->id.product == 0x11ff)
-		return false;
 	return true;
 }
 
