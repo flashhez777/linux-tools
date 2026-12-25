@@ -107,6 +107,7 @@ class KernelGamepadMappingTests(unittest.TestCase):
         self.assertIn("input_set_capability(virtual_dev, EV_KEY, code)", source)
         self.assertIn("flash_gfn_map_button(pad, index)", source)
         self.assertIn("pad->auto_button_map[index] = FLASH_GFN_MAP_NONE", source)
+        self.assertLess(source.index("pad->auto_button_map[index] = FLASH_GFN_MAP_NONE"), source.index("flash_gfn_map_button(pad, index)"))
 
 
 if __name__ == "__main__":
