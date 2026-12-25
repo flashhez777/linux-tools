@@ -20,7 +20,7 @@ CACHE_TARGETS = (
         "id": "app-caches",
         "group": "Application caches",
         "label": "All discovered application caches (including hidden caches)",
-        "description": "Rebuildable cache directories under the XDG cache home and common hidden Flatpak, Snap, desktop-application and per-app data locations. Active browser caches and cache trees with open file handles are skipped.",
+        "description": "Rebuildable cache directories under the XDG cache home and common hidden Flatpak, Snap, desktop-application and per-app data locations. Browser, Discord and dedicated GPU shader-cache trees are deferred to their guarded targets; cache trees with open file handles are skipped.",
         "paths": (".cache", ".var/app", "snap", ".local/share", ".local/state", ".config",
                   ".gradle", ".cargo", ".npm", ".yarn", ".pnpm-store", ".m2"),
         "default": True,
@@ -183,7 +183,47 @@ CACHE_TARGETS = (
             ".cache/opera-gx",
             ".cache/librewolf",
         ),
-        "default": False,
+        "default": True,
+    },
+    {
+        "id": "discord",
+        "group": "Discord caches",
+        "label": "Discord Stable, PTB and Canary caches",
+        "description": "Only disposable Cache, Code Cache and GPUCache directories for native and Flatpak Discord variants. The client must be closed and cache trees must have no open file handles; Local Storage, LevelDB, sessions, credentials, settings, plugins and downloads are never selected.",
+        "paths": (
+            ".cache/discord", ".cache/Discord",
+            ".config/discord/Cache", ".config/discord/Code Cache", ".config/discord/GPUCache",
+            ".config/discordcanary/Cache", ".config/discordcanary/Code Cache", ".config/discordcanary/GPUCache",
+            ".config/discordptb/Cache", ".config/discordptb/Code Cache", ".config/discordptb/GPUCache",
+            ".config/discord-ptb/Cache", ".config/discord-ptb/Code Cache", ".config/discord-ptb/GPUCache",
+            ".var/app/com.discordapp.Discord/cache",
+            ".var/app/com.discordapp.Discord/config/discord/Cache",
+            ".var/app/com.discordapp.Discord/config/discord/Code Cache",
+            ".var/app/com.discordapp.Discord/config/discord/GPUCache",
+            ".var/app/com.discordapp.DiscordCanary/cache",
+            ".var/app/com.discordapp.DiscordCanary/config/discordcanary/Cache",
+            ".var/app/com.discordapp.DiscordPTB/cache",
+            ".var/app/com.discordapp.DiscordPTB/config/discordptb/Cache",
+        ),
+        "default": True,
+    },
+    {
+        "id": "gpu-shaders",
+        "group": "GPU shader caches",
+        "label": "Mesa, Vulkan, NVIDIA and Steam shader caches",
+        "description": "Known rebuildable GPU shader caches only. Steam shader caches are preserved while Steam is running; every target is also protected by per-user open-file checks. Game installs and Steam library content are never selected.",
+        "paths": (
+            ".cache/mesa_shader_cache",
+            ".cache/mesa_shader_cache_db",
+            ".cache/vulkan",
+            ".cache/radv_builtin_shaders",
+            ".nv/GLCache",
+            ".nv/ComputeCache",
+            ".local/share/Steam/steamapps/shadercache",
+            ".steam/steam/steamapps/shadercache",
+            ".steam/root/steamapps/shadercache",
+        ),
+        "default": True,
     },
     {
         "id": "ai-apps",
@@ -215,6 +255,8 @@ PROFILE_OPTIONS = (
     "Package-manager caches",
     "Developer caches",
     "Browser caches",
+    "Discord caches",
+    "GPU shader caches",
     "Media & application caches",
     "AI application caches",
     "Application caches",
@@ -405,6 +447,26 @@ BROWSER_CACHE_MARKERS = frozenset({
     "mozilla", "firefox", "chromium", "google-chrome", "bravesoftware",
     "microsoft-edge", "vivaldi", "opera", "librewolf",
 })
+DISCORD_PROCESSES = (
+    "discord", "Discord", "discord-canary", "DiscordCanary",
+    "discord-ptb", "DiscordPTB",
+)
+DISCORD_CACHE_MARKERS = frozenset({
+    "discord", "discordcanary", "discordptb", "discord-canary", "discord-ptb",
+})
+STEAM_PROCESSES = ("steam", "steamwebhelper", "steamservice", "Steam")
+STEAM_SHADER_CACHE_PATHS = frozenset({
+    ".local/share/Steam/steamapps/shadercache",
+    ".steam/steam/steamapps/shadercache",
+    ".steam/root/steamapps/shadercache",
+})
+GPU_SHADER_CACHE_MARKERS = frozenset({
+    "mesa_shader_cache", "mesa_shader_cache_db", "vulkan",
+    "radv_builtin_shaders", "shadercache", "shader_cache",
+})
+DEFERRED_CACHE_MARKERS = (
+    BROWSER_CACHE_MARKERS | DISCORD_CACHE_MARKERS | GPU_SHADER_CACHE_MARKERS
+)
 
 
 def _is_within(path: Path, parent: Path) -> bool:
@@ -1013,12 +1075,13 @@ def clean_apt_archives(
     return True, "APT downloaded package archives cleaned; installed packages were not changed."
 
 
-def find_running_browsers() -> list:
+def _find_running_processes(process_names: tuple[str, ...]) -> list:
+    """Return matching process names; an unavailable check is a truthy fail-closed result."""
     pgrep = shutil.which("pgrep")
     if not pgrep:
         return ["process-check-unavailable"]
     running = []
-    for process_name in BROWSER_PROCESSES:
+    for process_name in process_names:
         try:
             result = subprocess.run(
                 [pgrep, "-x", process_name],
@@ -1034,6 +1097,20 @@ def find_running_browsers() -> list:
         elif result.returncode != 1:
             return ["process-check-unavailable"]
     return running
+
+
+def find_running_browsers() -> list:
+    return _find_running_processes(BROWSER_PROCESSES)
+
+
+def find_running_discord() -> list:
+    """Find Discord variants; an unavailable process check blocks cleanup."""
+    return _find_running_processes(DISCORD_PROCESSES)
+
+
+def find_running_steam() -> list:
+    """Find Steam clients before cleaning their shader cache."""
+    return _find_running_processes(STEAM_PROCESSES)
 
 
 def _empty_directory(path: Path) -> tuple:
@@ -1082,7 +1159,7 @@ def clean_application_caches(
     skipped = []
     for cache_path in cache_directories:
         relative_parts = {part.casefold() for part in cache_path.relative_to(root).parts}
-        if relative_parts.intersection(BROWSER_CACHE_MARKERS):
+        if relative_parts.intersection(DEFERRED_CACHE_MARKERS):
             skipped.append(cache_path.relative_to(root).as_posix())
             continue
         if _has_open_descriptor(cache_path, opened_paths, descendants=True):
@@ -1095,7 +1172,7 @@ def clean_application_caches(
     status = "error" if errors else ("cleaned" if removed else ("skipped" if skipped else "empty"))
     message = "Discovered application cache contents removed." if removed else "No eligible application cache contents were removed."
     if skipped:
-        message += f" Preserved {len(skipped)} browser, open, or unverified cache tree(s) for their dedicated safety checks."
+        message += f" Preserved {len(skipped)} browser, Discord, GPU shader, open, or unverified cache tree(s) for their dedicated safety checks."
     return {"id": "app-caches", "status": status, "removed": removed,
             "errors": errors, "skipped": skipped, "message": message}
 
@@ -1144,6 +1221,119 @@ def clean_application_logs(
             "errors": errors, "skipped": skipped, "message": message}
 
 
+def _clean_explicit_cache_paths(
+    target_id: str,
+    home: Optional[Path],
+    paths: tuple[str, ...],
+    *,
+    process_uid: int | None,
+    proc_root: Path,
+    guarded_paths: frozenset[str] = frozenset(),
+) -> dict:
+    """Empty fixed allowlisted cache directories without following symlinks."""
+    root = _home_root(home)
+    opened_paths = _open_user_fd_paths(proc_root, user_uid=process_uid)
+    if opened_paths is None:
+        return {
+            "id": target_id,
+            "status": "skipped",
+            "removed": 0,
+            "errors": [],
+            "skipped": list(paths),
+            "message": "Cache directories were preserved because open-file activity could not be verified.",
+        }
+
+    removed = 0
+    skipped = []
+    errors = []
+    for relative in paths:
+        path = _safe_cache_directory(root, relative)
+        if path is None:
+            skipped.append(relative)
+            continue
+        try:
+            if not path.is_dir():
+                continue
+        except OSError:
+            skipped.append(relative)
+            continue
+        if relative in guarded_paths:
+            skipped.append(relative)
+            continue
+        if _has_open_descriptor(path, opened_paths, descendants=True):
+            skipped.append(relative)
+            continue
+        count, path_errors = _empty_directory(path)
+        removed += count
+        errors.extend(f"{relative}/{item}" for item in path_errors)
+
+    status = "error" if errors else ("cleaned" if removed else ("skipped" if skipped else "empty"))
+    message = (
+        "Some cache entries could not be removed."
+        if errors
+        else ("Allowlisted cache contents removed." if removed else "No eligible cache files were found.")
+    )
+    if skipped:
+        message += f" Preserved {len(skipped)} cache tree(s) because of an active process, open file handle, or unsafe path."
+    return {
+        "id": target_id,
+        "status": status,
+        "removed": removed,
+        "errors": errors,
+        "skipped": skipped,
+        "message": message,
+    }
+
+
+def clean_discord_application_caches(
+    home: Optional[Path] = None,
+    *,
+    running_discord: Optional[list] = None,
+    process_uid: int | None = None,
+    proc_root: Path = Path("/proc"),
+) -> dict:
+    """Clean Discord cache folders only when no Discord variant is running."""
+    active = find_running_discord() if running_discord is None else running_discord
+    if active:
+        return {
+            "id": "discord",
+            "status": "skipped",
+            "removed": 0,
+            "errors": [],
+            "skipped": [],
+            "message": "Discord caches were preserved because a Discord client is running or its process state is unverifiable.",
+        }
+    definition = _target_definition("discord")
+    return _clean_explicit_cache_paths(
+        "discord",
+        home,
+        tuple(definition["paths"]),
+        process_uid=process_uid,
+        proc_root=proc_root,
+    )
+
+
+def clean_gpu_shader_caches(
+    home: Optional[Path] = None,
+    *,
+    running_steam: Optional[list] = None,
+    process_uid: int | None = None,
+    proc_root: Path = Path("/proc"),
+) -> dict:
+    """Clean known GPU shader caches and preserve Steam caches while Steam is active."""
+    active_steam = find_running_steam() if running_steam is None else running_steam
+    guarded_paths = STEAM_SHADER_CACHE_PATHS if active_steam else frozenset()
+    definition = _target_definition("gpu-shaders")
+    return _clean_explicit_cache_paths(
+        "gpu-shaders",
+        home,
+        tuple(definition["paths"]),
+        process_uid=process_uid,
+        proc_root=proc_root,
+        guarded_paths=guarded_paths,
+    )
+
+
 def clean_target(
     target_id: str,
     home: Optional[Path] = None,
@@ -1151,6 +1341,8 @@ def clean_target(
     *,
     process_uid: int | None = None,
     proc_root: Path = Path("/proc"),
+    running_discord: Optional[list] = None,
+    running_steam: Optional[list] = None,
 ) -> dict:
     definition = _target_definition(target_id)
     root = _home_root(home)
@@ -1165,6 +1357,20 @@ def clean_target(
     if target_id == "app-logs":
         return clean_application_logs(
             root,
+            process_uid=process_uid,
+            proc_root=proc_root,
+        )
+    if target_id == "discord":
+        return clean_discord_application_caches(
+            root,
+            running_discord=running_discord,
+            process_uid=process_uid,
+            proc_root=proc_root,
+        )
+    if target_id == "gpu-shaders":
+        return clean_gpu_shader_caches(
+            root,
+            running_steam=running_steam,
             process_uid=process_uid,
             proc_root=proc_root,
         )
