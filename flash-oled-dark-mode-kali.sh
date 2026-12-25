@@ -171,7 +171,12 @@ Design language:
   Windows-style cursor: 24px.
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
   Desktop icons: Home, This PC, Recycle Bin and attached drives on supported Xfce sessions.
-  Native shell apps: File Explorer, Task Manager, winver, DWM controls, Windows Media Player and Photos.
+  Native shell apps: File Explorer, Task Manager, Settings, Run, Snipping Tool, winver,
+  DWM controls, Windows Media Player and Photos.
+  Windows-key shortcuts: Win+E Explorer, Win+R Run, Win+I Settings, Win+S Search,
+  Win+Shift+S Snipping Tool, Win+V clipboard history when xfce4-clipman is installed,
+  Win+L lock, Win+Tab task switcher,
+  Win+Left/Right snap, Win+Up maximize and Win+D show desktop.
   File Explorer includes Windows 10-style right-click menus and media/photo Open With entries.
   These application entries never add, remove, reorder or replace any existing panel items.
   Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
@@ -280,6 +285,9 @@ target_files() {
     '.local/share/applications/flash-windows10-dwm.desktop' \
     '.local/share/applications/flash-windows10-media-player.desktop' \
     '.local/share/applications/flash-windows10-photo-viewer.desktop' \
+    '.local/share/applications/flash-windows10-settings.desktop' \
+    '.local/share/applications/flash-windows10-run.desktop' \
+    '.local/share/applications/flash-windows10-snipping-tool.desktop' \
     '.config/mimeapps.list' \
     '.config/xfce4/helpers.rc' \
     '.local/share/xfce4/helpers/custom-FileManager.desktop' \
@@ -291,6 +299,10 @@ target_files() {
     '.local/bin/flash-dwm' \
     '.local/bin/flash-media-player' \
     '.local/bin/flash-photo-viewer' \
+    '.local/bin/flash-settings' \
+    '.local/bin/flash-run' \
+    '.local/bin/flash-snipping-tool' \
+    '.local/bin/flash-windows10-experience' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
@@ -2931,7 +2943,11 @@ install_windows10_shell_apps() {
     "flash_winver.py|FLASH_WINDOWS10_WINVER_V1"
     "flash_dwm.py|FLASH_WINDOWS10_DWM_CONTROL_V1"
     "flash_media_player.py|FLASH_WINDOWS10_MEDIA_PLAYER_V1"
-    "flash_photo_viewer.py|FLASH_WINDOWS10_PHOTO_VIEWER_V1"
+    "flash_photo_viewer.py|FLASH_WINDOWS10_PHOTO_VIEWER_V1",
+    "flash_windows10_settings.py|FLASH_WINDOWS10_SETTINGS_CENTER_V1",
+    "flash_windows10_run.py|FLASH_WINDOWS10_RUN_DIALOG_V1",
+    "flash_windows10_snipping_tool.py|FLASH_WINDOWS10_SNIPPING_TOOL_V1",
+    "flash_windows10_shortcuts.py|FLASH_WINDOWS10_SHORTCUT_MANAGER_V1"
   )
 
   command -v python3 >/dev/null 2>&1 || {
@@ -3033,6 +3049,10 @@ EOF
   write_wrapper flash-dwm flash_dwm.py || true
   write_wrapper flash-media-player flash_media_player.py || true
   write_wrapper flash-photo-viewer flash_photo_viewer.py || true
+  write_wrapper flash-settings flash_windows10_settings.py || true
+  write_wrapper flash-run flash_windows10_run.py || true
+  write_wrapper flash-snipping-tool flash_windows10_snipping_tool.py || true
+  write_wrapper flash-windows10-experience flash_windows10_shortcuts.py || true
 
   write_desktop_entry() {
     local desktop_id="$1" name="$2" comment="$3" command_name="$4"
@@ -3059,6 +3079,27 @@ EOF
         flash-windows10-task-manager.desktop)
           grep -Fqx 'Name=Task Manager' "$desktop_path" &&
             grep -Fqx 'Icon=utilities-system-monitor' "$desktop_path" || {
+              warn "Refusing to replace an unowned desktop entry: $desktop_path"
+              return 1
+            }
+          ;;
+        flash-windows10-settings.desktop)
+          grep -Fqx 'Name=Settings' "$desktop_path" &&
+            grep -Fqx 'Icon=preferences-system' "$desktop_path" || {
+              warn "Refusing to replace an unowned desktop entry: $desktop_path"
+              return 1
+            }
+          ;;
+        flash-windows10-run.desktop)
+          grep -Fqx 'Name=Run' "$desktop_path" &&
+            grep -Fqx 'Icon=system-run' "$desktop_path" || {
+              warn "Refusing to replace an unowned desktop entry: $desktop_path"
+              return 1
+            }
+          ;;
+        flash-windows10-snipping-tool.desktop)
+          grep -Fqx 'Name=Snipping Tool' "$desktop_path" &&
+            grep -Fqx 'Icon=applets-screenshooter' "$desktop_path" || {
               warn "Refusing to replace an unowned desktop entry: $desktop_path"
               return 1
             }
@@ -3115,6 +3156,15 @@ EOF
     "Photos" "FLASH Windows 10 picture viewer" \
     flash-photo-viewer applications-graphics "Graphics;Viewer;" \
     "image/jpeg;image/png;image/gif;image/bmp;image/webp;image/tiff;image/svg+xml;" "%F" || true
+  write_desktop_entry flash-windows10-settings.desktop \
+    "Settings" "Windows 10-style hub for native Linux settings" \
+    flash-settings preferences-system "Settings;System;" "" "" || true
+  write_desktop_entry flash-windows10-run.desktop \
+    "Run" "Open an application, file, folder or URL" \
+    flash-run system-run "System;" "" "" || true
+  write_desktop_entry flash-windows10-snipping-tool.desktop \
+    "Snipping Tool" "Capture a region, window or full screen" \
+    flash-snipping-tool applets-screenshooter "Graphics;Utility;" "" "" || true
 
   write_windows10_exo_file_manager_helper
   if command -v xdg-mime >/dev/null 2>&1; then
@@ -3135,7 +3185,7 @@ EOF
   xfconf_set xfce4-keyboard-shortcuts \
     '/commands/custom/<Primary><Shift>Escape' "$bin_dir/flash-task-manager" string ||
     warn "Could not bind Ctrl+Shift+Esc to FLASH Task Manager."
-  info "Installed FLASH Explorer, Task Manager, winver, DWM controls, Windows Media Player, and Photos as user applications."
+  info "Installed FLASH Explorer, Task Manager, Settings, Run, Snipping Tool, winver, DWM controls, Windows Media Player, and Photos as user applications."
 }
 
 write_windows10_xfce_launchers() {
@@ -3145,6 +3195,12 @@ write_windows10_xfce_launchers() {
   install -d -m 0755 "$applications"
 
   terminal_cmd="$(command -v xfce4-terminal || command -v x-terminal-emulator || true)"
+  # Debian's xfce4-clipman package already supplies its own XDG session
+  # autostart entry. Do not write a second user-level autostart instance.
+  if [[ -x "$HOME/.local/bin/flash-windows10-experience" ]]; then
+    "$HOME/.local/bin/flash-windows10-experience" apply ||
+      warn "Could not apply every Windows-key shortcut; existing custom shortcuts were preserved."
+  fi
   if [[ -n "$terminal_cmd" ]]; then
     cat > "$applications/flash-windows10-terminal.desktop" <<EOF
 [Desktop Entry]
@@ -4457,7 +4513,7 @@ apply_theme() {
   apply_desktop_specific
   apply_motion_profile
 
-  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, native Explorer/Task Manager/Photos/Media Player/winver apps, square-corner controls and classic blue accents."
+  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, native Explorer/Task Manager/Settings/Run/Snipping Tool/Photos/Media Player/winver apps, square-corner controls and classic blue accents."
   info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: Windows 10 GTK/Qt styling, native window manager, Explorer-equivalent file manager, icons, pointer, wallpaper and terminal/editor colors; Xfce panel layout/order are preserved and existing menu-owned settings are managed."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
@@ -4467,7 +4523,15 @@ restore_theme() {
   [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
   normalize_file_backup_manifest
 
-  local restore_errors=0
+  local restore_errors=0 shortcut_recovery_pending=0
+  local shortcut_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/flash-windows10-experience"
+  local shortcut_state_file="$shortcut_state_dir/shortcuts.json"
+  if [[ -x "$HOME/.local/bin/flash-windows10-experience" ]] &&
+     grep -Fq 'FLASH_WINDOWS10_SHORTCUT_MANAGER_V1' "$WINDOWS10_APPS_DIR/flash_windows10_shortcuts.py" 2>/dev/null; then
+    "$HOME/.local/bin/flash-windows10-experience" restore ||
+      warn "Could not fully restore Windows-key shortcuts; the shortcut recovery manifest was retained."
+    [[ -s "$shortcut_state_file" ]] && shortcut_recovery_pending=1
+  fi
   if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]] && grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$HOME/.local/bin/flash-kali-animated-wallpaper.sh"; then
     "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" stop || warn "Could not stop the FLASH animated wallpaper cleanly."
   fi
@@ -4485,6 +4549,12 @@ restore_theme() {
 
     local target="$HOME/$relative"
     local backup="$BACKUP_DIR/$relative"
+    if (( shortcut_recovery_pending )) &&
+       [[ "$relative" == ".local/lib/flash-windows10/apps" ||
+          "$relative" == ".local/bin/flash-windows10-experience" ]]; then
+      warn "Preserving the Windows-key shortcut recovery utility and its source until your conflicting shortcut can be restored."
+      continue
+    fi
     case "$state" in
       PRESENT)
         if [[ -e "$backup" || -L "$backup" ]]; then
@@ -4625,6 +4695,10 @@ status() {
     printf '  Theme backup: not created\n'
   fi
   printf '  Installed command: %s\n' "$( [[ -x "$INSTALL_PATH" ]] && echo yes || echo no )"
+  if [[ -x "$HOME/.local/bin/flash-windows10-experience" ]]; then
+    printf '\n'
+    "$HOME/.local/bin/flash-windows10-experience" status || true
+  fi
   printf '\n'
   performance_status
 }

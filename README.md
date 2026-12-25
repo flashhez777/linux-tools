@@ -830,7 +830,7 @@ The module is placed in `~/.local/lib/gtk-3.0/modules` and registered for the ne
 
 ### Native Windows 10-style shell applications
 
-The Xfce profile installs six user-scoped GTK applications under `~/.local/lib/flash-windows10/apps` and launchers under `~/.local/bin`. They are Linux-native programs; they do not bundle or pretend to be Microsoft Windows executables.
+The Xfce profile installs nine user-scoped GTK applications under `~/.local/lib/flash-windows10/apps` and launchers under `~/.local/bin`. They are Linux-native programs; they do not bundle or pretend to be Microsoft Windows executables.
 
 | Application | Command | Integrated behavior |
 |---|---|---|
@@ -840,6 +840,41 @@ The Xfce profile installs six user-scoped GTK applications under `~/.local/lib/f
 | Desktop Window Manager | `flash-dwm` | User-facing controls for native Xfwm4 composition, frame/popup/panel shadows and snapping. Xfwm4 stays the compositor/window manager; no competing compositor is launched. |
 | Windows Media Player | `flash-media-player` | GStreamer audio/video playback, embedded video sink when available, playlist, play/pause, stop, previous/next, seek and volume. Playback capability depends on installed GStreamer plugins and the media format. |
 | Photos | `flash-photo-viewer` | Image browsing, previous/next, fit, zoom, rotate, slideshow, fullscreen and file metadata. Image decoding depends on installed GdkPixbuf loaders. |
+| Settings | `flash-settings` | Windows-style category hub for native display, sound, Bluetooth, network, appearance, startup, accessibility, firewall, package-manager and system-information tools. Missing host tools are shown disabled rather than guessed or installed silently. |
+| Run | `flash-run` | Compact Run dialog for applications, paths and URLs. Input is parsed into an argv list and launched without shell evaluation; recent entries are stored in the user's XDG data directory. |
+| Snipping Tool | `flash-snipping-tool` | Region, active-window and full-screen capture through Xfce Screenshooter, Spectacle, GNOME Screenshot or Flameshot when present; optional delay and clipboard copy. |
+
+
+
+### Windows 10 keyboard and desktop behavior
+
+The Xfce integration adds these familiar Windows-key bindings when the corresponding custom shortcut slot is free:
+
+| Shortcut | Linux-native action |
+|---|---|
+| `Win+E` | FLASH File Explorer |
+| `Win+R` | FLASH Run dialog |
+| `Win+I` | FLASH Settings hub |
+| `Win+S` | Xfce Application Finder (when installed) |
+| `Win+Shift+S` | FLASH Snipping Tool |
+| `Win+V` | Xfce Clipman clipboard history (when `xfce4-clipman` is installed) |
+| `Win+L` | Lock the current session through `xflock4` |
+| `Win+Tab` | Xfwm window switcher |
+| `Win+Left/Right` | Snap the active window to the left/right half |
+| `Win+Up` | Maximize the active window |
+| `Win+D` | Show the desktop |
+| `Win+Ctrl+Left/Right` | Move to the previous/next virtual desktop |
+| `Ctrl+Shift+Esc` | FLASH Task Manager |
+
+The Xfce bootstrap installs `xfce4-screenshooter` and `xfce4-clipman` only when missing. Debian's Clipman package supplies its own XDG session autostart entry and the `xfce4-clipman-history` executable, so FLASH does not create a duplicate process or add a panel item. Win+S uses `xfce4-appfinder` when present. The appearance installer never resets the current panel layout or reorders its plugins.
+
+Shortcut management is transactional. The first apply stores the original Xfconf values in `~/.local/state/flash-windows10-experience/shortcuts.json`. Existing custom bindings are treated as user-owned and left unchanged. During restore, FLASH only resets or restores a value when it still equals the value FLASH installed. When a user has changed a binding after installation, the recovery utility and its manifest are retained so the remaining shortcut can be restored later.
+
+### Settings hub limits
+
+The Settings hub is a launcher for native Linux controls, not a second privileged configuration service. Each category checks whether its backing application exists; unavailable controls are disabled and identified. Package installation, firewall changes, account administration, system services and kernel policy remain under the host distribution's normal authorization model.
+
+For the upstream project survey, licences, feature mapping and integration decisions, see [the Windows 10 ecosystem audit](docs/FLASH-WINDOWS10-ECOSYSTEM-AUDIT.md).
 
 **Windows 10-style Explorer context menu:** right-click a selected file or folder for Open, Open in new window, Open with, Cut, Copy, Paste, Rename, Move to Recycle Bin and Properties. The Open with submenu offers **Windows Media Player** for supported audio/video files and **Photos** for supported images. Right-click empty folder space for View, Sort by, Refresh, Paste, New → Folder, Open in Terminal and current-folder Properties. The menu can also be opened from the keyboard with the Menu key or Shift+F10.
 
@@ -854,6 +889,10 @@ winver
 flash-dwm
 flash-media-player ~/Videos/example.mp4
 flash-photo-viewer ~/Pictures/example.jpg
+flash-settings
+flash-run
+flash-snipping-tool
+flash-windows10-experience status
 ```
 
 The installer validates each downloaded Python source against its FLASH identity marker and Python syntax before installing it. Existing app sources are cached between desktop logins; to force-refresh the six app sources after an update, run:

@@ -45,6 +45,7 @@ class Windows10XfceInstallerTests(unittest.TestCase):
             "build-essential", "pkg-config", "libgtk-3-dev", "libcanberra-dev",
             "libcanberra0", "libcanberra-gtk3-module",
             "libcanberra-pulse", "gnome-session-canberra", "sound-theme-freedesktop",
+            "xfce4-screenshooter", "xfce4-clipman",
         ):
             self.assertIn(package, self.source)
         self.assertIn('package_installed "$package" || missing+=("$package")', self.source)

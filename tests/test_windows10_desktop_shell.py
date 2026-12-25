@@ -116,5 +116,32 @@ class Windows10DesktopShellTests(unittest.TestCase):
             self.assertIn(value.lower(), self.readme.lower())
 
 
+    def test_windows10_experience_apps_and_windows_key_shortcuts_are_integrated(self):
+        for value in (
+            "flash-windows10-experience",
+            "flash-settings",
+            "flash-run",
+            "flash-snipping-tool",
+            'flash-windows10-experience" apply',
+            'flash-windows10-experience" restore',
+            'flash-windows10-experience" status',
+            "shortcut_recovery_pending",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_shortcut_manager_restore_is_conflict_aware(self):
+        source = (ROOT / "apps" / "flash_windows10_shortcuts.py").read_text(encoding="utf-8")
+        for value in (
+            "before",
+            "applied",
+            "client.reset(channel, prop)",
+            "current != applied",
+            "user conflicts preserved",
+            "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1",
+        ):
+            self.assertIn(value, source)
+        self.assertIn("if current != applied:", source)
+
+
 if __name__ == "__main__":
     unittest.main()
