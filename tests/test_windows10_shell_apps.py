@@ -204,8 +204,10 @@ class Windows10ShellAppsTests(unittest.TestCase):
             "def _build_open_with_submenu(",
             "def _build_sort_submenu(",
             "def _build_new_submenu(",
+            "def _open_context_selection(",
             '"Open"',
             '"Open in new window"',
+            '"Ascending"',
             '"Open with"',
             '"Windows Media Player"',
             '"Photos"',
@@ -248,12 +250,21 @@ class Windows10ShellAppsTests(unittest.TestCase):
         self.assertIn("subprocess.Popen(", source)
         self.assertIn("start_new_session=True", source)
 
+    def test_explorer_context_menu_applies_real_timestamp_sort_and_multi_select_properties_rules(self):
+        source = self.read_app("flash_explorer.py")
+        self.assertIn('"modified_timestamp": info.st_mtime', source)
+        self.assertIn('"modified": lambda item: item["modified_timestamp"]', source)
+        self.assertIn('self._menu_item(menu, "Open", self._open_context_selection)', source)
+        self.assertIn('self._menu_item(menu, "Properties", self.show_properties, len(paths) == 1)', source)
+        self.assertIn('if is_directory:\n                    self._menu_item(menu, "Open in Terminal"', source)
+
     def test_explorer_context_menu_sorts_folders_before_files(self):
         source = self.read_app("flash_explorer.py")
         self.assertIn('sort_functions = {', source)
         self.assertIn('"modified": lambda item: item["date"]', source)
         self.assertIn('"type": lambda item: item["type"].casefold()', source)
         self.assertIn('"size": lambda item: item["size_bytes"]', source)
+        self.assertIn('"modified": lambda item: item["modified_timestamp"]', source)
         self.assertIn("for item in directories + files:", source)
 
     def test_shell_apps_install_atomically_as_user_apps_and_register_defaults(self):
