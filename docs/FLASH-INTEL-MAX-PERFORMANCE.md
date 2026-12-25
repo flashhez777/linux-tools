@@ -63,3 +63,40 @@ limits, or platform safety controls. On Xe, internal GT power gating/RC6 remains
 driver/firmware managed. On i915, BIOS settings may also affect RC6 behavior.
 Holding an iGPU at RP0 and preventing runtime suspension can materially increase
 idle power and heat, especially on battery-powered systems.
+
+## Automatic color, system power and video setup
+
+The installer also configures the normal desktop defaults:
+
+- **Display color:** creates a private neutral SDR baseline only when no FLASH
+  color settings exist. X11 applies that baseline during installation and at
+  graphical login. If colord reports a default ICC profile for a display, FLASH
+  skips its gamma-LUT write for that display rather than replacing measured
+  calibration with an unmeasured correction. Existing global and per-output
+  settings are preserved. Wayland color output stays under compositor/colord
+  control; FLASH does not write a direct KMS gamma LUT over the compositor.
+- **System power:** when neither TLP nor auto-cpufreq is active or enabled, the
+  installer installs and starts `power-profiles-daemon` if an APT candidate is
+  available. The persistent `max-performance` policy selects the
+  `performance` profile when the daemon exposes it. If another power manager
+  owns system policy, FLASH leaves it untouched and reports the skipped control.
+- **Video:** a new MPV configuration receives the FLASH `Standard` profile:
+  neutral brightness/contrast/saturation, automatic tone mapping,
+  `hwdec=auto-safe`, Lanczos scaling, and no forced interpolation/deinterlace.
+  An existing FLASH profile (Cinema, Vivid, Low-light or Natural) and unrelated
+  user MPV options are preserved. The profile is read-back verified and takes
+  effect on the next MPV launch.
+
+Inspect the settings:
+
+```bash
+~/.local/bin/flash-intel-color.sh status
+~/.local/bin/flash-intel-color.sh autotune show
+~/.local/bin/flash-intel-color.sh autotune video show
+systemctl status power-profiles-daemon.service --no-pager
+```
+
+A neutral gamma baseline is not monitor calibration. Accurate white point,
+tone response and gamut calibration require a measurement device and a
+monitor-specific ICC profile; FLASH preserves an existing colord default
+profile instead of inventing one.

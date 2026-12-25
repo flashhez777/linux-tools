@@ -40,6 +40,26 @@ class IntelColorTunerTests(unittest.TestCase):
                       "XDG_CONFIG_HOME", "XDG_SESSION_TYPE", "wayland"):
             self.assertIn(value, self.source)
 
+    def test_automatic_color_setup_preserves_calibrated_icc_and_wayland_ownership(self):
+        for value in (
+            "initialize_default_color_tuning",
+            "has_active_colord_display_profile",
+            "device-get-default-profile",
+            "identity gamma, neutral RGB/contrast",
+            "Wayland compositor/colord owns display color output",
+            "skipping direct gamma LUT writes",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_colord_icc_guard_runs_before_any_gamma_helper_write(self):
+        apply = self.source.split("apply_current() {", 1)[1].split("apply_saved_output_colors()", 1)[0]
+        self.assertLess(apply.index("has_active_colord_display_profile"), apply.index("ensure_helper"))
+
+    def test_direct_color_writes_are_blocked_in_wayland_sessions(self):
+        apply = self.source.split("apply_current() {", 1)[1].split("apply_saved_output_colors()", 1)[0]
+        self.assertLess(apply.index('XDG_SESSION_TYPE:-'), apply.index("ensure_helper"))
+        self.assertIn("Wayland color output is compositor/colord-managed", apply)
+
     def test_does_not_change_kernel_or_device_permissions(self):
         for forbidden in ("modprobe -r", "rmmod ", "chmod 666 /dev/dri",
                           "setfacl -m", "setcap "):

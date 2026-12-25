@@ -128,6 +128,12 @@ Optional AMD/NVIDIA power limits are applied only for PCI devices and watt value
 you explicitly save; the active driver range is validated on every cycle.
 No firmware, MSR, MMIO, debugfs or raw kernel-memory access is used.
 
+Automatic desktop defaults:
+  Color            Neutral SDR baseline; active colord ICC profiles are preserved
+  Power            Performance profile via power-profiles-daemon when safe
+  Video            MPV Standard profile for new configurations; existing choices preserved
+  Wayland          Color output remains compositor/colord managed
+
 Display mode and color profiles restore in the logged-in user session because
 X11 gamma/CTM and Wayland color management are display-server owned. Video and
 game enhancements remain per-application (MPV/GameScope/Mesa launch profiles),
@@ -345,6 +351,75 @@ install_optional_amd_firmware() {
   }
 }
 
+install_optional_power_profiles_daemon() {
+  command -v systemctl >/dev/null 2>&1 || {
+    warn "systemctl is unavailable; automatic system power-profile management is not available."
+    return 0
+  }
+
+  local unit state candidate package_state
+  for unit in tlp.service auto-cpufreq.service; do
+    if systemctl is-active --quiet "$unit" 2>/dev/null; then
+      warn "$unit is active; leaving the existing power manager in control. FLASH will not install or compete with power-profiles-daemon."
+      return 0
+    fi
+    state="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
+    case "$state" in
+      enabled|enabled-runtime|linked|linked-runtime)
+        warn "$unit is enabled; preserving that power manager and skipping power-profiles-daemon."
+        return 0
+        ;;
+    esac
+  done
+
+  package_state="$(dpkg-query -W -f='${db:Status-Status}' power-profiles-daemon 2>/dev/null || true)"
+  if [[ "$package_state" != "installed" ]]; then
+    command -v apt-cache >/dev/null 2>&1 || {
+      warn "APT package metadata is unavailable; install power-profiles-daemon manually to expose the system performance profile."
+      return 0
+    }
+    candidate="$(apt-cache policy power-profiles-daemon 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }')"
+    if [[ -z "$candidate" || "$candidate" == "(none)" ]]; then
+      warn "No APT candidate for power-profiles-daemon; driver-level tuning remains available."
+      return 0
+    fi
+
+    local -a apt_cmd=(apt-get)
+    if (( EUID != 0 )); then
+      command -v sudo >/dev/null 2>&1 || {
+        warn "power-profiles-daemon is available but sudo is missing; install it manually if system power-profile control is required."
+        return 0
+      }
+      has_interactive_terminal || {
+        warn "power-profiles-daemon installation requires an interactive administrator session; skipping the optional package."
+        return 0
+      }
+      authorize_sudo
+      apt_cmd=(sudo -n apt-get)
+    fi
+    wait_for_package_manager
+    info "Installing power-profiles-daemon for reversible system performance-profile control..."
+    DEBIAN_FRONTEND=noninteractive "${apt_cmd[@]}" -o Dpkg::Use-Pty=0 install -y --no-install-recommends power-profiles-daemon || {
+      warn "power-profiles-daemon could not be installed; FLASH will keep its supported Intel driver-level tuning."
+      return 0
+    }
+  fi
+
+  if ! command -v powerprofilesctl >/dev/null 2>&1; then
+    warn "power-profiles-daemon is installed but powerprofilesctl is unavailable; system power-profile selection will be skipped."
+    return 0
+  fi
+  if ! run_privileged_command /usr/bin/systemctl enable power-profiles-daemon.service; then
+    warn "power-profiles-daemon could not be enabled; FLASH will report unavailable system power profiles."
+    return 0
+  fi
+  if ! run_privileged_command /usr/bin/systemctl start power-profiles-daemon.service; then
+    warn "power-profiles-daemon could not be started; FLASH will report unavailable system power profiles."
+    return 0
+  fi
+  info "Enabled and started power-profiles-daemon; FLASH can now select and verify the performance profile."
+}
+
 install_dependencies() {
   # Complete package set for FLASH display, colour, gaming, telemetry and video features.
   # dpkg-query avoids unnecessary updates when every dependency is already present.
@@ -396,6 +471,7 @@ install_dependencies() {
     info "Checking optional vendor firmware, Gamescope and EVDI support..."
     install_optional_intel_graphics
     install_optional_amd_firmware
+    install_optional_power_profiles_daemon
     install_optional_gamescope
     install_optional_evdi
     info "All FLASH required and feature dependencies are already installed."
@@ -443,6 +519,7 @@ install_dependencies() {
   command -v systemctl >/dev/null 2>&1 || die "systemctl is unavailable; FLASH root inventory requires systemd tools."
   install_optional_intel_graphics
   install_optional_amd_firmware
+  install_optional_power_profiles_daemon
   install_optional_gamescope
   install_optional_evdi
 }
@@ -1101,6 +1178,18 @@ install_headless_components() {
   else
     info "Preserving the existing MPV profile: $current_video_profile"
   fi
+  current_video_profile="$(PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-video 2>/dev/null || true)"
+  case "$current_video_profile" in
+    Standard|Cinema|Vivid|Low-light|Natural)
+      info "Verified persistent MPV video profile: $current_video_profile"
+      ;;
+    invalid-or-not-configured)
+      warn "MPV contains invalid FLASH profile markers; no existing video settings were overwritten."
+      ;;
+    *)
+      warn "No verified FLASH MPV video profile is active."
+      ;;
+  esac
   info "Headless color, display, MPV/video, GPU telemetry, gaming and kernel policy modules installed."
 }
 
@@ -2126,7 +2215,75 @@ EOF
   info "Saved display mode profile for $output to $DISPLAY_MODE_CONFIG_DIR/$output.conf"
 }
 
+has_active_colord_display_profile() {
+  command -v colormgr >/dev/null 2>&1 || return 1
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 - "${TARGET_OUTPUT:-}" <<'PY' >/dev/null 2>&1
+import re
+import subprocess
+import sys
+
+target_output = sys.argv[1]
+try:
+    listing = subprocess.run(
+        ["colormgr", "get-devices"],
+        text=True, capture_output=True, timeout=8, check=False,
+    )
+except (OSError, subprocess.SubprocessError):
+    raise SystemExit(1)
+if listing.returncode != 0:
+    raise SystemExit(1)
+
+for block in re.split(r"\n\s*\n", listing.stdout.strip()):
+    fields = {}
+    metadata = {}
+    for line in block.splitlines():
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        key, value = key.strip(), value.strip()
+        if key.casefold() == "metadata" and "=" in value:
+            meta_key, meta_value = value.split("=", 1)
+            metadata[meta_key.strip()] = meta_value.strip()
+        else:
+            fields[key.casefold().replace(" ", "_")] = value
+    if fields.get("kind", "").casefold() != "display":
+        continue
+    output = metadata.get("XRANDR_name", "")
+    if target_output and output != target_output:
+        continue
+    device_id = fields.get("device_id", "")
+    if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,512}", device_id):
+        continue
+    try:
+        default_profile = subprocess.run(
+            ["colormgr", "device-get-default-profile", device_id],
+            text=True, capture_output=True, timeout=8, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        continue
+    if default_profile.returncode == 0 and default_profile.stdout.strip():
+        raise SystemExit(0)
+
+raise SystemExit(1)
+PY
+}
+
 apply_current() {
+  if [[ "${XDG_SESSION_TYPE:-}" == "wayland" ]]; then
+    (( QUIET )) || info "Wayland color output is compositor/colord-managed; skipping direct gamma LUT writes."
+    return 0
+  fi
+  if has_active_colord_display_profile; then
+    if (( ! QUIET )); then
+      if [[ -n "$TARGET_OUTPUT" ]]; then
+        info "Preserving the active colord ICC profile for $TARGET_OUTPUT; FLASH will not overwrite its calibrated gamma LUT."
+      else
+        info "At least one display has an active colord ICC profile; preserving calibrated display LUTs instead of applying an unmeasured global correction."
+      fi
+    fi
+    return 0
+  fi
   ensure_helper
   local -a output_args=()
   [[ -z "$TARGET_OUTPUT" ]] || output_args+=("$TARGET_OUTPUT")
@@ -2167,6 +2324,28 @@ apply_saved_output_colors() {
   RED="$saved_red"; GREEN="$saved_green"; BLUE="$saved_blue"
 }
 
+initialize_default_color_tuning() {
+  if [[ ! -f "$CONFIG_FILE" ]]; then
+    load_config
+    save_config
+    info "Created the FLASH neutral SDR color baseline (identity gamma, neutral RGB/contrast)."
+  else
+    info "Preserving the existing FLASH display color settings."
+  fi
+
+  if [[ "${XDG_SESSION_TYPE:-}" == "wayland" ]]; then
+    info "Wayland color output remains compositor/colord-managed; existing ICC profiles are preserved."
+  elif [[ -n "${DISPLAY:-}" ]]; then
+    if "$INSTALLED_SCRIPT" apply --backend auto --quiet; then
+      info "Applied saved display modes and safe color settings in the active X11 session."
+    else
+      warn "Immediate display color application was unavailable; the login restore remains enabled."
+    fi
+  else
+    info "Display color settings are saved for the next graphical login."
+  fi
+}
+
 write_autostart() {
   mkdir -p "$AUTOSTART_DIR" "$BIN_DIR"
   cat > "$AUTOSTART_WRAPPER" <<EOF
@@ -2200,12 +2379,16 @@ if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ]; then
     sleep 1
   done
 fi
-printf '[FLASH][RESTORE] applying display modes, connector properties and gamma profiles\\n'
-if "$INSTALLED_SCRIPT" apply --backend auto --quiet; then
-  printf '[FLASH][RESTORE] display modes, connector properties and gamma restore completed\\n'
+if [ "\${XDG_SESSION_TYPE:-x11}" = "wayland" ]; then
+  printf '[FLASH][RESTORE] Wayland compositor/colord owns display color output; skipping direct gamma LUT writes\\n'
 else
-  result=\$?
-  printf '[FLASH][ERROR] display and gamma restore failed with exit code %s\\n' "\$result"
+  printf '[FLASH][RESTORE] applying display modes, connector properties and gamma profiles\\n'
+  if "$INSTALLED_SCRIPT" apply --backend auto --quiet; then
+    printf '[FLASH][RESTORE] display modes, connector properties and gamma restore completed\\n'
+  else
+    result=\$?
+    printf '[FLASH][ERROR] display and gamma restore failed with exit code %s\\n' "\$result"
+  fi
 fi
 if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ] && [ -f "$CTM_RESTORE_FILE" ] && [ -x "$CTM_HELPER" ]; then
   printf '[FLASH][RESTORE] applying saved X11 CTM adjustments\\n'
@@ -2344,9 +2527,10 @@ main() {
       install_kernel_privileged_helper
       install_kms_ctm_helper
       install_autotune_service
-      if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
+      initialize_default_color_tuning
       write_autostart
-      info "FLASH headless installation complete. Saved color settings restore at desktop login."
+      info "FLASH automatic color, system power and Standard video tuning is configured."
+      info "Saved color settings restore at graphical login; MPV applies its profile on next launch."
       info "Root Auto-Tune service: systemctl status ${SYSTEMD_AUTOTUNE_UNIT_NAME}$(id -un).service"
       info "CLI: $INSTALLED_SCRIPT autotune show | set-profile PROFILE"
       ;;
