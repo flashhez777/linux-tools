@@ -1024,6 +1024,30 @@ EOF
   fi
 }
 
+apply_xfce_desktop_icons() {
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  xfconf_set xfce4-desktop /desktop-icons/style 2 int || warn "Could not enable Xfce desktop icons."
+  xfconf_set xfce4-desktop /desktop-icons/icon-size 48 uint || warn "Could not set Windows 10 desktop icon size."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-home true bool || warn "Could not show Home on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-filesystem true bool || warn "Could not show This PC on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-trash true bool || warn "Could not show Recycle Bin on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-device-fixed true bool || warn "Could not show fixed drives on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-device-removable true bool || warn "Could not show removable drives on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-network-removable true bool || warn "Could not show network locations on the desktop."
+}
+
+choose_existing_icon_theme() {
+  local candidate directory
+  for candidate in "FLASH-Windows10-Light" "Papirus" "Tela" "Adwaita" "Yaru" "Mint-Y" "Breeze" "hicolor"; do
+    for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
+      if [[ -d "$directory/$candidate" ]]; then
+        printf '%s\n' "$candidate"; return 0
+      fi
+    done
+  done
+  return 1
+}
+
 choose_existing_cursor_theme() {
   local candidate directory
   for candidate in "FLASH-Windows10-Cursors" "DMZ-White" "Adwaita" "Bibata-Modern-Ice" "Bibata-Modern-Classic"; do
