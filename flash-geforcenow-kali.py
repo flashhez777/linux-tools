@@ -850,6 +850,12 @@ def find_chromium_executable() -> str | None:
 def parse_display_resolution(output: str) -> tuple[int, int] | None:
     """Parse the active mode from wlr-randr, KScreen or xrandr output."""
     lines = [line.strip() for line in output.splitlines() if line.strip()]
+    # xrandr reports minimum and current sizes on the same Screen 0 line.
+    for line in lines:
+        if line.startswith("Screen 0:"):
+            current = re.search(r"\bcurrent\s+(\d{3,5})\s*x\s*(\d{3,5})", line, re.IGNORECASE)
+            if current:
+                return int(current.group(1)), int(current.group(2))
     candidates: list[tuple[int, int, bool]] = []
     for line in lines:
         match = re.search(r"(?<!\d)(\d{3,5})\s*[xX×]\s*(\d{3,5})(?!\d)", line)
@@ -865,12 +871,6 @@ def parse_display_resolution(output: str) -> tuple[int, int] | None:
     for width, height, is_current in candidates:
         if is_current:
             return width, height
-    # xrandr's "Screen 0" current summary is preferred over a mode-list line.
-    for line in lines:
-        if line.startswith("Screen 0:") and "current" in line:
-            match = re.search(r"current\s+(\d{3,5})\s*x\s*(\d{3,5})", line, re.IGNORECASE)
-            if match:
-                return int(match.group(1)), int(match.group(2))
     return candidates[0][0], candidates[0][1]
 
 
