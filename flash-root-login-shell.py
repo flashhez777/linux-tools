@@ -26,11 +26,29 @@ def should_elevate(
     """Elevate only the configured account's interactive terminal sessions."""
     if uid == 0 or uid != target_uid or not is_tty:
         return False
-    for argument in shell_args:
-        if argument in ("-c", "--command"):
+    skip_option_value = False
+    value_options = {
+        "-o", "-O", "--rcfile", "--init-file", "--startup-file",
+        "--init-command", "--features",
+    }
+    for index, argument in enumerate(shell_args):
+        if skip_option_value:
+            skip_option_value = False
+            continue
+        if argument in ("-c", "--command", "-s"):
             return False
-        if argument.startswith("-") and not argument.startswith("--") and "c" in argument[1:]:
-            return False
+        if argument in value_options:
+            skip_option_value = True
+            continue
+        if argument == "--":
+            return index + 1 >= len(shell_args)
+        if argument.startswith("-"):
+            if not argument.startswith("--") and "c" in argument[1:]:
+                return False
+            continue
+        # A non-option positional argument is a script/command file, not a
+        # terminal shell session. Do not silently run it as root.
+        return False
     return True
 
 
