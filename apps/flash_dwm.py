@@ -46,7 +46,7 @@ BOOLEAN_OPTIONS = (
     ("snap_to_border", "Snap to screen edges", "Snap windows to the monitor edges.", True),
     ("snap_to_windows", "Snap windows together", "Align windows when they are moved close to each other.", True),
     ("tile_on_move", "Edge tiling", "Tile windows when dragged against screen edges.", True),
-    ("mousewheel_rollup", "Roll windows up with the mouse wheel", "Windows 10 does not use titlebar roll-up; disabled by default.", False),
+    ("mousewheel_rollup", "Roll windows up with the mouse wheel", "Legacy titlebar roll-up remains disabled in the Kali OLED profile.", False),
     ("snap_resist", "Resist edge snapping", "Require a little movement before a window snaps to the screen edge.", True),
     ("cycle_draw_frame", "Show frame in window switcher", "Draw the window frame while cycling through open windows.", True),
     ("cycle_hidden", "Include hidden windows in switcher", "Include hidden windows in Alt+Tab cycling.", False),
@@ -123,7 +123,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
         title.get_style_context().add_class("dwm-title")
         header.pack_start(title, False, False, 0)
         sub = Gtk.Label(
-            label="FLASH Windows 10 window, compositor and presentation controls",
+            label="FLASH Arch / Kali / Mint OLED window, compositor and presentation controls",
             xalign=0,
         )
         sub.get_style_context().add_class("dwm-muted")
@@ -141,7 +141,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
         scroll.add(body)
 
         engine = Gtk.Label(
-            label="Active engine: Xfwm4 (native Xfce window manager and built-in compositor)",
+            label="Active engine: Xfwm4 (native Kali/Xfce window manager and built-in compositor)",
             xalign=0,
         )
         engine.get_style_context().add_class("dwm-muted")
@@ -174,7 +174,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
             self._add_choice(body, key, label, description, default, values)
 
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        apply_button = Gtk.Button(label="Apply Windows 10 preset")
+        apply_button = Gtk.Button(label="Apply OLED tuning preset")
         apply_button.get_style_context().add_class("dwm-primary")
         apply_button.connect("clicked", lambda *_: self.apply_preset())
         footer.pack_start(apply_button, False, False, 0)
@@ -367,7 +367,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
             self.status.set_text("Could not apply: " + ", ".join(failures))
         else:
             self.status.set_text(
-                "Windows 10 Xfwm4 profile applied. VBlank and titlebar double-click settings are active after Xfwm4 restarts."
+                "Kali OLED Xfwm4 tuning applied. VBlank and titlebar double-click settings are active after Xfwm4 restarts."
             )
 
     def refresh(self) -> None:
