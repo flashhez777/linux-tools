@@ -5209,6 +5209,689 @@ remove_autostart() {
   rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
 }
 
+
+arch_theme_available() {
+  local candidate="$1"
+  [[ -d "$HOME/.themes/$candidate" || -d "$HOME/.local/share/themes/$candidate" || -d "/usr/share/themes/$candidate" ]]
+}
+
+arch_icon_available() {
+  local candidate="$1"
+  [[ -d "$HOME/.icons/$candidate" || -d "$HOME/.local/share/icons/$candidate" || -d "/usr/share/icons/$candidate" ]]
+}
+
+arch_xfwm_available() {
+  local candidate="$1" directory
+  for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
+    [[ -d "$directory/$candidate/xfwm4" ]] && return 0
+  done
+  return 1
+}
+
+choose_arch_kali_mint_assets() {
+  local distro=""
+  if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    distro="$ID"
+  fi
+
+  case "$distro" in
+    kali)
+      for candidate in Kali-Dark Arc-Dark Mint-Y-Dark-Aqua Adwaita-dark; do
+        if arch_theme_available "$candidate"; then NATIVE_GTK_THEME="$candidate"; break; fi
+      done
+      for candidate in Flat-Remix-Blue-Dark Papirus-Dark Adwaita; do
+        if arch_icon_available "$candidate"; then NATIVE_ICON_THEME="$candidate"; break; fi
+      done
+      ;;
+    linuxmint)
+      for candidate in Mint-Y-Dark-Aqua Mint-Y-Dark Arc-Dark Adwaita-dark; do
+        if arch_theme_available "$candidate"; then NATIVE_GTK_THEME="$candidate"; break; fi
+      done
+      for candidate in Mint-Y-Dark Papirus-Dark Adwaita; do
+        if arch_icon_available "$candidate"; then NATIVE_ICON_THEME="$candidate"; break; fi
+      done
+      ;;
+    arch|manjaro|endeavouros)
+      for candidate in Arc-Dark Adwaita-dark Breeze-Dark; do
+        if arch_theme_available "$candidate"; then NATIVE_GTK_THEME="$candidate"; break; fi
+      done
+      for candidate in Papirus-Dark Adwaita; do
+        if arch_icon_available "$candidate"; then NATIVE_ICON_THEME="$candidate"; break; fi
+      done
+      ;;
+    *)
+      for candidate in Kali-Dark Arc-Dark Mint-Y-Dark-Aqua Adwaita-dark; do
+        if arch_theme_available "$candidate"; then NATIVE_GTK_THEME="$candidate"; break; fi
+      done
+      for candidate in Flat-Remix-Blue-Dark Papirus-Dark Mint-Y-Dark Adwaita; do
+        if arch_icon_available "$candidate"; then NATIVE_ICON_THEME="$candidate"; break; fi
+      done
+      ;;
+  esac
+
+  for candidate in Bibata-Modern-Ice Breeze_Snow Adwaita DMZ-White; do
+    if arch_icon_available "$candidate"; then NATIVE_CURSOR_THEME="$candidate"; break; fi
+  done
+  for candidate in Kali-Dark Arc-Dark Mint-Y-Dark Default; do
+    if arch_xfwm_available "$candidate"; then NATIVE_XFWM_THEME="$candidate"; break; fi
+  done
+
+  info "Native assets: GTK=$NATIVE_GTK_THEME, icons=$NATIVE_ICON_THEME, cursor=$NATIVE_CURSOR_THEME, Xfwm4=$NATIVE_XFWM_THEME"
+}
+
+write_arch_kali_mint_gtk3() {
+  local target="$HOME/.config/gtk-3.0/gtk.css" style_tmp
+  install -d -m 0700 "$(dirname "$target")"
+  style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-arch-kali-mint.XXXXXX")"
+  cat > "$style_tmp" <<'OLEDGTK3'
+/* FLASH true OLED GTK3 palette: Kali identity with Arch/Mint accents. */
+@define-color theme_bg_color #000000;
+@define-color theme_base_color #000000;
+@define-color theme_fg_color #E6EDF3;
+@define-color theme_text_color #E6EDF3;
+@define-color theme_selected_bg_color #12364A;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color accent_color #1793D1;
+@define-color flash_oled #000000;
+@define-color flash_surface #080D12;
+@define-color flash_surface_2 #111923;
+@define-color flash_border #263747;
+@define-color flash_text #E6EDF3;
+@define-color flash_muted #91A4B8;
+@define-color flash_arch_blue #1793D1;
+@define-color flash_kali_cyan #38BDF8;
+@define-color flash_mint_green #87CF3E;
+
+window, dialog, window.background, .background,
+.view, textview, treeview, iconview, list, row,
+listview, gridview, columnview, viewport {
+  background-color: #000000;
+  color: #E6EDF3;
+}
+headerbar, .titlebar, toolbar, .primary-toolbar {
+  background-image: none;
+  background-color: #080D12;
+  color: #E6EDF3;
+  border-color: #263747;
+  box-shadow: none;
+}
+headerbar:backdrop, .titlebar:backdrop {
+  background-color: #05080C;
+  color: #91A4B8;
+}
+button, entry, spinbutton, combobox, dropdown, .linked > button {
+  background-image: none;
+  background-color: #111923;
+  color: #E6EDF3;
+  border: 1px solid #263747;
+  border-radius: 5px;
+  padding: 5px 9px;
+}
+button:hover, entry:hover, spinbutton:hover, combobox:hover, dropdown:hover {
+  background-color: #172635;
+  border-color: #1793D1;
+}
+button:active, button:checked, button.suggested-action,
+row:selected, treeview.view:selected, listview row:selected, .view:selected {
+  background-color: #12364A;
+  color: #FFFFFF;
+  border-color: #38BDF8;
+}
+button:disabled, entry:disabled {
+  color: #647487;
+  background-color: #080D12;
+  border-color: #182431;
+}
+*:focus, entry:focus, button:focus, scale:focus {
+  outline-color: #38BDF8;
+  border-color: #38BDF8;
+}
+entry selection, textview text selection {
+  background-color: #12364A;
+  color: #FFFFFF;
+}
+menu, .menu, popover, .popover, .context-menu {
+  background-color: #080D12;
+  color: #E6EDF3;
+  border: 1px solid #263747;
+}
+menuitem:hover, modelbutton:hover {
+  background-color: #12364A;
+  color: #FFFFFF;
+}
+.sidebar, .navigation-sidebar, .source-list, .places-treeview,
+.sidebar-pane, .content-view {
+  background-color: #05080C;
+  color: #E6EDF3;
+}
+.sidebar row, .navigation-sidebar row, .source-list row {
+  padding: 6px 9px;
+}
+.sidebar row:selected, .navigation-sidebar row:selected,
+.source-list row:selected {
+  background-color: #12364A;
+  color: #FFFFFF;
+  border-left: 2px solid #1793D1;
+}
+notebook > header { background-color: #080D12; border-color: #263747; }
+notebook tab { color: #91A4B8; padding: 6px 10px; }
+notebook tab:checked { color: #FFFFFF; border-bottom: 2px solid #38BDF8; }
+progressbar progress, scale highlight, switch:checked { background-color: #87CF3E; }
+check, radio { color: #38BDF8; }
+tooltip { background-color: #000000; color: #E6EDF3; border: 1px solid #263747; }
+scrollbar slider { background-color: #344A5E; border-radius: 8px; }
+scrollbar slider:hover { background-color: #1793D1; }
+/* Keep Xfce's native Kali panel, plugin order and geometry. Only recolor it. */
+.xfce4-panel, #XfcePanelWindow, .xfce4-panel.background {
+  background-color: #000000;
+  color: #E6EDF3;
+  border-color: #1B2B3A;
+}
+.xfce4-panel button, #XfcePanelWindow button {
+  background-color: transparent;
+  color: #E6EDF3;
+  border-color: transparent;
+}
+.xfce4-panel button:hover, #XfcePanelWindow button:hover {
+  background-color: #111923;
+  color: #38BDF8;
+}
+.xfce4-panel button:checked, #XfcePanelWindow button:checked {
+  border-bottom: 2px solid #1793D1;
+}
+OLEDGTK3
+  merge_managed_block "$target" "$style_tmp" "/* FLASH_ARCH_KALI_MINT_OLED_GTK3_BEGIN */" "/* FLASH_ARCH_KALI_MINT_OLED_GTK3_END */"
+}
+
+write_arch_kali_mint_gtk4() {
+  local target="$HOME/.config/gtk-4.0/gtk.css" style_tmp
+  install -d -m 0700 "$(dirname "$target")"
+  style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-arch-kali-mint.XXXXXX")"
+  cat > "$style_tmp" <<'OLEDGTK4'
+/* FLASH true OLED GTK4 palette: Kali identity with Arch/Mint accents. */
+@define-color window_bg_color #000000;
+@define-color window_fg_color #E6EDF3;
+@define-color view_bg_color #000000;
+@define-color view_fg_color #E6EDF3;
+@define-color headerbar_bg_color #080D12;
+@define-color headerbar_fg_color #E6EDF3;
+@define-color card_bg_color #080D12;
+@define-color card_fg_color #E6EDF3;
+@define-color popover_bg_color #080D12;
+@define-color popover_fg_color #E6EDF3;
+@define-color dialog_bg_color #000000;
+@define-color dialog_fg_color #E6EDF3;
+@define-color sidebar_bg_color #05080C;
+@define-color secondary_sidebar_bg_color #080D12;
+@define-color accent_bg_color #1793D1;
+@define-color accent_fg_color #FFFFFF;
+@define-color borders #263747;
+@define-color theme_base_color #000000;
+@define-color theme_text_color #E6EDF3;
+@define-color theme_selected_bg_color #12364A;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color flash_mint_green #87CF3E;
+@define-color flash_kali_cyan #38BDF8;
+
+window, dialog, .background, .view, textview,
+listview, gridview, columnview, .sidebar, .navigation-sidebar {
+  background-color: #000000;
+  color: #E6EDF3;
+}
+headerbar, .titlebar, .card {
+  background-color: #080D12;
+  color: #E6EDF3;
+  border-color: #263747;
+  box-shadow: none;
+}
+entry, button, dropdown, combobox, spinbutton, switch {
+  background-color: #111923;
+  color: #E6EDF3;
+  border: 1px solid #263747;
+  border-radius: 5px;
+}
+button:hover { background-color: #172635; border-color: #1793D1; }
+button:checked, button:active, row:selected {
+  background-color: #12364A;
+  color: #FFFFFF;
+  border-color: #38BDF8;
+}
+entry:focus { border-color: #38BDF8; }
+selection { background-color: #12364A; color: #FFFFFF; }
+popover, menu { background-color: #080D12; color: #E6EDF3; border: 1px solid #263747; }
+progressbar progress, scale highlight, switch:checked { background-color: #87CF3E; }
+check, radio { color: #38BDF8; }
+OLEDGTK4
+  merge_managed_block "$target" "$style_tmp" "/* FLASH_ARCH_KALI_MINT_OLED_GTK4_BEGIN */" "/* FLASH_ARCH_KALI_MINT_OLED_GTK4_END */"
+}
+
+write_arch_kali_mint_gtk2() {
+  local target="$HOME/.gtkrc-2.0" style_tmp
+  style_tmp="$(mktemp "$HOME/.gtkrc-2.0.flash-arch-kali-mint.XXXXXX")"
+  cat > "$style_tmp" <<'OLEDGTK2'
+# FLASH true OLED GTK2 palette: Kali identity with Arch/Mint accents.
+style "flash-arch-kali-mint-oled" {
+  bg[NORMAL] = "#000000"
+  bg[ACTIVE] = "#080D12"
+  bg[PRELIGHT] = "#111923"
+  bg[SELECTED] = "#12364A"
+  bg[INSENSITIVE] = "#080D12"
+  fg[NORMAL] = "#E6EDF3"
+  fg[ACTIVE] = "#FFFFFF"
+  fg[PRELIGHT] = "#FFFFFF"
+  fg[SELECTED] = "#FFFFFF"
+  fg[INSENSITIVE] = "#647487"
+  base[NORMAL] = "#000000"
+  base[ACTIVE] = "#080D12"
+  base[SELECTED] = "#12364A"
+  text[NORMAL] = "#E6EDF3"
+  text[SELECTED] = "#FFFFFF"
+}
+gtk-font-name = "Inter 10"
+class "*" style "flash-arch-kali-mint-oled"
+OLEDGTK2
+  merge_managed_block "$target" "$style_tmp" "# FLASH_ARCH_KALI_MINT_OLED_GTK2_BEGIN" "# FLASH_ARCH_KALI_MINT_OLED_GTK2_END"
+}
+
+write_kali_oled_wallpaper() {
+  local target="$ARCH_KALI_MINT_WALLPAPER"
+  install -d -m 0700 "$(dirname "$target")"
+  [[ ! -L "$target" ]] || die "Refusing to overwrite a symbolic-link OLED wallpaper."
+  cat > "$target" <<'OLEDWALLPAPER'
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160">
+  <defs>
+    <linearGradient id="black" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#000000"/>
+      <stop offset=".62" stop-color="#02070B"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <radialGradient id="arch"><stop stop-color="#1793D1" stop-opacity=".22"/><stop offset="1" stop-color="#1793D1" stop-opacity="0"/></radialGradient>
+    <radialGradient id="mint"><stop stop-color="#87CF3E" stop-opacity=".10"/><stop offset="1" stop-color="#87CF3E" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="72" height="72" patternUnits="userSpaceOnUse">
+      <path d="M72 0H0V72" fill="none" stroke="#38BDF8" stroke-opacity=".055" stroke-width="2"/>
+    </pattern>
+    <linearGradient id="trace" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#1793D1" stop-opacity=".70"/>
+      <stop offset=".62" stop-color="#38BDF8" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#87CF3E" stop-opacity=".42"/>
+    </linearGradient>
+  </defs>
+  <rect width="3840" height="2160" fill="url(#black)"/>
+  <ellipse cx="820" cy="620" rx="1250" ry="900" fill="url(#arch)"/>
+  <ellipse cx="3150" cy="1650" rx="1250" ry="900" fill="url(#mint)"/>
+  <rect width="3840" height="2160" fill="url(#grid)"/>
+  <g fill="none" stroke="url(#trace)" stroke-width="5" opacity=".52">
+    <path d="M-120 1620 500 1000 860 1360 1450 770 1800 1120 2390 530"/>
+    <path d="M1740 2160 2370 1530 2650 1810 3320 1140 3980 1800"/>
+    <path d="M0 390h470l180 180h340l140-140h480"/>
+    <path d="M2860 0v370l210 210v330l-140 140v350"/>
+  </g>
+  <g fill="#1793D1" opacity=".7">
+    <circle cx="500" cy="1000" r="10"/><circle cx="860" cy="1360" r="10"/>
+    <circle cx="1450" cy="770" r="10"/><circle cx="2390" cy="530" r="10"/>
+  </g>
+  <g fill="#87CF3E" opacity=".72">
+    <circle cx="2370" cy="1530" r="10"/><circle cx="2650" cy="1810" r="10"/>
+    <circle cx="3320" cy="1140" r="10"/>
+  </g>
+  <g fill="none" stroke="#38BDF8" stroke-opacity=".14" stroke-width="4">
+    <circle cx="3210" cy="520" r="260"/><circle cx="3210" cy="520" r="360"/>
+    <circle cx="3210" cy="520" r="460"/>
+  </g>
+  <g transform="translate(220 1560)">
+    <rect width="620" height="5" rx="2" fill="#87CF3E"/>
+    <text x="0" y="115" fill="#E6EDF3" font-family="Inter, Noto Sans, sans-serif" font-size="78" letter-spacing="9">FLASH // KALI OLED</text>
+    <text x="4" y="178" fill="#91A4B8" font-family="JetBrains Mono, monospace" font-size="30" letter-spacing="5">ARCH BLUE  /  KALI CYAN  /  MINT GREEN</text>
+  </g>
+</svg>
+OLEDWALLPAPER
+  chmod 0600 "$target"
+}
+
+write_kali_terminal() {
+  local file="$HOME/.config/xfce4/terminal/terminalrc"
+  ini_set "$file" Configuration ColorForeground '#E6EDF3'
+  ini_set "$file" Configuration ColorBackground '#000000'
+  ini_set "$file" Configuration ColorBold '#FFFFFF'
+  ini_set "$file" Configuration ColorBoldUseDefault 'FALSE'
+  ini_set "$file" Configuration ColorCursor '#38BDF8'
+  ini_set "$file" Configuration ColorCursorForeground '#000000'
+  ini_set "$file" Configuration ColorSelection '#12364A'
+  ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
+  ini_set "$file" Configuration ColorPalette '#000000;#F07178;#87CF3E;#E5C07B;#1793D1;#C792EA;#38BDF8;#E6EDF3;#526579;#FF7A84;#9BE564;#F2D18B;#45A9E0;#D7A7F2;#65D8F2;#FFFFFF'
+  ini_set "$file" Configuration FontName "$MONO_FONT 10"
+  ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
+  ini_set "$file" Configuration MiscDefaultGeometry '110x32'
+  ini_set "$file" Configuration MiscAlwaysShowTabs 'FALSE'
+  ini_set "$file" Configuration MiscMenubarDefault 'TRUE'
+  ini_set "$file" Configuration MiscToolbarDefault 'FALSE'
+  ini_set "$file" Configuration MiscBordersDefault 'TRUE'
+  ini_set "$file" Configuration MiscTabPosition 'GTK_POS_TOP'
+  ini_set "$file" Configuration MiscCursorBlinks 'FALSE'
+  ini_set "$file" Configuration MiscCursorShape 'TERMINAL_CURSOR_SHAPE_BLOCK'
+  ini_set "$file" Configuration MiscMouseAutohide 'TRUE'
+  ini_set "$file" Configuration MiscConfirmClose 'TRUE'
+  ini_set "$file" Configuration ScrollingLines '10000'
+  ini_set "$file" Configuration ScrollingOnOutput 'FALSE'
+  ini_set "$file" Configuration ScrollingOnKeystroke 'TRUE'
+  ini_set "$file" Configuration ScrollingUnlimited 'FALSE'
+}
+
+write_arch_kali_mint_mousepad() {
+  local directory xml
+  for directory in \
+    "$HOME/.local/share/gtksourceview-3.0/styles" \
+    "$HOME/.local/share/gtksourceview-4/styles" \
+    "$HOME/.local/share/gtksourceview-5/styles" \
+    "$HOME/.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles" \
+    "$HOME/.var/app/org.xfce.mousepad/data/gtksourceview-4/styles" \
+    "$HOME/.var/app/org.xfce.mousepad/data/gtksourceview-5/styles"; do
+    install -d -m 0700 "$directory"
+    xml="$directory/flash-arch-kali-mint-oled.xml"
+    cat > "$xml" <<'MOUSEPADOLED'
+<?xml version="1.0" encoding="UTF-8"?>
+<style-scheme id="flash-arch-kali-mint-oled" name="FLASH Arch Kali Mint OLED" version="2.0">
+  <author>FLASH Linux Tools</author>
+  <_description>Pure-black canvas with Arch blue, Kali cyan and Mint green syntax colors.</_description>
+  <color name="black" value="#000000"/>
+  <color name="text" value="#E6EDF3"/>
+  <color name="blue" value="#1793D1"/>
+  <color name="cyan" value="#38BDF8"/>
+  <color name="green" value="#87CF3E"/>
+  <color name="muted" value="#91A4B8"/>
+  <color name="selection" value="#12364A"/>
+  <style name="text" foreground="text" background="black"/>
+  <style name="selection" foreground="#FFFFFF" background="selection"/>
+  <style name="cursor" foreground="green"/>
+  <style name="current-line" background="#080D12"/>
+  <style name="line-numbers" foreground="#647487" background="#000000"/>
+  <style name="current-line-number" foreground="#E6EDF3" background="#080D12" bold="true"/>
+  <style name="right-margin" foreground="#263747" background="black"/>
+  <style name="bracket-match" foreground="#FFFFFF" background="#12364A" bold="true"/>
+  <style name="bracket-mismatch" foreground="#FF7A84" background="#321820" bold="true"/>
+  <style name="search-match" foreground="#FFFFFF" background="#4A411D" bold="true"/>
+  <style name="def:comment" foreground="#78909C" italic="true"/>
+  <style name="def:doc-comment" foreground="#78909C" italic="true"/>
+  <style name="def:keyword" foreground="#38BDF8" bold="true"/>
+  <style name="def:statement" foreground="#1793D1" bold="true"/>
+  <style name="def:type" foreground="#87CF3E"/>
+  <style name="def:builtin" foreground="#E5C07B"/>
+  <style name="def:constant" foreground="#C792EA"/>
+  <style name="def:string" foreground="#9BE564"/>
+  <style name="def:special-char" foreground="#F07178" bold="true"/>
+  <style name="def:decimal" foreground="#E5C07B"/>
+  <style name="def:floating-point" foreground="#E5C07B"/>
+  <style name="def:identifier" foreground="#E6EDF3"/>
+  <style name="def:function" foreground="#65D8F2"/>
+  <style name="def:operator" foreground="#AAB8C8"/>
+  <style name="def:preprocessor" foreground="#C792EA"/>
+  <style name="def:warning" foreground="#F2D18B" bold="true"/>
+  <style name="def:error" foreground="#FF7A84" bold="true"/>
+  <style name="sh:variable" foreground="#65D8F2"/>
+  <style name="sh:keyword" foreground="#38BDF8" bold="true"/>
+  <style name="sh:string" foreground="#9BE564"/>
+  <style name="sh:comment" foreground="#78909C" italic="true"/>
+  <style name="python:decimal" foreground="#E5C07B"/>
+  <style name="python:escape" foreground="#F07178" bold="true"/>
+  <style name="python:module" foreground="#65D8F2"/>
+</style-scheme>
+MOUSEPADOLED
+    chmod 0600 "$xml"
+  done
+
+  if command -v gsettings >/dev/null 2>&1; then
+    gsettings_set_if_available org.xfce.mousepad.preferences.view color-scheme "'$ARCH_KALI_MINT_MOUSEPAD_STYLE_ID'"
+    gsettings_set_if_available org.xfce.mousepad.preferences.view font-name "'$MONO_FONT 10'"
+    gsettings_set_if_available org.xfce.mousepad.preferences.view use-default-monospace-font false
+    gsettings_set_if_available org.xfce.mousepad.preferences.view auto-indent true
+    gsettings_set_if_available org.xfce.mousepad.preferences.view insert-spaces true
+    gsettings_set_if_available org.xfce.mousepad.preferences.view tab-width 4
+    gsettings_set_if_available org.xfce.mousepad.preferences.view word-wrap false
+    gsettings_set_if_available org.xfce.mousepad.preferences.view match-braces true
+    gsettings_set_if_available org.xfce.mousepad.preferences.view show-line-numbers true
+    gsettings_set_if_available org.xfce.mousepad.preferences.view highlight-current-line true
+    gsettings_set_if_available org.xfce.mousepad.preferences.view show-right-margin false
+    gsettings_set_if_available org.xfce.mousepad.preferences.window statusbar-visible true
+    gsettings_set_if_available org.xfce.mousepad.preferences.window toolbar-visible true
+  fi
+  info "Mousepad configured with a pure-black editor, syntax accents and the selected Linux monospace font."
+}
+
+write_arch_kali_mint_kde_colorscheme() {
+  local target="$HOME/.local/share/color-schemes/FLASH-Arch-Kali-Mint-OLED.colors"
+  install -d -m 0700 "$(dirname "$target")"
+  cat > "$target" <<'KDEOLED'
+[Colors:Button]
+BackgroundNormal=8,13,18
+BackgroundAlternate=17,25,35
+DecorationFocus=56,189,248
+DecorationHover=23,147,209
+ForegroundActive=135,207,62
+ForegroundInactive=145,164,184
+ForegroundLink=56,189,248
+ForegroundNegative=240,113,120
+ForegroundNeutral=229,192,123
+ForegroundNormal=230,237,243
+ForegroundPositive=135,207,62
+ForegroundVisited=199,146,234
+
+[Colors:Selection]
+BackgroundNormal=18,54,74
+BackgroundAlternate=18,54,74
+DecorationFocus=56,189,248
+DecorationHover=23,147,209
+ForegroundActive=255,255,255
+ForegroundInactive=230,237,243
+ForegroundLink=255,255,255
+ForegroundNegative=255,122,132
+ForegroundNeutral=242,209,139
+ForegroundNormal=255,255,255
+ForegroundPositive=155,229,100
+ForegroundVisited=230,220,255
+
+[Colors:Tooltip]
+BackgroundNormal=0,0,0
+BackgroundAlternate=8,13,18
+DecorationFocus=56,189,248
+DecorationHover=23,147,209
+ForegroundActive=135,207,62
+ForegroundInactive=145,164,184
+ForegroundLink=56,189,248
+ForegroundNegative=240,113,120
+ForegroundNeutral=229,192,123
+ForegroundNormal=230,237,243
+ForegroundPositive=135,207,62
+ForegroundVisited=199,146,234
+
+[Colors:View]
+BackgroundNormal=0,0,0
+BackgroundAlternate=8,13,18
+DecorationFocus=56,189,248
+DecorationHover=23,147,209
+ForegroundActive=135,207,62
+ForegroundInactive=145,164,184
+ForegroundLink=56,189,248
+ForegroundNegative=240,113,120
+ForegroundNeutral=229,192,123
+ForegroundNormal=230,237,243
+ForegroundPositive=135,207,62
+ForegroundVisited=199,146,234
+
+[Colors:Window]
+BackgroundNormal=0,0,0
+BackgroundAlternate=8,13,18
+DecorationFocus=56,189,248
+DecorationHover=23,147,209
+ForegroundActive=135,207,62
+ForegroundInactive=145,164,184
+ForegroundLink=56,189,248
+ForegroundNegative=240,113,120
+ForegroundNeutral=229,192,123
+ForegroundNormal=230,237,243
+ForegroundPositive=135,207,62
+ForegroundVisited=199,146,234
+
+[General]
+ColorScheme=FLASH-Arch-Kali-Mint-OLED
+Name=FLASH Arch Kali Mint OLED
+shadeSortColumn=true
+
+[KDE]
+contrast=4
+widgetStyle=Breeze
+
+[WM]
+activeBackground=8,13,18
+activeBlend=230,237,243
+activeForeground=230,237,243
+inactiveBackground=8,13,18
+inactiveBlend=145,164,184
+inactiveForeground=145,164,184
+KDEOLED
+  chmod 0600 "$target"
+
+  local kwrite=""
+  if command -v kwriteconfig6 >/dev/null 2>&1; then kwrite="kwriteconfig6"
+  elif command -v kwriteconfig5 >/dev/null 2>&1; then kwrite="kwriteconfig5"; fi
+  if [[ -n "$kwrite" ]]; then
+    "$kwrite" --file kdeglobals --group General --key ColorScheme "$ARCH_KALI_MINT_KDE_SCHEME" || warn "Could not select the FLASH KDE OLED color scheme."
+    "$kwrite" --file kdeglobals --group General --key AccentColor "23,147,209" || warn "Could not set the Arch blue Plasma accent."
+    "$kwrite" --file kdeglobals --group General --key Name "FLASH Arch Kali Mint OLED" || true
+    "$kwrite" --file kdeglobals --group KDE --key widgetStyle Breeze || true
+  fi
+}
+
+migrate_windows10_profile() {
+  local taskbar_autostart="$HOME/.config/autostart/flash-windows10-taskbar.desktop"
+  local startup_autostart="$HOME/.config/autostart/flash-windows10-startup-sound.desktop"
+  local shortcut_state="$HOME/.local/state/flash-windows10-experience/shortcuts.json"
+
+  [[ -f "$ARCH_KALI_MINT_PROFILE_MARKER_FILE" ]] && return 0
+  if [[ -f "$MANIFEST" ]]; then
+    info "Restoring the original Kali desktop snapshot from the previous FLASH Windows shell before applying OLED mode."
+    restore_theme
+  fi
+
+  if [[ -x "$WINDOWS10_TINT2_WRAPPER" ]] &&
+     grep -Fq 'FLASH_WINDOWS10_TINT2_SESSION_V1' "$WINDOWS10_TINT2_WRAPPER" 2>/dev/null; then
+    stop_windows10_tint2_taskbar
+    if [[ -f "$taskbar_autostart" ]] &&
+       grep -Fq "$WINDOWS10_TINT2_MARKER" "$taskbar_autostart" 2>/dev/null; then
+      rm -f -- "$taskbar_autostart"
+    fi
+    restart_xfce_panel
+  fi
+
+  if [[ -x "$HOME/.local/bin/flash-windows10-experience" ]] &&
+     grep -Fq 'FLASH_WINDOWS10_SHORTCUT_MANAGER_V1' "$WINDOWS10_APPS_DIR/flash_windows10_shortcuts.py" 2>/dev/null; then
+    "$HOME/.local/bin/flash-windows10-experience" restore ||
+      warn "Could not automatically restore every Windows-key shortcut; the legacy shortcut recovery utility remains available."
+  fi
+
+  if [[ -f "$startup_autostart" ]] &&
+     grep -Fq 'WINDOWS10STARTUPSOUND' "$startup_autostart" 2>/dev/null; then
+    rm -f -- "$startup_autostart"
+  fi
+
+  local entry
+  for entry in "$HOME"/.local/share/applications/flash-windows10-*.desktop \
+               "$HOME"/Desktop/"This PC.desktop" "$HOME"/Desktop/"Recycle Bin.desktop"; do
+    [[ -f "$entry" && ! -L "$entry" ]] || continue
+    if grep -Fq 'FLASH_WINDOWS10_SHELL_APP_V1' "$entry" 2>/dev/null ||
+       grep -Fq 'X-FLASH-Owned=FLASH_WINDOWS10_DESKTOP_IDENTITY_V1' "$entry" 2>/dev/null ||
+       grep -Fq 'X-FLASH-Owned=FLASH_WINDOWS10_TINT2_V1' "$entry" 2>/dev/null; then
+      rm -f -- "$entry"
+    fi
+  done
+  [[ ! -e "$shortcut_state" ]] || warn "Legacy shortcut restore state remains at $shortcut_state; inspect before deleting it."
+}
+
+apply_arch_kali_mint_desktop() {
+  local selected="$DESKTOP_OVERRIDE" uri property
+  if [[ "$selected" == "auto" ]]; then selected="$(detect_desktop)"; fi
+  SELECTED_DESKTOP="$selected"
+
+  gsettings_set_if_available org.gnome.desktop.interface gtk-theme "'$NATIVE_GTK_THEME'"
+  gsettings_set_if_available org.gnome.desktop.interface icon-theme "'$NATIVE_ICON_THEME'"
+  gsettings_set_if_available org.gnome.desktop.interface cursor-theme "'$NATIVE_CURSOR_THEME'"
+  gsettings_set_if_available org.gnome.desktop.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.gnome.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.gnome.desktop.interface color-scheme "'prefer-dark'"
+  gsettings_set_if_available org.gnome.desktop.interface accent-color "'blue'"
+
+  gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'$NATIVE_GTK_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface icon-theme "'$NATIVE_ICON_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface cursor-theme "'$NATIVE_CURSOR_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.cinnamon.desktop.interface color-scheme "'prefer-dark'"
+  gsettings_set_if_available org.cinnamon.theme name "'$NATIVE_GTK_THEME'"
+
+  gsettings_set_if_available org.mate.interface gtk-theme "'$NATIVE_GTK_THEME'"
+  gsettings_set_if_available org.mate.interface icon-theme "'$NATIVE_ICON_THEME'"
+  gsettings_set_if_available org.mate.interface cursor-theme "'$NATIVE_CURSOR_THEME'"
+  gsettings_set_if_available org.mate.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.mate.interface monospace-font-name "'$MONO_FONT 10'"
+
+  uri="file://$ARCH_KALI_MINT_WALLPAPER"
+  gsettings_set_if_available org.gnome.desktop.background picture-uri "'$uri'"
+  gsettings_set_if_available org.gnome.desktop.background picture-uri-dark "'$uri'"
+  gsettings_set_if_available org.gnome.desktop.background picture-options "'zoom'"
+  gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
+  gsettings_set_if_available org.mate.background picture-filename "'$ARCH_KALI_MINT_WALLPAPER'"
+
+  case "$selected" in
+    xfce)
+      if command -v xfconf-query >/dev/null 2>&1; then
+        xfconf_set xsettings /Net/ThemeName "$NATIVE_GTK_THEME" string || warn "Could not select the installed native GTK theme."
+        xfconf_set xsettings /Net/IconThemeName "$NATIVE_ICON_THEME" string || warn "Could not preserve/select the native icon theme."
+        xfconf_set xsettings /Gtk/FontName "$UI_FONT 10" string || warn "Could not set the selected UI font."
+        xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" string || warn "Could not set the selected monospace font."
+        xfconf_set xsettings /Gtk/CursorThemeName "$NATIVE_CURSOR_THEME" string || warn "Could not set the selected cursor theme."
+
+        # Native Xfwm4 only; this setting does not launch a second compositor.
+        xfconf_set xfwm4 /general/theme "$NATIVE_XFWM_THEME" string || warn "Could not select the installed dark Xfwm4 theme."
+        xfconf_set xfwm4 /general/use_compositing true bool || warn "Could not enable Xfwm4 composition."
+        xfconf_set xfwm4 /general/vblank_mode auto string || warn "Could not set Xfwm4 VBlank to auto."
+        xfconf_set xfwm4 /general/show_frame_shadow true bool || true
+        xfconf_set xfwm4 /general/show_dock_shadow true bool || true
+        xfconf_set xfwm4 /general/show_popup_shadow true bool || true
+        xfconf_set xfwm4 /general/click_to_focus true bool || true
+        xfconf_set xfwm4 /general/focus_new true bool || true
+        xfconf_set xfwm4 /general/raise_on_click true bool || true
+        xfconf_set xfwm4 /general/snap_to_windows true bool || true
+        xfconf_set xfwm4 /general/snap_to_border true bool || true
+        xfconf_set xfwm4 /general/snap_width 10 int || true
+
+        while IFS= read -r property; do
+          case "$property" in
+            */last-image) xfconf_set xfce4-desktop "$property" "$ARCH_KALI_MINT_WALLPAPER" string || warn "Could not apply the OLED wallpaper to $property." ;;
+          esac
+        done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
+      else
+        warn "xfconf-query is unavailable; GTK and application OLED styling is still installed."
+      fi
+      info "Xfce panel and Kali menu layout are preserved; only appearance and native Xfwm4 preferences were tuned."
+      ;;
+    plasma)
+      write_arch_kali_mint_kde_colorscheme
+      if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+        plasma-apply-wallpaperimage "$ARCH_KALI_MINT_WALLPAPER" >/dev/null 2>&1 || warn "Could not set the Plasma OLED wallpaper."
+      fi
+      ;;
+    cinnamon|gnome|mate) ;;
+    *)
+      fail "Unsupported desktop '$selected'. Choose auto, xfce, plasma, gnome, cinnamon or mate."
+      ;;
+  esac
+
+  info "Native $selected desktop configured with true OLED black and Arch/Kali/Mint accents."
+  info "This profile does not replace Kali's panel, menu, icon pack, sound theme or desktop workflow."
+}
+
+
 apply_theme() {
   # Applying or upgrading the appearance must never restore the pre-FLASH
   # snapshot. Preserve the first-run backup and update only FLASH-managed
