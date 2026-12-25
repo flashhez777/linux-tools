@@ -323,6 +323,9 @@ target_files() {
     '.local/share/gtksourceview-4/styles/flash-arch-kali-mint-oled.xml' \
     '.local/share/gtksourceview-5/styles/flash-arch-kali-mint-oled.xml' \
     '.local/share/color-schemes/FLASH-Arch-Kali-Mint-OLED.colors' \
+    '.local/lib/flash-arch-kali-mint/apps/flash_dwm.py' \
+    '.local/bin/flash-dwm' \
+    '.local/share/applications/flash-kali-xfwm-tuner.desktop' \
     '.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml' \
     '.config/tint2/flash-windows10.tint2rc' \
     '.config/autostart/flash-windows10-taskbar.desktop' \
@@ -5724,6 +5727,95 @@ KDEOLED
   fi
 }
 
+
+install_kali_xfwm_control_panel() {
+  local app_dir="$HOME/.local/lib/flash-arch-kali-mint/apps"
+  local app="$app_dir/flash_dwm.py"
+  local launcher="$HOME/.local/bin/flash-dwm"
+  local desktop="$HOME/.local/share/applications/flash-kali-xfwm-tuner.desktop"
+  local marker="FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1"
+  local downloaded launcher_tmp
+
+  command -v python3 >/dev/null 2>&1 || {
+    warn "python3 is unavailable; the advanced Xfwm4 panel was not installed."
+    return 0
+  }
+  python3 -c 'import gi' >/dev/null 2>&1 || {
+    warn "PyGObject is unavailable; install python3-gi and gir1.2-gtk-3.0 to use flash-dwm."
+    return 0
+  }
+
+  install -d -m 0700 "$app_dir" "$HOME/.local/bin" "$HOME/.local/share/applications"
+  [[ ! -L "$app" && ! -L "$launcher" && ! -L "$desktop" ]] || {
+    warn "Refusing to install the Xfwm4 panel through a symbolic-link path."
+    return 0
+  }
+  if [[ -e "$app" ]] && ! grep -Fq "$marker" "$app" 2>/dev/null; then
+    warn "Preserving an existing non-FLASH Xfwm4 application: $app"
+    return 0
+  fi
+  if [[ -e "$launcher" ]] && ! grep -Fq "FLASH_ARCH_KALI_MINT_XFWM_LAUNCHER_V1" "$launcher" 2>/dev/null; then
+    warn "Preserving an existing non-FLASH launcher: $launcher"
+    return 0
+  fi
+
+  downloaded="$(mktemp "${TMPDIR:-/tmp}/flash-xfwm4-tuner.XXXXXX")" || {
+    warn "Could not create an Xfwm4 panel download workspace."
+    return 0
+  }
+  if ! download_flash_repo_file "apps/flash_dwm.py" "main" "$downloaded"; then
+    rm -f -- "$downloaded"
+    warn "Could not download the Xfwm4 control panel; basic Xfwm4 OLED tuning remains active."
+    return 0
+  fi
+  if ! grep -Fq "$marker" "$downloaded"; then
+    rm -f -- "$downloaded"
+    warn "The downloaded Xfwm4 control panel does not match the Arch/Kali/Mint OLED release."
+    return 0
+  fi
+  if ! python3 -m py_compile "$downloaded"; then
+    rm -f -- "$downloaded"
+    warn "The downloaded Xfwm4 control panel failed Python syntax validation."
+    return 0
+  fi
+  install -m 0600 "$downloaded" "$app"
+  rm -f -- "$downloaded"
+
+  launcher_tmp="$launcher.flash-new.$"
+  [[ ! -e "$launcher_tmp" && ! -L "$launcher_tmp" ]] || {
+    warn "Refusing to overwrite an existing Xfwm4 launcher staging path."
+    return 0
+  }
+  cat > "$launcher_tmp" <<EOF
+#!/usr/bin/env bash
+# FLASH_ARCH_KALI_MINT_XFWM_LAUNCHER_V1
+set -Eeuo pipefail
+app="$app"
+[[ -r "\$app" ]] || { printf 'FLASH Xfwm4 control panel is not installed.\\n' >&2; exit 127; }
+exec /usr/bin/python3 "\$app" "\$@"
+EOF
+  chmod 0755 "$launcher_tmp"
+  mv -f -- "$launcher_tmp" "$launcher"
+
+  write_managed_desktop_entry "$desktop" "$marker" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Xfwm4 Compositor Tuning
+Comment=Tune the native Kali Xfce window manager and compositor
+Exec=flash-dwm
+Icon=preferences-desktop-effects
+Terminal=false
+Categories=Settings;DesktopSettings;
+X-FLASH-Owned=$marker
+EOF
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+  fi
+  info "Installed the true-OLED Xfwm4 compositor control panel: flash-dwm."
+}
+
+
 migrate_windows10_profile() {
   local taskbar_autostart="$HOME/.config/autostart/flash-windows10-taskbar.desktop"
   local startup_autostart="$HOME/.config/autostart/flash-windows10-startup-sound.desktop"
@@ -5834,6 +5926,7 @@ apply_arch_kali_mint_desktop() {
       else
         warn "xfconf-query is unavailable; GTK and application OLED styling is still installed."
       fi
+      install_kali_xfwm_control_panel
       info "Xfce panel and Kali menu layout are preserved; only appearance and native Xfwm4 preferences were tuned."
       ;;
     plasma)
