@@ -334,6 +334,24 @@ bash "$HOME/flash-win10-android-termux.sh" --restore
 
 The previous wallpaper is not backed up by Android's Termux:API interface; choose the prior image again in Wallpaper settings to undo the wallpaper change. The setting backups are retained if any restoration write fails.
 
+### Magisk root preparation — device-specific flash required
+
+Download and open the latest **official** Magisk APK from `topjohnwu/Magisk`. The preparation mode reads GitHub's official latest-release metadata, accepts only the official `Magisk-v*.apk` asset, validates its published SHA-256 digest, stores a private device/build/bootloader report, and opens Android's package installer:
+
+```bash
+bash "$HOME/flash-win10-android-termux.sh" --magisk-prepare
+```
+
+This installs only the Magisk **manager APK** after the user confirms Android's package-install prompt. It does not install root by itself. Initial Magisk installation requires an unlocked bootloader, identifying whether the device uses `boot`, `init_boot`, `vendor_boot`, or `recovery`, patching the exact stock image for the installed build inside Magisk, and flashing the matching partition using the device's documented procedure. Never flash an image patched on another phone. Bootloader unlocking commonly factory-resets the device; make a complete backup first.
+
+The script deliberately does not unlock the bootloader, disable verified boot, guess a partition, flash boot images, or reboot immediately after installing the APK. Those actions cannot be made universal or safe from a Termux process. After the correct image has been flashed and Magisk is installed, Magisk may request its own environment setup/reboot. A separately requested `--reboot` is guarded by a verified UID-0 root check and a typed `REBOOT` confirmation:
+
+```bash
+bash "$HOME/flash-win10-android-termux.sh" --reboot
+```
+
+For **CUBOT Note 9**, the official download center lists multiple firmware releases (B041C V01, V02 and V03). Match the installed `ro.build.display.id` / build fingerprint from `--magisk-prepare` to the exact official package; do not assume V03 is installed merely because it is the newest listed release. Use the [CUBOT Note 9 official download center](https://cubot.net/Support/id/68/cid/18?l=en-us).
+
 ### Termux Node.js LTS installer
 
 Run this directly inside **Termux**. It installs the official Termux Node.js LTS package, verifies both `node` and `npm`, and installs the separate `npm` package only when the command is missing:
