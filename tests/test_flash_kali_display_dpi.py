@@ -189,6 +189,117 @@ class KScreenTests(unittest.TestCase):
         self.assertTrue(any("Preserved KDE output DP-1" in item for item in messages))
 
 
+class DisplayStretchTests(unittest.TestCase):
+    XRANDR_PROPERTIES = """\
+DP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis)
+        scaling mode: Full aspect
+                supported: None, Full, Center, Full aspect
+eDP-1 connected 1366x768+1920+0 (normal left inverted right x axis y axis)
+        PANEL_FITTING: center
+                supported: center, full, full_aspect
+HDMI-2 disconnected (normal left inverted right x axis y axis)
+"""
+
+    def test_parser_reads_current_and_supported_stretch_properties_per_connected_output(self):
+        parsed = MODULE.parse_xrandr_output_properties(self.XRANDR_PROPERTIES)
+        self.assertEqual(
+            parsed,
+            {
+                "DP-1": {
+                    "scaling mode": {
+                        "current": "Full aspect",
+                        "supported": ["None", "Full", "Center", "Full aspect"],
+                    }
+                },
+                "eDP-1": {
+                    "PANEL_FITTING": {
+                        "current": "center",
+                        "supported": ["center", "full", "full_aspect"],
+                    }
+                },
+            },
+        )
+
+    def test_apply_selects_full_stretch_for_each_supported_connected_output(self):
+        state = MODULE.new_state()
+        state["x11"] = {}
+        prop_result = MODULE.subprocess.CompletedProcess(
+            args=["xrandr", "--prop"], returncode=0,
+            stdout=self.XRANDR_PROPERTIES, stderr=""
+        )
+        applied_result = MODULE.subprocess.CompletedProcess(
+            args=["xrandr"], returncode=0, stdout="", stderr=""
+        )
+        with (
+            patch.dict(MODULE.os.environ, {"DISPLAY": ":0"}, clear=True),
+            patch.object(MODULE.shutil, "which", side_effect=lambda name: "/usr/bin/xrandr" if name == "xrandr" else None),
+            patch.object(MODULE, "run", side_effect=[prop_result, applied_result, applied_result]) as run_mock,
+        ):
+            messages = MODULE.apply_x11(96, state)
+        self.assertEqual(state["x11"]["output_scaling"]["DP-1"], {
+            "property": "scaling mode", "original": "Full aspect", "applied": "Full"
+        })
+        self.assertEqual(state["x11"]["output_scaling"]["eDP-1"], {
+            "property": "PANEL_FITTING", "original": "center", "applied": "full"
+        })
+        applied_commands = [call.args[0] for call in run_mock.call_args_list[1:]]
+        self.assertIn(["xrandr", "--output", "DP-1", "--set", "scaling mode", "Full"], applied_commands)
+        self.assertIn(["xrandr", "--output", "eDP-1", "--set", "PANEL_FITTING", "full"], applied_commands)
+        self.assertTrue(any("full-stretch" in item.lower() for item in messages))
+
+    def test_restore_reverts_driver_scaling_only_if_it_is_still_full(self):
+        state = MODULE.new_state()
+        state["x11"]["output_scaling"] = {
+            "DP-1": {"property": "scaling mode", "original": "Full aspect", "applied": "Full"}
+        }
+        active_properties = """\
+DP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis)
+        scaling mode: Full
+                supported: None, Full, Center, Full aspect
+"""
+        prop_result = MODULE.subprocess.CompletedProcess(
+            args=["xrandr", "--prop"], returncode=0,
+            stdout=active_properties, stderr=""
+        )
+        restored_result = MODULE.subprocess.CompletedProcess(
+            args=["xrandr"], returncode=0, stdout="", stderr=""
+        )
+        with (
+            patch.dict(MODULE.os.environ, {"DISPLAY": ":0"}, clear=True),
+            patch.object(MODULE.shutil, "which", side_effect=lambda name: "/usr/bin/xrandr" if name == "xrandr" else None),
+            patch.object(MODULE, "run", side_effect=[prop_result, restored_result]) as run_mock,
+        ):
+            messages = MODULE.restore_x11(state)
+        self.assertIn(
+            ["xrandr", "--output", "DP-1", "--set", "scaling mode", "Full aspect"],
+            [call.args[0] for call in run_mock.call_args_list],
+        )
+        self.assertTrue(any("restored" in item.lower() and "DP-1" in item for item in messages))
+
+    def test_restore_preserves_driver_scaling_changed_by_user_after_flash(self):
+        state = MODULE.new_state()
+        state["x11"]["output_scaling"] = {
+            "DP-1": {"property": "scaling mode", "original": "Full aspect", "applied": "Full"}
+        }
+        active_properties = """\
+DP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis)
+        scaling mode: Center
+                supported: None, Full, Center, Full aspect
+"""
+        prop_result = MODULE.subprocess.CompletedProcess(
+            args=["xrandr", "--prop"], returncode=0,
+            stdout=active_properties, stderr=""
+        )
+        with (
+            patch.dict(MODULE.os.environ, {"DISPLAY": ":0"}, clear=True),
+            patch.object(MODULE.shutil, "which", side_effect=lambda name: "/usr/bin/xrandr" if name == "xrandr" else None),
+            patch.object(MODULE, "run", return_value=prop_result) as run_mock,
+        ):
+            messages = MODULE.restore_x11(state)
+        self.assertEqual(len(run_mock.call_args_list), 1)
+        self.assertTrue(any("preserved" in item.lower() and "DP-1" in item for item in messages))
+
+
 class RestoreOwnershipTests(unittest.TestCase):
     def test_xfconf_restore_occurs_only_when_flash_value_is_still_active(self):
         state = {
