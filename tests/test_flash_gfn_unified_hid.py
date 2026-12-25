@@ -49,7 +49,7 @@ def make_controller(family: str = "xbox"):
 
 def unpack_report(report: bytes):
     assert report[0] == 1
-    return struct.unpack("<HBhhBhhB", report[1:])
+    return struct.unpack("<QBhhBhhB", report[1:])
 
 
 class UnifiedHidDescriptorTests(unittest.TestCase):
@@ -58,10 +58,10 @@ class UnifiedHidDescriptorTests(unittest.TestCase):
         self.assertIn(bytes((0x85, 0x01)), descriptor)
         self.assertIn(bytes((0x85, 0x02)), descriptor)
         self.assertLess(len(descriptor), 4096)
-        self.assertEqual(len(hid.HID_BUTTON_CODES), 15)
+        self.assertEqual(len(hid.HID_BUTTON_CODES), 51)
         self.assertEqual(
             hid.HID_BUTTON_USAGES,
-            (1, 2, 4, 5, 7, 8, 11, 12, 13, 14, 15, 17, 18, 19, 20),
+            (1, 2, 4, 5, 7, 8, 11, 12, 13, 14, 15, *range(17, 57)),
         )
         button_start = descriptor.index(bytes((0x05, 0x09)))
         button_end = descriptor.index(bytes((0x05, 0x01)), button_start)
@@ -71,6 +71,10 @@ class UnifiedHidDescriptorTests(unittest.TestCase):
         for forbidden_usage in (3, 6, 9, 10, 16):
             self.assertNotIn(bytes((0x09, forbidden_usage)), button_page)
         self.assertNotIn(0x132, hid.HID_BUTTON_CODES)  # BTN_C must not shift joydev indices.
+        self.assertIn(bytes((0x95, 0x33)), descriptor)  # 51 distinct button usages.
+        self.assertIn(bytes((0x95, 0x0D)), descriptor)  # 13 padding bits align to 64 bits.
+        for usage in range(21, 57):
+            self.assertIn(bytes((0x09, usage)), button_page)
         self.assertIn(bytes((0x09, 0x39)), descriptor)  # Standard Generic Desktop Hat Switch.
         self.assertNotIn(bytes((0x09, 0x90)), descriptor)  # D-pad usages are hat axes, not key buttons.
 
@@ -90,7 +94,7 @@ class UnifiedHidDescriptorTests(unittest.TestCase):
         self.assertEqual(event[280:280 + rd_size], hid.HID_REPORT_DESCRIPTOR)
 
     def test_input2_event_is_framed_with_exact_report_length(self):
-        report = b"\x01" + struct.pack("<HBhhBhhB", 0x1234, 8, 0, 0, 0, 0, 0, 0)
+        report = b"\x01" + struct.pack("<QBhhBhhB", 0x1234, 8, 0, 0, 0, 0, 0, 0)
         writes = []
         with patch.object(hid.os, "write", side_effect=lambda _fd, data: writes.append(data) or len(data)):
             hid._uhid_input(7, report)
@@ -309,6 +313,31 @@ class StandardGamepadMappingTests(unittest.TestCase):
         controller.key_bits[gear_up // 8] |= 1 << (gear_up % 8)
         controller.keys = {gear_up}
         self.assertEqual(unpack_report(controller.report_bytes())[0], 1 << 11)
+
+    def test_all_advertised_controller_keys_fit_the_extended_virtual_button_bank(self):
+        controller = make_controller()
+        extra_sources = list(range(30, 70))
+        for source in extra_sources:
+            controller.key_bits[source // 8] |= 1 << (source % 8)
+        controller.keys = set(extra_sources)
+        mapping = controller._automatic_button_map(controller.profile)
+        targets = [mapping[source] for source in extra_sources]
+        self.assertEqual(len(targets), 40)
+        self.assertEqual(len(set(targets)), 40)
+        bits = unpack_report(controller.report_bytes())[0]
+        self.assertEqual(bits.bit_count(), 40)
+        self.assertEqual(max(hid.BUTTON_INDEX[target] for target in targets), 50)
+
+    def test_custom_key_events_are_captured_and_auto_mapped(self):
+        controller = make_controller()
+        custom = 0x2B0
+        controller.key_bits[custom // 8] |= 1 << (custom % 8)
+        events = hid.EVENT_STRUCT.pack(0, 0, hid.EV_KEY, custom, 1) + \\
+                 hid.EVENT_STRUCT.pack(0, 0, hid.EV_SYN, hid.SYN_REPORT, 0)
+        with patch.object(hid.os, "read", return_value=events):
+            controller.handle_source()
+        self.assertIn(custom, controller.keys)
+        self.assertNotEqual(unpack_report(controller.report_bytes())[0], 0)
 
     def test_signed_trigger_is_zero_at_center_and_full_at_positive_endpoint(self):
         self.assertEqual(hid._normalise_trigger(-32768, -32768, 32767), 0)
