@@ -59,8 +59,8 @@ class ArchKaliMintInstallerTests(unittest.TestCase):
         self.assertIn('(( EUID != 0 ))', self.source)
         self.assertIn("sudo -v", self.source)
         self.assertIn("package_installed", self.source)
-        for package in ("xfconf", "xfce4-terminal", "mousepad", "gsettings-desktop-schemas",
-                        "python3-gi", "gir1.2-gtk-3.0"):
+        for package in ("curl", "python3", "xfconf", "xfce4-terminal", "mousepad",
+                        "gsettings-desktop-schemas", "python3-gi", "gir1.2-gtk-3.0"):
             self.assertIn(package, self.source)
         self.assertIn("sudo apt-get install -y --no-install-recommends", self.source)
         for forbidden in ("apt-get upgrade", "apt-get dist-upgrade", "apt-get autoremove"):
