@@ -281,12 +281,13 @@ class PowerPolicyTests(unittest.TestCase):
             state_path = Path(tmp) / "baseline.json"
             with mock.patch.object(service, "MAX_PERFORMANCE_STATE_PATH", state_path):
                 with mock.patch.object(service.kernel, "apply_runtime_power_control"):
-                    with mock.patch.object(
-                        service.kernel, "resolve_i915_card_path",
-                        return_value=Path("/sys/class/drm/card1"),
-                    ):
-                        with mock.patch.object(service.kernel, "apply_i915_rc6_enabled") as rc6:
-                            outcome = service.apply_max_performance_controls(snapshot)
+                    with mock.patch.object(service, "_device_pci_address", return_value="0000:00:02.0"):
+                        with mock.patch.object(
+                            service.kernel, "resolve_i915_card_path",
+                            return_value=Path("/sys/class/drm/card1"),
+                        ):
+                            with mock.patch.object(service.kernel, "apply_i915_rc6_enabled") as rc6:
+                                outcome = service.apply_max_performance_controls(snapshot)
             baseline = json.loads(state_path.read_text(encoding="utf-8"))
 
         rc6.assert_called_once_with(Path("/sys/class/drm/card1"), 0)
