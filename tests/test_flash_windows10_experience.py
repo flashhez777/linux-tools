@@ -44,6 +44,8 @@ class Windows10ExperienceTests(unittest.TestCase):
             "flash_windows10_run.py": "FLASH_WINDOWS10_RUN_DIALOG_V1",
             "flash_windows10_snipping_tool.py": "FLASH_WINDOWS10_SNIPPING_TOOL_V1",
             "flash_windows10_shortcuts.py": "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1",
+            "flash_windows10_task_view.py": "FLASH_WINDOWS10_TASK_VIEW_V1",
+            "flash_windows10_start.py": "FLASH_WINDOWS10_START_MENU_V1",
         }
         for filename, marker in expected.items():
             path = APP_DIR / filename
@@ -150,7 +152,6 @@ class Windows10ExperienceTests(unittest.TestCase):
         shortcuts = load_app("flash_windows10_shortcuts.py")
         root = Path("/tmp/flash-shortcut-test-home")
         available = {
-            "xfce4-appfinder": "/usr/bin/xfce4-appfinder",
             "xfce4-clipman-history": "/usr/bin/xfce4-clipman-history",
         }
         specs = shortcuts.binding_specs(home=root, which=lambda name: available.get(name))
@@ -158,7 +159,7 @@ class Windows10ExperienceTests(unittest.TestCase):
             (
                 "xfce4-keyboard-shortcuts",
                 "/commands/custom/<Super>s",
-                available["xfce4-appfinder"],
+                f"{root / '.local/bin/flash-start-menu'} --search",
                 "Search",
             ),
             specs,
@@ -169,6 +170,29 @@ class Windows10ExperienceTests(unittest.TestCase):
                 "/commands/custom/<Super>v",
                 available["xfce4-clipman-history"],
                 "Clipboard history",
+            ),
+            specs,
+        )
+
+    def test_shortcut_manager_binds_windows_keys_to_start_and_task_view(self):
+        shortcuts = load_app("flash_windows10_shortcuts.py")
+        root = Path("/tmp/flash-start-shortcut-home")
+        specs = shortcuts.binding_specs(home=root, which=lambda _name: None)
+        self.assertIn(
+            (
+                "xfce4-keyboard-shortcuts",
+                "/commands/custom/<Super_L>",
+                str(root / ".local/bin/flash-start-menu"),
+                "Start menu",
+            ),
+            specs,
+        )
+        self.assertIn(
+            (
+                "xfce4-keyboard-shortcuts",
+                "/commands/custom/<Super>Tab",
+                str(root / ".local/bin/flash-task-view"),
+                "Task View",
             ),
             specs,
         )

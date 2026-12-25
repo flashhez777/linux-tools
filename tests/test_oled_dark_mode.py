@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -181,23 +182,46 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("--create --force-array", restore_function)
         self.assertNotIn("--array", restore_function)
 
-    def test_xfce_taskbar_replaces_panel_geometry_but_preserves_plugin_order_and_restore(self):
+    def test_tint2_taskbar_replaces_visible_panel_and_keeps_xfce_config_rollback_safe(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
         end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
-        for value in ("xfce_panel_ids", "xfconf_set xfce4-panel",
-                      "WINDOWS10_TASKBAR_POSITION", "/length", "/size",
-                      "/autohide-behavior", "Windows 10 taskbar applied"):
-            self.assertIn(value, panel_function)
-        self.assertNotIn("xfconf_array_set xfce4-panel", panel_function)
-        self.assertNotIn("xfce4-panel --restart", panel_function)
+        self.assertIn("write_windows10_tint2_taskbar", panel_function)
+        for forbidden in (
+            "xfconf_set xfce4-panel",
+            "xfconf_array_set",
+            "plugin-ids",
+            "xfce4-panel --add",
+        ):
+            self.assertNotIn(forbidden, panel_function)
+        tint2_start = self.source.index("write_windows10_tint2_taskbar() {")
+        tint2_end = self.source.index("\n}\n", tint2_start)
+        tint2_function = self.source[tint2_start:tint2_end]
+        for value in (
+            "panel_items = LTSC",
+            "panel_position = bottom center horizontal",
+            "panel_size = 100% 40",
+            "Exec=flash-start-menu",
+        ):
+            self.assertIn(value, tint2_function)
+
+        wrapper_start = self.source.index("cat > \"$wrapper_tmp\" <<'FLASH_TASKBAR_WRAPPER'")
+        wrapper_end = self.source.index("\nFLASH_TASKBAR_WRAPPER", wrapper_start)
+        wrapper_source = self.source[wrapper_start:wrapper_end]
+        for value in (
+            "nohup tint2 -c \"$config\"",
+            "valid_owned_pid",
+            "xfce4-panel --quit",
+            "kill -USR1",
+        ):
+            self.assertIn(value, wrapper_source)
+        self.assertIn("stop_windows10_tint2_taskbar", self.source)
         for value in ("save_xfconf_array_backup", "restore_xfconf_arrays",
                       "xfce4-panel|/panels", "xfce4-panel|/panels/panel-1/plugin-ids",
                       "xfce_panel_ids", "/panels/panel-%s/%s"):
             self.assertIn(value, self.source)
         self.assertIn("XDG_SESSION_DESKTOP", self.source)
         self.assertIn("pgrep -x xfdesktop", self.source)
-        self.assertNotIn("restore_legacy_profile_if_detected", self.source)
         self.assertIn('info "Existing first-run backup preserved; installation will not restore or reset user settings."', self.source)
 
     def test_windows10_desktop_entries_provide_explorer_task_manager_and_shortcut(self):
@@ -376,10 +400,21 @@ with log.open("a", encoding="utf-8") as handle:
             fake_xdg_dir = fake_bin / "xdg-user-dir"
             fake_xdg_dir.write_text("#!/bin/sh\nprintf '%s/Desktop\\n' \"$HOME\"\n", encoding="utf-8")
             fake_xdg_dir.chmod(0o755)
-            for executable in ("thunar", "xfce4-taskmanager", "xfce4-terminal"):
+            for executable in ("thunar", "xfce4-taskmanager", "xfce4-terminal",
+                               "xfce4-appfinder", "xfce4-popup-whiskermenu", "exo-open",
+                               "wmctrl", "pkill"):
                 fake = fake_bin / executable
                 fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
                 fake.chmod(0o755)
+            fake_tint2 = fake_bin / "tint2"
+            fake_tint2.write_text(
+                "#!/usr/bin/env python3\n"
+                "import signal, time\n"
+                "signal.signal(signal.SIGUSR1, lambda *_: None)\n"
+                "while True: time.sleep(1)\n",
+                encoding="utf-8",
+            )
+            fake_tint2.chmod(0o755)
             fake_curl = fake_bin / "curl"
             fake_curl.write_text("""#!/usr/bin/env python3
 import sys
@@ -401,6 +436,8 @@ markers = {
     "flash_windows10_run.py": "FLASH_WINDOWS10_RUN_DIALOG_V1",
     "flash_windows10_snipping_tool.py": "FLASH_WINDOWS10_SNIPPING_TOOL_V1",
     "flash_windows10_shortcuts.py": "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1",
+    "flash_windows10_task_view.py": "FLASH_WINDOWS10_TASK_VIEW_V1",
+    "flash_windows10_start.py": "FLASH_WINDOWS10_START_MENU_V1",
 }
 filename = url.split("?", 1)[0].rsplit("/", 1)[-1]
 if filename in markers:
@@ -482,14 +519,34 @@ else:
                 encoding="utf-8",
             )
             env = os.environ.copy()
+            runtime_dir = home / ".runtime"
+            runtime_dir.mkdir()
             env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
-                        "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE",
+                        "XDG_STATE_HOME": str(state), "XDG_RUNTIME_DIR": str(runtime_dir),
+                        "XDG_CURRENT_DESKTOP": "XFCE",
                         "GH_TOKEN": "test-token-with-contents-read",
                         "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", "")})
+
+            taskbar_pid_file = runtime_dir / "flash-windows10-tint2.pid"
+            def cleanup_live_taskbar():
+                if taskbar_pid_file.is_file():
+                    try:
+                        os.kill(int(taskbar_pid_file.read_text(encoding="utf-8").strip()), 15)
+                    except (OSError, ValueError):
+                        pass
+            self.addCleanup(cleanup_live_taskbar)
 
             installed = subprocess.run([ "bash", str(SCRIPT), "install", "--motion", "full"], env=env,
                                        capture_output=True, text=True)
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not taskbar_pid_file.is_file():
+                time.sleep(0.05)
+            self.assertTrue(taskbar_pid_file.is_file(), installed.stdout + installed.stderr)
+            taskbar_pid = int(taskbar_pid_file.read_text(encoding="utf-8").strip())
+            os.kill(taskbar_pid, 0)
+            taskbar_cmdline = Path(f"/proc/{taskbar_pid}/cmdline").read_bytes().replace(b"\\0", b" ").decode(errors="replace")
+            self.assertIn("flash-windows10.tint2rc", taskbar_cmdline)
             installed_apps = home / ".local/lib/flash-windows10/apps"
             installed_launchers = home / ".local/bin"
             for filename, marker, launcher in (
@@ -590,15 +647,15 @@ else:
             self.assertIn("xsettings|/Net/ThemeName|string|FLASH-Windows10-Light-OLED", xfconf_after_install)
             self.assertIn("xsettings|/Gtk/DecorationLayout|string|icon:minimize,maximize,close", xfconf_after_install)
             self.assertIn("xfwm4|/general/theme|string|FLASH-Windows10", xfconf_after_install)
-            # The Start panel becomes a bottom 40px taskbar; plugin arrays and
-            # every existing panel item remain in their original order.
+            # Tint2 replaces the visible panel. XFCE panel geometry, plug-in ID
+            # arrays and their order remain unchanged until explicit restore.
             self.assertIn("xfce4-panel|/panels|array:int|0", xfconf_after_install)
             self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10" + chr(31) + "11", xfconf_after_install)
-            self.assertIn("xfce4-panel|/panels/panel-1/position|string|p=8;x=0;y=0", xfconf_after_install)
-            self.assertIn("xfce4-panel|/panels/panel-1/length|int|100", xfconf_after_install)
-            self.assertIn("xfce4-panel|/panels/panel-1/size|int|40", xfconf_after_install)
-            self.assertIn("xfce4-panel|/panels/panel-1/autohide-behavior|int|0", xfconf_after_install)
-            self.assertIn("xfce4-panel|/panels/panel-2/autohide-behavior|int|2", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/position|string|p=6;x=0;y=0", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/length|int|82", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/size|int|30", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/autohide-behavior|int|1", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-2/autohide-behavior|int|1", xfconf_after_install)
             self.assertIn("old-launcher.desktop", xfconf_after_install)
             this_pc = home / "Desktop/This PC.desktop"
             recycle_bin = home / "Desktop/Recycle Bin.desktop"
@@ -633,8 +690,35 @@ else:
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             autostart = home / ".config/autostart/flash-oled-dark-mode.desktop"
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
+            tint2_config = home / ".config/tint2/flash-windows10.tint2rc"
+            tint2_autostart = home / ".config/autostart/flash-windows10-taskbar.desktop"
+            tint2_wrapper = home / ".local/bin/flash-windows10-taskbar"
+            start_menu_app = home / ".local/lib/flash-windows10/apps/flash_windows10_start.py"
+            start_menu_wrapper = home / ".local/bin/flash-start-menu"
+            start_launcher = home / ".local/share/applications/flash-windows10-start.desktop"
+            search_launcher = home / ".local/share/applications/flash-windows10-search.desktop"
+            task_view_launcher = home / ".local/share/applications/flash-windows10-task-view.desktop"
+            task_view_app = home / ".local/lib/flash-windows10/apps/flash_windows10_task_view.py"
             self.assertTrue(autostart.is_file())
             self.assertTrue(wrapper.is_file())
+            self.assertTrue(tint2_config.is_file())
+            self.assertTrue(tint2_autostart.is_file())
+            self.assertTrue(tint2_wrapper.is_file())
+            self.assertTrue(start_menu_app.is_file())
+            self.assertTrue(start_menu_wrapper.is_file())
+            self.assertIn("FLASH_WINDOWS10_START_MENU_V1", start_menu_app.read_text(encoding="utf-8"))
+            self.assertTrue(start_launcher.is_file())
+            self.assertTrue(search_launcher.is_file())
+            self.assertTrue(task_view_launcher.is_file())
+            self.assertTrue(task_view_app.is_file())
+            tint2_text = tint2_config.read_text(encoding="utf-8")
+            self.assertIn("panel_items = LTSC", tint2_text)
+            self.assertIn("panel_size = 100% 40", tint2_text)
+            self.assertIn("launcher_item_app =", tint2_text)
+            self.assertIn("Exec=flash-start-menu", start_launcher.read_text(encoding="utf-8"))
+            self.assertIn("Exec=flash-start-menu --search", search_launcher.read_text(encoding="utf-8"))
+            self.assertIn("flash-task-view", task_view_launcher.read_text(encoding="utf-8"))
+            self.assertIn("tint2 -c", tint2_wrapper.read_text(encoding="utf-8"))
             self.assertIn("FLASH Windows 10 Light OLED", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
@@ -645,18 +729,28 @@ else:
             self.assertEqual(reinstalled.returncode, 0, reinstalled.stdout + reinstalled.stderr)
             self.assertIn("Existing first-run backup preserved", reinstalled.stdout)
             self.assertNotIn("Original user settings restored", reinstalled.stdout)
+            current_taskbar_pid = int(taskbar_pid_file.read_text(encoding="utf-8").strip())
+            self.assertEqual(current_taskbar_pid, taskbar_pid)
+            os.kill(current_taskbar_pid, 0)
             self.assertNotIn("restoring the saved first-run settings", reinstalled.stderr)
             current_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN", current_css)
             current_xfconf = xfconf_store.read_text(encoding="utf-8")
             self.assertIn("xfce4-panel|/panels|array:int|0", current_xfconf)
             self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10" + chr(31) + "11", current_xfconf)
-            self.assertIn("xfce4-panel|/panels/panel-1/size|int|40", current_xfconf)
-            self.assertIn("xfce4-panel|/panels/panel-2/autohide-behavior|int|2", current_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-1/position|string|p=6;x=0;y=0", current_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-1/size|int|30", current_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-2/autohide-behavior|int|1", current_xfconf)
 
             repaired = subprocess.run(["bash", str(SCRIPT), "repair"], env=env,
                                       capture_output=True, text=True)
             self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not taskbar_pid_file.is_file():
+                time.sleep(0.05)
+            self.assertTrue(taskbar_pid_file.is_file(), repaired.stdout + repaired.stderr)
+            repaired_taskbar_pid = int(taskbar_pid_file.read_text(encoding="utf-8").strip())
+            os.kill(repaired_taskbar_pid, 0)
             repaired_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_EDITOR_GTK3_BEGIN", repaired_css)
             self.assertIn(original_css.strip(), repaired_css)
@@ -665,6 +759,9 @@ else:
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
                                       capture_output=True, text=True)
             self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+            self.assertFalse(taskbar_pid_file.exists())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(repaired_taskbar_pid, 0)
             self.assertNotIn("Unknown option --array", restored.stderr)
             self.assertNotIn("Could not restore Xfconf array", restored.stderr)
             self.assertEqual((home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"), original_css)
@@ -692,6 +789,15 @@ else:
             self.assertIn("xfce4-panel|/plugins/plugin-11/show-button-title|bool|true", restored_xfconf)
             self.assertFalse(file_manager_launcher.exists())
             self.assertFalse(task_manager_launcher.exists())
+            self.assertFalse(tint2_config.exists())
+            self.assertFalse(tint2_autostart.exists())
+            self.assertFalse(tint2_wrapper.exists())
+            self.assertFalse(start_menu_app.exists())
+            self.assertFalse(start_menu_wrapper.exists())
+            self.assertFalse(start_launcher.exists())
+            self.assertFalse(search_launcher.exists())
+            self.assertFalse(task_view_launcher.exists())
+            self.assertFalse(task_view_app.exists())
             self.assertFalse(this_pc.exists())
             self.assertFalse(recycle_bin.exists())
             self.assertFalse(wallpaper.exists())

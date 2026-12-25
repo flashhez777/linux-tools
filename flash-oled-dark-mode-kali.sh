@@ -13,9 +13,11 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
 WINDOWS10_THEME_VERSION=3
 WINDOWS10_RELEASE="22H2"
 WINDOWS10_DESKTOP_IDENTITY_MARKER="FLASH_WINDOWS10_DESKTOP_IDENTITY_V1"
-WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"
 WINDOWS10_TASKBAR_SIZE=40
 WINDOWS10_TASKBAR_ICON_SIZE=24
+WINDOWS10_TINT2_MARKER="FLASH_WINDOWS10_TINT2_V1"
+WINDOWS10_TINT2_CONFIG="$HOME/.config/tint2/flash-windows10.tint2rc"
+WINDOWS10_TINT2_WRAPPER="$HOME/.local/bin/flash-windows10-taskbar"
 WINDOWS10_ICON_THEME="FLASH-Windows10-Light"
 WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
@@ -141,15 +143,15 @@ Theme profile:
   graphical-login startup audio and a Thunar-only folder/navigation click module are configured.
   Original Microsoft WAV files are imported from a local Windows\\Media directory and are never
   bundled or downloaded by FLASH.
-  On Xfce, the panel containing the existing Whisker/Applications Menu becomes a bottom, full-width
-  40px Windows 10 taskbar; additional panels auto-hide. Existing panel IDs, plug-ins, launchers,
-  tray, clock and plug-in order are retained. The existing menu receives the Windows Start icon,
-  or the installed Whisker plug-in is added when no supported menu exists. FLASH creates This PC
-  and Recycle Bin desktop shortcuts and hides only the Kali Undercover theme toggle. Xfwm4 remains
-  the Linux-native window manager/compositor; FLASH Explorer becomes the preferred user File Manager.
-  Thunar remains installed as a system package and fallback. Panel geometry and extra-panel
-  visibility are included in the original backup for explicit rollback. Other desktops keep their
-  native shell structure and receive supported light styling; no Windows binaries are installed.
+  On Xfce, a dedicated Tint2 taskbar replaces the visible Xfce panel after the new taskbar has
+  started successfully. It supplies Start, Search, Task View, pinned apps, running-window buttons,
+  the notification area and clock in a bottom full-width 40px bar. FLASH Start is its own GTK app
+  with pinned tiles, app search and an All apps catalogue. Win opens Start; Win+Tab opens FLASH
+  Task View. Existing Xfce panel plug-ins, arrays, geometry and order are snapshotted and left
+  untouched; the panel is stopped for the active session and restarted on explicit rollback.
+  This PC and Recycle Bin desktop shortcuts replace the Linux-named labels. The Kali Undercover
+  appearance toggle is hidden through a reversible per-user override. Xfwm4 remains the native
+  Linux window manager; no kernel, boot or protected system settings are bypassed.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -164,7 +166,7 @@ Desktop selection:
   --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
   --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
   --desktop gnome      GNOME light preference and blue accent when supported.
-  --desktop xfce       Full Windows 10 Xfce desktop/taskbar; existing panel plug-ins remain in place.
+  --desktop xfce       Windows 10 Tint2 taskbar, FLASH Start menu and Task View over Xfce.
   --desktop mate       MATE appearance profile.
   --motion full        Enable GTK/shell animations and cursor blink (default).
   --motion balanced    Keep native animations with shorter UI transitions.
@@ -179,14 +181,13 @@ Design language:
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
   Desktop icons: This PC, Recycle Bin and attached drives; the Linux Home/File System/Trash labels are hidden.
   Kali Undercover's desktop appearance toggle is hidden through a reversible per-user menu override.
-  Native shell apps: File Explorer, Task Manager, Settings, Run, Snipping Tool, winver,
-  DWM controls, Windows Media Player and Photos.
-  Windows-key shortcuts: Win+E Explorer, Win+R Run, Win+I Settings, Win+S Search,
+  Native shell apps: Start, File Explorer, Task View, Task Manager, Settings, Run, Snipping Tool,
+  winver, DWM controls, Windows Media Player and Photos.
+  Windows-key shortcuts: Win Start menu, Win+E Explorer, Win+R Run, Win+I Settings, Win+S Search,
   Win+Shift+S Snipping Tool, Win+V clipboard history when xfce4-clipman is installed,
-  Win+L lock, Win+Tab task switcher,
-  Win+Left/Right snap, Win+Up maximize and Win+D show desktop.
+  Win+L lock, Win+Tab Task View, Win+Left/Right snap, Win+Up maximize and Win+D show desktop.
   File Explorer includes Windows 10-style right-click menus and media/photo Open With entries.
-  Existing panel plug-ins are never deleted or reordered; a Start plug-in is added only if missing.
+  Existing Xfce panel plug-ins/arrays are preserved and restored by the explicit rollback command.
   Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
   dark text (#1F1F1F), classic blue (#0078D7), pale-blue selection (#CDE8FF) and square controls.
 
@@ -346,6 +347,8 @@ target_files() {
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
     '.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml' \
+    '.config/tint2/flash-windows10.tint2rc' \
+    '.config/autostart/flash-windows10-taskbar.desktop' \
     '.config/environment.d/90-flash-windows10-cursor.conf' \
     '.Xresources' \
     '.local/share/applications/flash-windows10-file-manager.desktop' \
@@ -358,6 +361,11 @@ target_files() {
     '.local/share/applications/flash-windows10-settings.desktop' \
     '.local/share/applications/flash-windows10-run.desktop' \
     '.local/share/applications/flash-windows10-snipping-tool.desktop' \
+    '.local/share/applications/flash-windows10-start.desktop' \
+    '.local/share/applications/flash-windows10-search.desktop' \
+    '.local/share/applications/flash-windows10-task-view.desktop' \
+    '.local/share/applications/flash-windows10-browser.desktop' \
+    '.local/share/applications/flash-windows10-terminal-pinned.desktop' \
     '.local/share/applications/kali-undercover.desktop' \
     '.local/share/applications/org.kali.kaliundercover.desktop' \
     '.config/mimeapps.list' \
@@ -375,6 +383,9 @@ target_files() {
     '.local/bin/flash-run' \
     '.local/bin/flash-snipping-tool' \
     '.local/bin/flash-windows10-experience' \
+    '.local/bin/flash-windows10-taskbar' \
+    '.local/bin/flash-task-view' \
+    '.local/bin/flash-start-menu' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
@@ -3106,6 +3117,8 @@ install_windows10_shell_apps() {
     "flash_windows10_run.py|FLASH_WINDOWS10_RUN_DIALOG_V1"
     "flash_windows10_snipping_tool.py|FLASH_WINDOWS10_SNIPPING_TOOL_V1"
     "flash_windows10_shortcuts.py|FLASH_WINDOWS10_SHORTCUT_MANAGER_V1"
+    "flash_windows10_task_view.py|FLASH_WINDOWS10_TASK_VIEW_V1"
+    "flash_windows10_start.py|FLASH_WINDOWS10_START_MENU_V1"
   )
 
   command -v python3 >/dev/null 2>&1 || {
@@ -3211,6 +3224,8 @@ EOF
   write_wrapper flash-run flash_windows10_run.py || true
   write_wrapper flash-snipping-tool flash_windows10_snipping_tool.py || true
   write_wrapper flash-windows10-experience flash_windows10_shortcuts.py || true
+  write_wrapper flash-task-view flash_windows10_task_view.py || true
+  write_wrapper flash-start-menu flash_windows10_start.py || true
 
   write_desktop_entry() {
     local desktop_id="$1" name="$2" comment="$3" command_name="$4"
@@ -3323,6 +3338,9 @@ EOF
   write_desktop_entry flash-windows10-snipping-tool.desktop \
     "Snipping Tool" "Capture a region, window or full screen" \
     flash-snipping-tool applets-screenshooter "Graphics;Utility;" "" "" || true
+  write_desktop_entry flash-windows10-task-view.desktop \
+    "Task View" "Switch between open windows and virtual desktops" \
+    flash-task-view view-grid "System;Utility;" "" "" || true
 
   write_windows10_exo_file_manager_helper
   if command -v xdg-mime >/dev/null 2>&1; then
@@ -3343,7 +3361,7 @@ EOF
   xfconf_set xfce4-keyboard-shortcuts \
     '/commands/custom/<Primary><Shift>Escape' "$bin_dir/flash-task-manager" string ||
     warn "Could not bind Ctrl+Shift+Esc to FLASH Task Manager."
-  info "Installed FLASH Explorer, Task Manager, Settings, Run, Snipping Tool, winver, DWM controls, Windows Media Player, and Photos as user applications."
+  info "Installed FLASH Explorer, Task Manager, Task View, Settings, Run, Snipping Tool, winver, DWM controls, Windows Media Player, and Photos as user applications."
 }
 
 write_windows10_xfce_launchers() {
@@ -3375,76 +3393,401 @@ EOF
   fi
 }
 
-apply_xfce_windows10_taskbar() {
-  command -v xfconf-query >/dev/null 2>&1 || {
-    warn "xfconf-query is unavailable; the Windows 10 taskbar could not be configured."
-    return 0
-  }
-  local panel_id plugin_id plugin_type primary_panel="" panel_plugins
-  local -a panel_ids=()
-  mapfile -t panel_ids < <(xfce_panel_ids)
-  if (("${#panel_ids[@]}" == 0)); then
-    warn "No Xfce panel IDs were found; no taskbar geometry was changed."
-    return 0
-  fi
+write_windows10_tint2_taskbar() {
+  local config_dir="$HOME/.config/tint2"
+  local autostart_dir="$HOME/.config/autostart"
+  local applications="$HOME/.local/share/applications"
+  local bin_dir="$HOME/.local/bin"
+  local config="$WINDOWS10_TINT2_CONFIG"
+  local wrapper="$WINDOWS10_TINT2_WRAPPER"
+  local autostart="$autostart_dir/flash-windows10-taskbar.desktop"
+  local start_entry="$applications/flash-windows10-start.desktop"
+  local search_entry="$applications/flash-windows10-search.desktop"
+  local task_view_entry="$applications/flash-windows10-task-view.desktop"
+  local browser_entry="$applications/flash-windows10-browser.desktop"
+  local terminal_entry="$applications/flash-windows10-terminal-pinned.desktop"
+  local start_tmp wrapper_tmp escaped_wrapper
+  local marker="$WINDOWS10_TINT2_MARKER"
 
-  # When a session has no supported Start menu, ask Xfce to append its installed
-  # Whisker plug-in. Existing plug-in IDs/order are never rewritten by FLASH.
-  if [[ -z "$(xfce_menu_plugins)" ]] && command -v xfce4-panel >/dev/null 2>&1; then
-    if xfce4-panel --add=whiskermenu >/dev/null 2>&1; then
-      apply_windows10_start_menu
-    else
-      warn "Could not add the Whisker Start-menu plug-in automatically."
-    fi
-  fi
-
-  # Put the panel containing the Start menu at the bottom. If no supported menu
-  # plug-in is available, style the first detected panel without assuming panel-1.
-  while IFS='|' read -r plugin_id plugin_type; do
-    [[ -n "$plugin_id" ]] || continue
-    for panel_id in "${panel_ids[@]}"; do
-      panel_plugins="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/plugin-ids" 2>/dev/null || true)"
-      if printf '%s\n' "$panel_plugins" | grep -Eq "^[[:space:]]*[0-9]+[[:space:]]*=[[:space:]]*${plugin_id}[[:space:]]*$"; then
-        primary_panel="$panel_id"
-        break 2
-      fi
-    done
-  done < <(xfce_menu_plugins)
-  if [[ -z "$primary_panel" ]]; then
-    primary_panel="${panel_ids[0]}"
-    warn "No Whisker/Applications Menu plug-in was detected; the first Xfce panel will be styled as the taskbar without a Start button."
-  fi
-
-  for panel_id in "${panel_ids[@]}"; do
-    if [[ "$panel_id" == "$primary_panel" ]]; then
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/position" "$WINDOWS10_TASKBAR_POSITION" string ||
-        warn "Could not move Xfce panel $panel_id to the bottom."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/length" 100 uint ||
-        warn "Could not set the Windows 10 taskbar to full width."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/length-adjust" false bool ||
-        warn "Could not disable automatic taskbar length adjustment."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/size" "$WINDOWS10_TASKBAR_SIZE" uint ||
-        warn "Could not set the Windows 10 taskbar height."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/icon-size" "$WINDOWS10_TASKBAR_ICON_SIZE" uint ||
-        warn "Could not set Windows 10 taskbar icon sizing."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/position-locked" true bool ||
-        warn "Could not lock the Windows 10 taskbar position."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/autohide-behavior" 0 uint ||
-        warn "Could not keep the Windows 10 taskbar visible."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/enter-opacity" 100 uint ||
-        warn "Could not set taskbar opacity."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/leave-opacity" 100 uint ||
-        warn "Could not set taskbar opacity."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/span-monitors" true bool ||
-        warn "Could not span the taskbar across monitors."
-    else
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/autohide-behavior" 2 uint ||
-        warn "Could not auto-hide additional Xfce panel $panel_id."
+  for required in tint2 wmctrl; do
+    command -v "$required" >/dev/null 2>&1 || {
+      warn "The Windows 10 shell requires '$required'; the existing Xfce panel was not replaced."
+      return 0
+    }
+  done
+  for directory in "$HOME/.config" "$config_dir" "$autostart_dir" "$applications" "$bin_dir"; do
+    if [[ -L "$directory" ]]; then
+      warn "Refusing to install the Windows 10 taskbar through a symbolic-link directory: $directory"
+      return 0
     fi
   done
-  info "Windows 10 taskbar applied to Xfce panel $primary_panel: bottom, full-width, ${WINDOWS10_TASKBAR_SIZE}px high; additional panels auto-hidden and their plug-ins preserved."
+  for target in "$config" "$wrapper" "$autostart"; do
+    if [[ -L "$target" ]]; then
+      warn "Refusing to replace a symbolic-link Windows 10 taskbar file: $target"
+      return 0
+    fi
+  done
+  if [[ -e "$config" ]] && ! grep -Fqx "# $marker" "$config" 2>/dev/null; then
+    warn "Preserving an existing user Tint2 configuration: $config"
+    return 0
+  fi
+  if [[ -e "$wrapper" ]] && ! grep -Fq "FLASH_WINDOWS10_TINT2_SESSION_V1" "$wrapper" 2>/dev/null; then
+    warn "Preserving an existing user taskbar launcher: $wrapper"
+    return 0
+  fi
+
+  install -d -m 0755 "$config_dir" "$autostart_dir" "$applications" "$bin_dir"
+  write_managed_desktop_entry "$start_entry" "$marker" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Start
+Comment=Open the Windows 10 Start menu
+Exec=flash-start-menu
+Icon=start-here
+Terminal=false
+Categories=System;
+X-FLASH-Owned=$marker
+EOF
+  write_managed_desktop_entry "$search_entry" "$marker" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Search
+Comment=Search applications and files
+Exec=flash-start-menu --search
+Icon=system-search
+Terminal=false
+Categories=System;
+X-FLASH-Owned=$marker
+EOF
+  write_managed_desktop_entry "$task_view_entry" "$marker" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Task View
+Comment=Switch between open windows and virtual desktops
+Exec=flash-task-view
+Icon=view-grid
+Terminal=false
+Categories=System;Utility;
+X-FLASH-Owned=$marker
+EOF
+  write_managed_desktop_entry "$browser_entry" "$marker" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Browser
+Comment=Open the preferred web browser
+Exec=exo-open --launch WebBrowser
+Icon=web-browser
+Terminal=false
+Categories=Network;WebBrowser;
+X-FLASH-Owned=$marker
+EOF
+  write_managed_desktop_entry "$terminal_entry" "$marker" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Terminal
+Comment=Open a terminal window
+Exec=xfce4-terminal
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+X-FLASH-Owned=$marker
+EOF
+
+  start_tmp="$(mktemp "$config.flash-XXXXXX")" || {
+    warn "Could not stage the Windows 10 Tint2 configuration."
+    return 0
+  }
+  cat > "$start_tmp" <<EOF
+# $marker
+# Windows 10 22H2-style taskbar: Start, Search, Task View, pinned apps,
+# running windows, notification area and clock. No system files are changed.
+panel_monitor = primary
+panel_position = bottom center horizontal
+panel_size = 100% 40
+panel_margin = 0 0
+panel_padding = 4 0 4
+panel_items = LTSC
+panel_shrink = 0
+panel_dock = 0
+panel_layer = top
+strut_policy = follow_size
+autohide = 0
+autohide_show_timeout = 0.2
+autohide_hide_timeout = 0.5
+autohide_height = 1
+wm_menu = 0
+panel_background_id = 1
+font_shadow = 0
+urgent_nb_of_blink = 5
+launcher_padding = 7 4 6
+launcher_background_id = 0
+launcher_icon_size = 24
+launcher_icon_theme = FLASH-Windows10-Light
+launcher_icon_theme_override = 1
+launcher_tooltip = 1
+launcher_item_app = ~/.local/share/applications/flash-windows10-start.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-search.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-task-view.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-file-manager.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-browser.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-settings.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-photo-viewer.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-terminal-pinned.desktop
+taskbar_mode = single_desktop
+taskbar_name = 0
+taskbar_padding = 0 0 4
+task_align = left
+task_font = Segoe UI 9
+task_font_color = #1F1F1F 100
+task_icon = 1
+task_text = 1
+task_maximum_size = 160 32
+task_centered = 0
+task_background_id = 0
+task_active_background_id = 2
+task_urgent_background_id = 3
+task_tooltip = 1
+systray_padding = 5 3 5
+systray_background_id = 0
+systray_icon_size = 18
+systray_icon_asb = 100 0 0
+clock_padding = 9 2
+clock_background_id = 0
+clock_font = Segoe UI 9
+clock_font_color = #1F1F1F 100
+clock_tooltip = %A, %d %B %Y
+tooltip_background_id = 5
+tooltip_font = Segoe UI 9
+time1_format = %H:%M
+time2_format = %d.%m.%Y
+time1_font = Segoe UI 9
+time2_font = Segoe UI 8
+tooltip_padding = 5 5
+tooltip_show_timeout = 0.5
+tooltip_hide_timeout = 0.1
+rounded = 0
+border_width = 1
+background_color = #F3F3F3 98
+border_color = #D5D5D5 100
+rounded = 0
+border_width = 0
+background_color = #000000 0
+border_color = #000000 0
+rounded = 0
+border_width = 1
+background_color = #E6F3FC 100
+border_color = #0078D7 100
+rounded = 0
+border_width = 1
+background_color = #FDE7E9 100
+border_color = #C50F1F 100
+rounded = 0
+border_width = 1
+background_color = #FFFFFF 100
+border_color = #B8B8B8 100
+EOF
+  chmod 0644 "$start_tmp"
+  mv -f -- "$start_tmp" "$config" || {
+    rm -f -- "$start_tmp"
+    warn "Could not install the Windows 10 Tint2 configuration."
+    return 0
+  }
+
+  wrapper_tmp="$wrapper.flash-new.$$"
+  [[ ! -e "$wrapper_tmp" && ! -L "$wrapper_tmp" ]] || {
+    warn "Refusing to overwrite an existing taskbar launcher staging path."
+    return 0
+  }
+  cat > "$wrapper_tmp" <<'FLASH_TASKBAR_WRAPPER'
+#!/usr/bin/env bash
+# FLASH_WINDOWS10_TINT2_SESSION_V1
+set -Eeuo pipefail
+
+config="${HOME}/.config/tint2/flash-windows10.tint2rc"
+state_dir="${XDG_RUNTIME_DIR:-${HOME}/.local/state/flash-oled-dark-mode}"
+pid_file="${state_dir}/flash-windows10-tint2.pid"
+log_file="${state_dir}/tint2.log"
+lock_dir="${pid_file}.lock"
+
+valid_owned_pid() {
+  local candidate="${1:-}" stat_line process_state
+  [[ "$candidate" =~ ^[0-9]+$ && -r "/proc/$candidate/cmdline" ]] || return 1
+  kill -0 "$candidate" 2>/dev/null || return 1
+  stat_line="$(cat "/proc/$candidate/stat" 2>/dev/null || true)"
+  stat_line="${stat_line##*) }"
+  process_state="${stat_line%% *}"
+  [[ -n "$process_state" && "$process_state" != Z ]] || return 1
+  tr '\0' ' ' < "/proc/$candidate/cmdline" | grep -Fq -- "$config"
 }
 
+stop_owned_taskbar() {
+  local old_pid="" attempt
+  if [[ -r "$pid_file" ]]; then
+    read -r old_pid < "$pid_file" || true
+  fi
+  if valid_owned_pid "$old_pid"; then
+    kill -TERM "$old_pid" 2>/dev/null || return 1
+    for attempt in {1..30}; do
+      valid_owned_pid "$old_pid" || break
+      sleep 0.1
+    done
+    if valid_owned_pid "$old_pid"; then
+      printf 'Tint2 process %s did not exit after SIGTERM; keeping its PID record.\n' "$old_pid" >&2
+      return 1
+    fi
+  fi
+  rm -f -- "$pid_file"
+}
+
+case "${1:-start}" in
+  stop)
+    mkdir -p -- "$state_dir"
+    acquired=0
+    for attempt in {1..30}; do
+      if mkdir -m 0700 -- "$lock_dir" 2>/dev/null; then
+        acquired=1
+        break
+      fi
+      sleep 0.1
+    done
+    (( acquired == 1 )) || exit 1
+    trap 'rmdir -- "$lock_dir" 2>/dev/null || true' EXIT
+    stop_owned_taskbar
+    ;;
+  start)
+    mkdir -p -- "$state_dir"
+    if ! mkdir -m 0700 -- "$lock_dir" 2>/dev/null; then
+      exit 0
+    fi
+    trap 'rmdir -- "$lock_dir" 2>/dev/null || true' EXIT
+    [[ -r "$config" ]] || exit 1
+    command -v tint2 >/dev/null 2>&1 || exit 127
+
+    if [[ -r "$pid_file" ]]; then
+      existing_pid=""
+      read -r existing_pid < "$pid_file" || true
+      if valid_owned_pid "$existing_pid"; then
+        kill -USR1 "$existing_pid" 2>/dev/null || true
+        exit 0
+      fi
+      rm -f -- "$pid_file"
+    fi
+    if pgrep -x tint2 >/dev/null 2>&1; then
+      printf 'An unrelated Tint2 instance is already running; refusing to create an overlapping taskbar. Stop it or use its configuration before applying FLASH.\n' >&2
+      exit 1
+    fi
+
+    : > "$log_file"
+    chmod 0600 "$log_file"
+    nohup tint2 -c "$config" >> "$log_file" 2>&1 </dev/null &
+    taskbar_pid=$!
+    started=0
+    for attempt in {1..30}; do
+      if valid_owned_pid "$taskbar_pid"; then
+        started=1
+        break
+      fi
+      if ! kill -0 "$taskbar_pid" 2>/dev/null; then
+        break
+      fi
+      sleep 0.1
+    done
+    if (( started == 0 )); then
+      kill "$taskbar_pid" 2>/dev/null || true
+      wait "$taskbar_pid" 2>/dev/null || true
+      printf 'Tint2 failed to start with configuration: %s\n' "$config" >&2
+      exit 1
+    fi
+
+    pid_tmp="${pid_file}.tmp.$$"
+    if ! printf '%s\n' "$taskbar_pid" > "$pid_tmp" ||
+       ! chmod 0600 "$pid_tmp" ||
+       ! mv -f -- "$pid_tmp" "$pid_file"; then
+      rm -f -- "$pid_tmp"
+      kill -TERM "$taskbar_pid" 2>/dev/null || true
+      printf 'Could not record the Tint2 process ID safely.\n' >&2
+      exit 1
+    fi
+
+    # Hide XFCE only after the replacement taskbar is confirmed alive and owned.
+    if command -v xfce4-panel >/dev/null 2>&1 && pgrep -x xfce4-panel >/dev/null 2>&1; then
+      if ! xfce4-panel --quit >/dev/null 2>&1; then
+        printf 'Tint2 is running, but XFCE panel shutdown failed.\n' >&2
+        stop_owned_taskbar
+        exit 1
+      fi
+    fi
+    ;;
+  *)
+    printf 'Usage: %s [start|stop]\n' "$0" >&2
+    exit 2
+    ;;
+esac
+FLASH_TASKBAR_WRAPPER
+  bash -n "$wrapper_tmp" || {
+    rm -f -- "$wrapper_tmp"
+    warn "The generated Windows 10 taskbar launcher failed Bash syntax validation."
+    return 0
+  }
+  chmod 0755 "$wrapper_tmp"
+  mv -f -- "$wrapper_tmp" "$wrapper" || {
+    rm -f -- "$wrapper_tmp"
+    warn "Could not install the Windows 10 Tint2 session launcher."
+    return 0
+  }
+
+  escaped_wrapper="$(desktop_exec_escape "$wrapper")"
+  write_managed_desktop_entry "$autostart" "$marker" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Windows 10 Taskbar
+Comment=Start the FLASH Windows 10 taskbar and hide the native Xfce panel
+Exec=$escaped_wrapper start
+Terminal=false
+OnlyShowIn=XFCE;
+X-XFCE-Autostart-Override=true
+X-FLASH-Owned=$marker
+EOF
+
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$applications" >/dev/null 2>&1 || true
+  fi
+  if "$wrapper" start; then
+    info "Dedicated Windows 10 Tint2 shell active: Start, Search, Task View, pinned apps, running-window taskbar, notification area and clock."
+  else
+    warn "The Windows 10 Tint2 shell could not be activated. The original Xfce panel was left in place; see $HOME/.local/state/flash-oled-dark-mode/tint2.log."
+  fi
+}
+
+stop_windows10_tint2_taskbar() {
+  if [[ -x "$WINDOWS10_TINT2_WRAPPER" ]] &&
+     grep -Fq 'FLASH_WINDOWS10_TINT2_SESSION_V1' "$WINDOWS10_TINT2_WRAPPER" 2>/dev/null; then
+    "$WINDOWS10_TINT2_WRAPPER" stop ||
+      die "Could not stop the managed Windows 10 Tint2 taskbar. Refusing rollback to prevent two desktop panels from overlapping."
+  fi
+}
+
+apply_xfce_windows10_taskbar() {
+  command -v xfconf-query >/dev/null 2>&1 || {
+    warn "xfconf-query is unavailable; the Xfce Start-menu appearance cannot be configured."
+    return 0
+  }
+
+  # Preserve the Xfce panel and all of its plug-ins. Tint2 becomes the visible
+  # taskbar, so no geometry or plug-in arrays are changed on the hidden panel.
+  # Existing Whisker/Applications Menu settings are retained for rollback and
+  # receive the matching white/blue Start icon when such a plug-in exists.
+  if [[ -n "$(xfce_menu_plugins)" ]]; then
+    apply_windows10_start_menu
+  fi
+  write_windows10_tint2_taskbar
+}
 write_windows10_light_oled_shell() {
   local target style_tmp theme
   # FLASH_WINDOWS10_LIGHT_OLED: GTK and Qt classic desktop skin.
@@ -4730,6 +5073,7 @@ apply_theme() {
 restore_theme() {
   [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
   normalize_file_backup_manifest
+  stop_windows10_tint2_taskbar
 
   local restore_errors=0 shortcut_recovery_pending=0
   local shortcut_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/flash-windows10-experience"
@@ -4878,11 +5222,25 @@ status() {
   printf '  Motion profile: %s\n' "$MOTION_PROFILE"
   if [[ "$(detect_desktop)" == "xfce" || "$DESKTOP_OVERRIDE" == "xfce" ]] &&
      command -v xfconf-query >/dev/null 2>&1; then
-    local active_gtk_theme active_xfwm_theme
+    local active_gtk_theme active_xfwm_theme taskbar_pid_file taskbar_pid taskbar_status
     active_gtk_theme="$(xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || printf 'unavailable')"
     active_xfwm_theme="$(xfconf-query -c xfwm4 -p /general/theme 2>/dev/null || printf 'unavailable')"
     printf '  Active GTK theme: %s\n' "$active_gtk_theme"
     printf '  Active Xfwm4 theme: %s\n' "$active_xfwm_theme"
+    taskbar_pid_file="${XDG_RUNTIME_DIR:-$HOME/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
+    taskbar_status="not running"
+    if [[ -r "$taskbar_pid_file" ]]; then
+      read -r taskbar_pid < "$taskbar_pid_file" || taskbar_pid=""
+      if [[ "$taskbar_pid" =~ ^[0-9]+$ && -r "/proc/$taskbar_pid/cmdline" ]] &&
+         kill -0 "$taskbar_pid" 2>/dev/null &&
+         tr '\0' ' ' < "/proc/$taskbar_pid/cmdline" | grep -Fq -- "$WINDOWS10_TINT2_CONFIG"; then
+        taskbar_status="running"
+      fi
+    fi
+    printf '  Windows 10 Tint2 taskbar: %s (100%% width, 40px target)\n' "$taskbar_status"
+    printf '  FLASH Start menu: %s\n' "$( [[ -x "$HOME/.local/bin/flash-start-menu" ]] && echo installed || echo missing )"
+    printf '  FLASH Task View: %s\n' "$( [[ -x "$HOME/.local/bin/flash-task-view" ]] && echo installed || echo missing )"
+    printf '  Original Xfce panel state: snapshotted; plug-in arrays and geometry preserved\n'
   fi
   if [[ -f "$MANIFEST" ]]; then
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"

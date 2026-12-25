@@ -25,29 +25,44 @@ class Windows10DesktopShellTests(unittest.TestCase):
             ["bash", str(SCRIPT), "help"], capture_output=True, text=True, check=False
         )
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
-        for value in ("existing panel", "Task Manager",
+        for value in ("Xfce panel", "Task Manager",
                       "File Explorer", "window manager", "restore"):
             self.assertIn(value.lower(), help_result.stdout.lower())
 
-    def test_existing_xfce_panel_becomes_a_full_width_windows10_taskbar(self):
+    def test_tint2_replaces_the_visible_xfce_panel_without_mutating_its_config(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
         end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
-        for operation in (
-            "xfce_panel_ids",
+        self.assertIn("write_windows10_tint2_taskbar", panel_function)
+        for forbidden in (
             "xfconf_set xfce4-panel",
-            "WINDOWS10_TASKBAR_POSITION",
+            "xfconf_array_set xfce4-panel",
+            "plugin-ids",
             "/position",
             "/length",
             "/size",
-            "/icon-size",
             "/autohide-behavior",
+            "xfce4-panel --add",
         ):
-            self.assertIn(operation, panel_function)
-        self.assertIn('WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"', self.source)
-        self.assertIn("Windows 10 taskbar applied", panel_function)
-        self.assertIn("autohide-behavior", self.source)
+            self.assertNotIn(forbidden, panel_function)
+        tint2_start = self.source.index("write_windows10_tint2_taskbar() {")
+        wrapper_start = self.source.index('cat > "$wrapper_tmp" <<\'FLASH_TASKBAR_WRAPPER\'', tint2_start)
+        tint2_config_builder = self.source[tint2_start:wrapper_start]
+        for value in (
+            'panel_position = bottom center horizontal',
+            'panel_size = 100% 40',
+            'panel_items = LTSC',
+            'launcher_item_app = ~/.local/share/applications/flash-windows10-start.desktop',
+            'Exec=flash-start-menu',
+        ):
+            self.assertIn(value, tint2_config_builder)
+        wrapper_end = self.source.index("\nFLASH_TASKBAR_WRAPPER", wrapper_start)
+        wrapper = self.source[wrapper_start:wrapper_end]
+        self.assertIn('nohup tint2 -c "$config"', wrapper)
+        self.assertIn("xfce4-panel --quit", wrapper)
+        self.assertIn("stop_windows10_tint2_taskbar", self.source)
         self.assertIn("save_xfconf_backup", self.source)
+        self.assertIn("stop_windows10_tint2_taskbar", self.source)
 
     def test_all_detected_panel_geometry_and_plugin_arrays_are_snapshotted(self):
         targets_start = self.source.index("xfconf_targets() {")
@@ -121,9 +136,9 @@ class Windows10DesktopShellTests(unittest.TestCase):
             "windows 10 taskbar",
             "bottom",
             "full-width",
-            "additional xfce panels",
-            "auto-hidden",
-            "original panel settings",
+            "dedicated tint2 taskbar",
+            "original xfce panel settings",
+            "panel process is stopped",
             "this pc",
             "recycle bin",
             "task manager",

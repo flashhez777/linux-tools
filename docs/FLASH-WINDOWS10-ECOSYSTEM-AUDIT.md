@@ -8,7 +8,7 @@
 
 FLASH keeps its own Linux-native Windows 10 22H2 experience instead of flattening other distributions' theme directories into the user's home or replacing the desktop environment. The existing profile already owns GTK 2/3/4 styling, a Windows 10 icon set, a pinned Xcursor pack, a 4K Hero wallpaper, login/event audio, Xfwm4 decoration, file-manager integration, and native Explorer, Task Manager, Photos, Media Player, About and DWM applications.
 
-This expansion adds four more native tools: **Settings**, **Run**, **Snipping Tool**, and a conflict-aware **Xfce Windows-key shortcut manager**. It also integrates Xfce Screenshooter and Clipman when the installer sees those packages are missing. The panel's current plugin inventory, order and geometry stay untouched.
+This expansion also adds **Settings**, **Run**, **Snipping Tool**, a conflict-aware **Windows-key shortcut manager**, a custom GTK **Start menu**, a dedicated **Tint2 taskbar**, and **Task View**. Tint2 owns the visible taskbar and tray; FLASH Start provides pinned tiles, app search and All apps; Task View displays open windows and virtual desktops through EWMH. The original Xfce panel settings, plug-in arrays, geometry and order are snapshotted and never rewritten. The Xfce panel process is stopped only after Tint2 is confirmed running, then explicitly restarted during rollback. The installer also integrates Xfce Screenshooter and Clipman when missing.
 
 This is not a claim that Linux can become the Windows kernel or run Microsoft's Explorer, DWM, services, drivers, shell APIs or proprietary application binaries. The Settings hub opens real host controls; it does not impersonate a privileged Windows Settings backend.
 
@@ -39,8 +39,8 @@ The current core script already pins [Win10OS Cursors](https://github.com/yeyush
 | Windows 10 area | FLASH implementation |
 |---|---|
 | Light surfaces, classic blue accent, squared controls | User-scoped GTK styling and native per-desktop color preferences |
-| Start menu and taskbar visuals | Existing Xfce menu becomes the Start button; its panel is converted to a bottom, full-width 40px taskbar; additional panels auto-hide; plug-in IDs/order remain intact and original geometry is snapshotted for rollback |
-| Window titlebars, minimize/maximize/close and snapping | Generated Xfwm4 theme and supported Xfconf window-manager preferences; KWin stays native on Plasma |
+| Start menu and taskbar visuals | Tint2 supplies a bottom, full-width 40px taskbar with Start, Search, Task View, pinned apps, running-window buttons, tray and clock; FLASH Start is a custom GTK app with pinned tiles, search and All apps; the original Xfce panel process is stopped after Tint2 starts, while its Xfconf geometry and plug-in arrays remain untouched for rollback |
+| Window titlebars, minimize/maximize/close and snapping | Generated Xfwm4 theme and supported Xfconf window-manager preferences; KWin stays native on Plasma. Xfwm4 remains the window manager behind the replacement taskbar/Start surfaces |
 | Icons and pointer | FLASH icon theme plus pinned Windows-style Xcursor assets |
 | Wallpaper | Validated 3840 × 2160 Hero image, with local SVG/offline fallback |
 | Startup and event feedback | User-level XDG sound theme and optional local Windows Media WAV import |
@@ -50,20 +50,20 @@ The current core script already pins [Win10OS Cursors](https://github.com/yeyush
 | Run | GTK dialog, argv parsing, XDG history, and no shell evaluation |
 | Snipping Tool | Region/window/full-screen UI over an installed native screenshot backend |
 | Clipboard history | Package-managed Xfce Clipman session autostart and Win+V binding when its history command exists; no duplicate FLASH autostart is written |
-| Window/task navigation | Xfwm4 bindings for snap, maximize, switch windows, show desktop and workspace navigation |
+| Window/task navigation | FLASH Task View uses wmctrl/EWMH to enumerate windows, activate a selected window and switch virtual desktops; Win+Tab opens it. Xfwm4 retains snap, maximize, show desktop and workspace navigation bindings |
 | Auto-start | XDG autostart for the FLASH profile; Clipman uses the autostart shipped by its distro package, never a duplicate FLASH process or a new root service |
 | Rollback | First-run file snapshots plus an ownership-aware Xfconf shortcut journal |
 
 ## Safety and compatibility boundaries
 
 - The appearance installer runs as the normal desktop user. It asks for administrator authorization only when it needs to install missing APT packages.
-- It does not replace /usr/share/themes, /usr/share/icons, the system File Manager, window manager, compositor, login manager, kernel, firmware, or system services.
+- It does not replace /usr/share/themes, /usr/share/icons, the system File Manager, Xfwm4 window manager, compositor, login manager, kernel, firmware, or system services. Tint2 and FLASH Start/Task View run as the normal graphical-session user.
 - It does not force a third-party Plasma/GNOME taskbar into Xfce.
 - A shortcut is installed only when its Xfconf property is empty or still equals the previous FLASH value. A conflicting user shortcut is preserved. Restore changes a property only when it still equals FLASH's own applied value; the recovery helper and manifest remain available when a user conflict needs manual resolution.
 - Snipping Tool dispatches argv to an installed screenshot program; no shell=True execution is used.
 - Run-dialog input is parsed into argv and never evaluated as shell text.
 - A Settings tile is disabled when its native host command is unavailable. The Settings hub does not install arbitrary packages or bypass authorization.
-- Theme rendering is application/toolkit-specific. Electron, game, browser-internal, login-screen and TTY surfaces cannot all be reliably restyled by GTK settings.
+- Theme rendering is application/toolkit-specific. GTK-aware applications receive the Windows palette; other toolkits need their own adapter. The login/greeter, boot splash and TTY are not replaced by this per-user session shell. A real Windows kernel, Explorer.exe, DWM.exe, Windows APIs or driver stack is not installed.
 - A session restart may be needed for shell modules, icons, cursors, audio modules or file-manager defaults to reload.
 
 ## External project links

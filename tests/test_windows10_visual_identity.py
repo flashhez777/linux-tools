@@ -129,28 +129,30 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             self.assertIn(value, self.source)
 
 
-    def test_existing_xfce_panel_is_repurposed_without_reordering_or_replacing_plugins(self):
+    def test_tint2_taskbar_keeps_original_xfce_panel_state_for_rollback(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
         end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
-        for operation in (
-            "xfconf_set xfce4-panel",
-            "WINDOWS10_TASKBAR_POSITION",
-            "/panels/panel-",
-            "/position",
-            "/length",
-            "/size",
-            "/autohide-behavior",
-        ):
-            self.assertIn(operation, panel_function)
+        self.assertIn("write_windows10_tint2_taskbar", panel_function)
         for forbidden in (
+            "xfconf_set xfce4-panel",
             "xfconf_array_set",
-            'xfconf_set xfce4-panel "/panels/panel-$panel_id/plugin-ids"',
-            'xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/plugin-ids" --set',
+            "plugin-ids",
             "xfce4-panel --quit",
         ):
             self.assertNotIn(forbidden, panel_function)
-        self.assertIn("Windows 10 taskbar applied", panel_function)
+        tint2_start = self.source.index("write_windows10_tint2_taskbar() {")
+        wrapper_start = self.source.index('cat > "$wrapper_tmp" <<\'FLASH_TASKBAR_WRAPPER\'', tint2_start)
+        tint2_config_builder = self.source[tint2_start:wrapper_start]
+        for value in ("panel_position = bottom center horizontal",
+                      "panel_size = 100% 40", "Exec=flash-start-menu"):
+            self.assertIn(value, tint2_config_builder)
+        wrapper_end = self.source.index("\nFLASH_TASKBAR_WRAPPER", wrapper_start)
+        wrapper = self.source[wrapper_start:wrapper_end]
+        self.assertIn("nohup tint2 -c", wrapper)
+        self.assertIn("xfce4-panel --quit", wrapper)
+        self.assertIn("stop_windows10_tint2_taskbar", self.source)
+        self.assertIn("restore_xfconf_arrays", self.source)
 
     def test_xfce_desktop_uses_windows_named_pc_and_recycle_bin_shortcuts(self):
         body_start = self.source.index("write_windows10_desktop_identity() {")

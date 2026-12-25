@@ -95,17 +95,17 @@ What it does:
   2. Installs only missing prerequisites through apt (never upgrades the system).
   3. Downloads and validates the latest FLASH Windows 10 desktop profile.
   4. Installs the profile under ~/.local/bin and applies it persistently.
-  5. Configures an already-existing Whisker/Applications Menu button with the
-     Windows 10 four-pane Start icon and verifies the result.
+  5. Installs the dedicated Tint2 taskbar and FLASH Start menu with search,
+     pinned tiles, All apps, Task View, running windows, tray and clock.
 
-Windows 10 taskbar:
-  The panel containing Start becomes a bottom, full-width, 40px taskbar.
-  Additional Xfce panels auto-hide. Existing panel IDs, plug-ins, launcher
-  entries, tray, clock and plug-in order remain in place. Original panel
-  geometry and visibility are backed up for explicit rollback. When no
-  supported Start menu exists, the profile asks Xfce to add the Whisker plug-in.
-  The desktop gets This PC and Recycle Bin shortcuts; Kali Undercover's
-  appearance toggle is hidden through a reversible per-user menu override.
+Windows 10 shell:
+  Tint2 replaces the visible Xfce panel with a bottom 40px taskbar:
+  FLASH Start menu, Search, Task View, pinned applications, running windows,
+  notification area and clock. The custom Start menu shows pinned tiles and the
+  installed application catalogue. Existing Xfce panel plug-ins/order and
+  geometry remain backed up for explicit rollback. This PC and Recycle Bin
+  replace the Linux-named desktop labels; Kali Undercover's appearance toggle
+  is hidden through a reversible per-user menu override.
 
 Options:
   --skip-dependencies  Do not use apt/sudo; fail when a prerequisite is missing.
@@ -181,7 +181,7 @@ ensure_dependencies() {
     build-essential pkg-config libgtk-3-dev libcanberra-dev libcanberra0 \
     libcanberra-gtk3-module libcanberra-pulse \
     gnome-session-canberra sound-theme-freedesktop \
-    xfce4-screenshooter xfce4-clipman; do
+    xfce4-screenshooter xfce4-clipman tint2 wmctrl exo-utils; do
     package_installed "$package" || missing+=("$package")
   done
   if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
@@ -193,21 +193,13 @@ ensure_dependencies() {
     install_missing_packages "${missing[@]}"
   fi
 
-  for command_name in xfconf-query xfce4-panel; do
+  for command_name in xfconf-query xfce4-panel tint2 wmctrl exo-open; do
     command -v "$command_name" >/dev/null 2>&1 ||
       fail "Required command is still missing after dependency installation: $command_name"
   done
 
-  # If there is no existing supported menu item, make Whisker available in
-  # Xfce's Add New Items catalogue without altering the current panel.
-  if [[ -z "$(xfce_menu_plugins)" ]] && ! package_installed xfce4-whiskermenu-plugin; then
-    [[ "$skip" == false ]] || {
-      warn "No existing Whisker/Applications Menu item was found."
-      fail "The Whisker plugin package is missing. Re-run without --skip-dependencies."
-    }
-    install_missing_packages xfce4-whiskermenu-plugin
-    log "Whisker is installed; the profile will add its Start-menu plug-in if the current panel has none."
-  fi
+  # FLASH supplies its own Windows 10 Start menu. An existing Whisker menu
+  # plug-in is kept untouched for rollback; it is not required by the taskbar.
 }
 
 download_profile() {
@@ -223,18 +215,20 @@ download_profile() {
     fail "Downloaded file does not have the expected FLASH profile identity."
   grep -Fq 'xfce_menu_plugins() {' "$downloaded" ||
     fail "Downloaded profile is missing Xfce menu detection."
-  grep -Fq 'apply_windows10_start_menu() {' "$downloaded" ||
-    fail "Downloaded profile is missing Windows 10 Start-menu configuration."
   grep -Fq 'apply_xfce_windows10_taskbar() {' "$downloaded" ||
-    fail "Downloaded profile is missing the Windows 10 taskbar replacement."
-  grep -Fq 'WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"' "$downloaded" ||
-    fail "Downloaded profile is missing the bottom Windows 10 taskbar position."
+    fail "Downloaded profile is missing Xfce shell integration."
+  grep -Fq 'write_windows10_tint2_taskbar() {' "$downloaded" ||
+    fail "Downloaded profile is missing the dedicated Windows 10 Tint2 taskbar."
+  grep -Fq 'panel_position = bottom center horizontal' "$downloaded" ||
+    fail "Downloaded profile is missing the bottom taskbar position."
+  grep -Fq 'panel_size = 100% 40' "$downloaded" ||
+    fail "Downloaded profile is missing the full-width 40px taskbar."
+  grep -Fq 'Exec=flash-start-menu' "$downloaded" ||
+    fail "Downloaded profile is missing the custom FLASH Start launcher."
+  grep -Fq 'Exec=flash-start-menu --search' "$downloaded" ||
+    fail "Downloaded profile is missing the custom Start search action."
   grep -Fq 'write_windows10_desktop_identity() {' "$downloaded" ||
     fail "Downloaded profile is missing the Windows desktop identity shortcuts."
-  grep -Fq 'xfconf_set xfce4-panel "$root/button-icon" "start-here" string' "$downloaded" ||
-    fail "Downloaded profile is missing the Windows 10 Start icon."
-  grep -Fq 'xfconf_set xfce4-panel "$root/default-category" 0 int' "$downloaded" ||
-    fail "Downloaded profile is missing the modern Whisker Favorites default."
   bash -n "$downloaded" || fail "Downloaded profile failed Bash syntax validation."
 }
 
@@ -254,35 +248,41 @@ install_profile_file() {
 }
 
 verify_start_menu() {
-  local plugin_id plugin_type root icon rc_file verified=0
-  while IFS='|' read -r plugin_id plugin_type; do
-    root="/plugins/plugin-$plugin_id"
-    icon="$(xfconf-query -c xfce4-panel -p "$root/button-icon" 2>/dev/null || true)"
-    if [[ "$icon" == "start-here" ]]; then
-      verified=1
-      log "Start-menu configuration verified for existing $plugin_type plugin $plugin_id."
-      continue
-    fi
-
-    if [[ "$plugin_type" == "whiskermenu" ]]; then
-      rc_file="$HOME/.config/xfce4/panel/whiskermenu-$plugin_id.rc"
-      if [[ -f "$rc_file" && ! -L "$rc_file" ]] &&
-         grep -Fqx 'button-icon=start-here' "$rc_file"; then
-        verified=1
-        log "Legacy Whisker Start-menu configuration verified for plugin $plugin_id."
-      fi
-    fi
-  done < <(xfce_menu_plugins)
-
-  if (( verified )); then
-    return 0
-  fi
-  if [[ -z "$(xfce_menu_plugins)" ]]; then
-    warn "No existing Whisker/Applications Menu item was found."
-    warn "No Start-menu plug-in was detected after profile application; the taskbar was styled, but the Start button may need to be added from Xfce Panel > Add New Items."
-    return 0
-  fi
-  fail "The existing menu item did not report the Windows 10 Start icon after configuration. Check the Xfce panel and ~/.local/state/flash-oled-dark-mode/."
+  local start_entry="$HOME/.local/share/applications/flash-windows10-start.desktop"
+  local tint2_config="$HOME/.config/tint2/flash-windows10.tint2rc"
+  local taskbar_wrapper="$HOME/.local/bin/flash-windows10-taskbar"
+  local start_wrapper="$HOME/.local/bin/flash-start-menu"
+  local taskbar_pid_file="${XDG_RUNTIME_DIR:-$HOME/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
+  local taskbar_pid="" taskbar_cmdline=""
+  [[ -f "$start_entry" && ! -L "$start_entry" ]] ||
+    fail "The custom FLASH Start desktop entry was not installed."
+  grep -Fqx 'Exec=flash-start-menu' "$start_entry" ||
+    fail "The custom FLASH Start entry is not wired to its launcher."
+  [[ -r "$tint2_config" && ! -L "$tint2_config" ]] ||
+    fail "The Windows 10 Tint2 taskbar configuration is missing."
+  grep -Fqx '# FLASH_WINDOWS10_TINT2_V1' "$tint2_config" ||
+    fail "The Tint2 taskbar configuration does not have the FLASH identity marker."
+  grep -Fq 'launcher_item_app = ~/.local/share/applications/flash-windows10-start.desktop' "$tint2_config" ||
+    fail "The Tint2 taskbar is missing its Start launcher."
+  [[ -x "$taskbar_wrapper" && ! -L "$taskbar_wrapper" ]] ||
+    fail "The Windows 10 taskbar session launcher is missing."
+  grep -Fq 'FLASH_WINDOWS10_TINT2_SESSION_V1' "$taskbar_wrapper" ||
+    fail "The Windows 10 taskbar session launcher identity is invalid."
+  [[ -x "$start_wrapper" && ! -L "$start_wrapper" ]] ||
+    fail "The FLASH Start menu launcher is missing."
+  [[ -f "$HOME/.local/lib/flash-windows10/apps/flash_windows10_start.py" ]] ||
+    fail "The FLASH Start menu application source is missing."
+  grep -Fq 'FLASH_WINDOWS10_START_MENU_V1' "$HOME/.local/lib/flash-windows10/apps/flash_windows10_start.py" ||
+    fail "The FLASH Start menu application identity is invalid."
+  [[ -r "$taskbar_pid_file" && ! -L "$taskbar_pid_file" ]] ||
+    fail "Tint2 did not publish its taskbar PID; the original Xfce panel has not been replaced."
+  read -r taskbar_pid < "$taskbar_pid_file" || true
+  [[ "$taskbar_pid" =~ ^[0-9]+$ && -r "/proc/$taskbar_pid/cmdline" ]] ||
+    fail "The Windows 10 Tint2 taskbar process is not running."
+  taskbar_cmdline="$(tr '\0' ' ' < "/proc/$taskbar_pid/cmdline" 2>/dev/null || true)"
+  [[ "$taskbar_cmdline" == *"$tint2_config"* ]] ||
+    fail "The recorded Tint2 process does not own the FLASH taskbar configuration."
+  log "Windows 10 Tint2 taskbar process and custom FLASH Start menu verified."
 }
 
 main() {

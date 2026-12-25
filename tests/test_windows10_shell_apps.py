@@ -436,7 +436,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
             "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good",
             "gstreamer1.0-plugins-bad", "gstreamer1.0-plugins-ugly",
             "gstreamer1.0-libav", "gstreamer1.0-gtk3",
-            "xfce4-screenshooter", "xfce4-clipman",
+            "xfce4-screenshooter", "xfce4-clipman", "tint2", "wmctrl",
         ):
             self.assertIn(package, self.installer)
 
@@ -451,14 +451,104 @@ class Windows10ShellAppsTests(unittest.TestCase):
         self.assertIn("flash-task-manager", self.profile)
         self.assertIn("install_windows10_shell_apps", launcher)
 
+    def test_start_menu_is_a_native_windows10_application_launcher(self):
+        source = self.read_app("flash_windows10_start.py")
+        for value in (
+            "FLASH_WINDOWS10_START_MENU_V1",
+            "class StartMenuWindow",
+            "Gio.AppInfo.get_all()",
+            "Gtk.SearchEntry",
+            "All apps",
+            "Pinned",
+            "def refresh_apps(",
+            "def launch_app(",
+            "def filter_apps(",
+            "xfce4-session-logout",
+            "#0078D7",
+            "Segoe UI",
+        ):
+            self.assertIn(value, source)
+        self.assertNotIn("os.system(", source)
+        self.assertNotIn("shell=True", source)
+
+    def test_tint2_start_button_uses_the_flash_start_menu_not_whisker(self):
+        self.assertIn("Exec=flash-start-menu", self.profile)
+        self.assertIn("flash-windows10-start.desktop", self.profile)
+        self.assertNotIn("Exec=xfce4-popup-whiskermenu", self.profile)
+
+    def test_task_view_is_a_real_window_switcher_using_wmctrl(self):
+        source = self.read_app("flash_windows10_task_view.py")
+        for value in (
+            "FLASH_WINDOWS10_TASK_VIEW_V1",
+            "class TaskViewWindow",
+            "wmctrl",
+            "-lx",
+            "-ia",
+            "Gtk.FlowBox",
+            "def refresh_windows(",
+            "def activate_window(",
+            "def _window_title(",
+        ):
+            self.assertIn(value, source)
+        self.assertNotIn("os.system(", source)
+        self.assertNotIn("shell=True", source)
+
+    def test_tint2_replaces_xfce_panel_with_windows10_taskbar(self):
+        for value in (
+            "tint2",
+            "wmctrl",
+            "panel_items = LTSC",
+            "panel_position = bottom center horizontal",
+            "panel_size = 100% 40",
+            "launcher_item_app = ",
+            "taskbar_mode",
+            "systray_icon_size",
+            "time1_format = %H:%M",
+            "FLASH_WINDOWS10_TINT2_V1",
+            "write_windows10_tint2_taskbar()",
+            "xfce4-panel --quit",
+            "tint2 -c",
+            "flash-windows10-taskbar.desktop",
+            "flash-windows10-start.desktop",
+            "flash-windows10-search.desktop",
+            "flash-windows10-task-view.desktop",
+            "Exec=flash-start-menu",
+            "Exec=flash-start-menu --search",
+            "flash-task-view",
+            "flash-start-menu",
+            "stop_windows10_tint2_taskbar",
+        ):
+            self.assertIn(value, self.profile)
+
+    def test_tint2_taskbar_files_are_backed_up_and_installer_requires_runtime(self):
+        for value in (
+            ".config/tint2/flash-windows10.tint2rc",
+            ".config/autostart/flash-windows10-taskbar.desktop",
+            ".local/bin/flash-windows10-taskbar",
+            ".local/bin/flash-task-view",
+            ".local/bin/flash-start-menu",
+            ".local/share/applications/flash-windows10-start.desktop",
+            ".local/share/applications/flash-windows10-search.desktop",
+            ".local/share/applications/flash-windows10-task-view.desktop",
+            ".local/share/applications/flash-windows10-browser.desktop",
+            ".local/share/applications/flash-windows10-terminal-pinned.desktop",
+        ):
+            self.assertIn(value, self.profile)
+        for package in ("tint2", "wmctrl"):
+            self.assertIn(package, self.installer)
+        self.assertIn("tint2", self.profile)
+        self.assertIn("kill -TERM", self.profile)
+        self.assertIn("valid_owned_pid", self.profile)
+        self.assertIn("xfce4-panel --quit", self.profile)
+
     def test_custom_xfwm_theme_preserves_panel_plugins_while_applying_taskbar(self):
         start = self.profile.index("apply_xfce_windows10_taskbar() {")
         end = self.profile.index("\n}\n", start)
         panel = self.profile[start:end]
-        self.assertIn("Windows 10 taskbar applied", panel)
-        self.assertIn("xfce_panel_ids", panel)
-        self.assertIn("xfconf_set xfce4-panel", panel)
+        self.assertIn("write_windows10_tint2_taskbar", panel)
+        self.assertNotIn("xfconf_set xfce4-panel", panel)
         self.assertNotIn("xfconf_array_set xfce4-panel", panel)
+        self.assertNotIn("plugin-ids", panel)
         self.assertNotIn("xfce4-panel --restart", panel)
 
 
