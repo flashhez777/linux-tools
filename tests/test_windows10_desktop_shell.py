@@ -72,7 +72,7 @@ class Windows10DesktopShellTests(unittest.TestCase):
 
     def test_xfwm_is_light_and_uses_windows_titlebar_interactions(self):
         for value in (
-            'candidates=("Greybird" "Adwaita" "Default"',
+            'candidates=("FLASH-Windows10-Light-OLED" "Adwaita" "Greybird"',
             "/general/title_alignment",
             "/general/button_layout",
             "/general/use_compositing",

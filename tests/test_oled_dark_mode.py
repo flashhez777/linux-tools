@@ -62,12 +62,20 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertNotIn('transition-property: none', self.source)
         self.assertNotIn('animation-name: none', self.source)
 
-    def test_generated_partial_theme_is_never_selected_as_a_native_gtk_theme(self):
-        self.assertNotIn('candidates=("FLASH-Windows10-Light-OLED"', self.source)
-        self.assertNotIn('gtk-theme-name "FLASH-Windows10-Light-OLED"', self.source)
+    def test_generated_windows10_gtk_metatheme_is_complete_and_selectable(self):
+        self.assertIn('candidates=("FLASH-Windows10-Light-OLED"', self.source)
+        self.assertIn("write_windows10_xfce_gtk_theme() {", self.source)
+        for value in (
+            "gtk-3.0/gtk.css",
+            "gtk-4.0/gtk.css",
+            "FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN",
+            "FLASH_WINDOWS10_LIGHT_OLED_GTK4_BEGIN",
+            "Type=X-GNOME-Metatheme",
+            "Name=FLASH Windows 10 Light OLED",
+        ):
+            self.assertIn(value, self.source)
         self.assertIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Windows10-Light-OLED\'"', self.source)
         self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Windows10-Light-OLED\'"', self.source)
-        self.assertNotIn('gtk-theme-name "FLASH-Windows10-Light-OLED"', self.source)
 
     def test_autostart_preserves_the_selected_motion_profile(self):
         self.assertIn('FLASH_MOTION="$MOTION_PROFILE"', self.source)
@@ -456,8 +464,14 @@ else:
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
             self.assertIn("#FFFFFF", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
             self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/cinnamon/cinnamon.css").exists())
-            self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/gtk-3.0/gtk.css").exists())
-            self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/gtk-4.0/gtk.css").exists())
+            gtk3_theme_css = home / ".themes/FLASH-Windows10-Light-OLED/gtk-3.0/gtk.css"
+            gtk4_theme_css = home / ".themes/FLASH-Windows10-Light-OLED/gtk-4.0/gtk.css"
+            gtk_theme_index = home / ".themes/FLASH-Windows10-Light-OLED/index.theme"
+            self.assertTrue(gtk3_theme_css.is_file())
+            self.assertTrue(gtk4_theme_css.is_file())
+            self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN", gtk3_theme_css.read_text(encoding="utf-8"))
+            self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_GTK4_BEGIN", gtk4_theme_css.read_text(encoding="utf-8"))
+            self.assertIn("Name=FLASH Windows 10 Light OLED", gtk_theme_index.read_text(encoding="utf-8"))
             gtk_settings = (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8")
             self.assertIn("gtk-enable-animations=1", gtk_settings)
             self.assertIn("gtk-application-prefer-dark-theme=0", gtk_settings)
@@ -532,6 +546,9 @@ else:
             self.assertIn("flash-task-manager", task_manager_launcher.read_text(encoding="utf-8"))
             self.assertNotIn("xfce4-taskmanager", task_manager_launcher.read_text(encoding="utf-8"))
             xfconf_after_install = xfconf_store.read_text(encoding="utf-8")
+            self.assertIn("xsettings|/Net/ThemeName|string|FLASH-Windows10-Light-OLED", xfconf_after_install)
+            self.assertIn("xsettings|/Gtk/DecorationLayout|string|icon:minimize,maximize,close", xfconf_after_install)
+            self.assertIn("xfwm4|/general/theme|string|FLASH-Windows10", xfconf_after_install)
             # All Xfce panel configuration and every existing item remain unchanged.
             self.assertIn("xfce4-panel|/panels|array:int|0", xfconf_after_install)
             self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10" + chr(31) + "11", xfconf_after_install)
@@ -613,6 +630,11 @@ else:
             self.assertFalse((home / ".local/share/gtksourceview-4/styles/flash-windows10-light-oled.xml").exists())
             self.assertFalse((home / ".local/share/gtksourceview-3.0/styles/flash-windows10-light-oled.xml").exists())
             self.assertFalse((home / ".local/share/gtksourceview-5/styles/flash-windows10-light-oled.xml").exists())
+            self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/gtk-3.0/gtk.css").exists())
+            self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/gtk-4.0/gtk.css").exists())
+            self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/index.theme").exists())
+            self.assertFalse((home / ".themes/FLASH-Windows10/index.theme").exists())
+            self.assertNotIn("xsettings|/Gtk/DecorationLayout", restored_xfconf)
             self.assertFalse((home / ".gtkrc-2.0").exists())
             self.assertFalse((home / ".config/gtk-4.0/gtk.css").exists())
             self.assertFalse((state / "flash-oled-dark-mode").exists())

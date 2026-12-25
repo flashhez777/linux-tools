@@ -70,8 +70,9 @@ Usage:
 Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
   Explorer navigation, a full Windows 10 icon theme built from FLASH-authored Metro-style SVGs with Start/System aliases,
-  Windows-style 24px cursor and desktop icons, plus the 4K Hero wallpaper. GTK 2, GTK 3 and GTK 4 plus Qt
-  receive supported light surfaces. On Xfce, libcanberra events, a local Windows WAV import,
+  Windows-style 24px cursor and desktop icons, plus the 4K Hero wallpaper. GTK 2, GTK 3 and GTK 4
+  receive supported light surfaces. Xfce builds and selects the FLASH Windows 10 GTK 3/4 metatheme
+  before applying session settings, and activates the matching Xfwm4 titlebar theme. On Xfce, libcanberra events, a local Windows WAV import,
   graphical-login startup audio and a Thunar-only folder/navigation click module are configured.
   Original Microsoft WAV files are imported from a local Windows\\Media directory and are never
   bundled or downloaded by FLASH.
@@ -269,6 +270,7 @@ target_files() {
     '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-windows10-light-oled.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-windows10-light-oled.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-windows10-light-oled.xml' \
+    '.themes/FLASH-Windows10/index.theme' \
     '.themes/FLASH-Windows10/xfwm4' \
     '.themes/FLASH-Elliot-OLED/index.theme' \
     '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
@@ -532,6 +534,7 @@ xfconf_targets() {
   printf '%s\n' \
     'xsettings|/Gtk/FontName' \
     'xsettings|/Gtk/MonospaceFontName' \
+    'xsettings|/Gtk/DecorationLayout' \
     'xsettings|/Gtk/EnableAnimations' \
     'xsettings|/Gtk/CursorBlink' \
     'xsettings|/Gtk/CursorThemeName' \
@@ -775,9 +778,9 @@ choose_existing_theme() {
   local kind="$1" candidate directory
   local -a candidates
   if [[ "$kind" == "xfwm" ]]; then
-    candidates=("Greybird" "Adwaita" "Default" "Mint-Y" "Yaru")
+    candidates=("FLASH-Windows10" "Greybird" "Adwaita" "Default" "Mint-Y" "Yaru")
   else
-    candidates=("Adwaita" "Greybird" "Mint-Y" "Yaru" "Breeze" "Default")
+    candidates=("FLASH-Windows10-Light-OLED" "Adwaita" "Greybird" "Mint-Y" "Yaru" "Breeze" "Default")
   fi
   for candidate in "${candidates[@]}"; do
     for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
@@ -1829,6 +1832,7 @@ write_windows10_xfwm_theme() {
   local theme_root="$HOME/.themes/FLASH-Windows10/xfwm4"
   local state piece button variant fill border glyph glyph_color button_bg
   if [[ -L "$HOME/.themes" || -L "$HOME/.themes/FLASH-Windows10" ||
+        -L "$HOME/.themes/FLASH-Windows10/index.theme" ||
         -L "$theme_root" || -L "$theme_root/themerc" ]]; then
     warn "Refusing to write the FLASH Windows 10 Xfwm theme through a symbolic-link path."
     return 1
@@ -1984,6 +1988,20 @@ EOF
     done
   done
 
+  cat > "$HOME/.themes/FLASH-Windows10/index.theme" <<'WINDOWS10XFWMINDEX'
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=FLASH Windows 10
+Comment=FLASH Windows 10 titlebar decoration theme for Xfwm4
+Encoding=UTF-8
+[X-GNOME-Metatheme]
+GtkTheme=FLASH-Windows10-Light-OLED
+MetacityTheme=FLASH-Windows10
+IconTheme=FLASH-Windows10-Light
+CursorTheme=FLASH-Windows10-Cursors
+WINDOWS10XFWMINDEX
+  chmod 0644 "$HOME/.themes/FLASH-Windows10/index.theme"
+
   cat > "$theme_root/README" <<'WINDOWS10XFWMREADME'
 FLASH Windows 10 Xfwm4 theme
 A FLASH-authored Windows 10 light titlebar and window-control theme.
@@ -2013,6 +2031,7 @@ apply_xfce_appearance() {
   cursor_theme="$(choose_existing_cursor_theme || true)"
   xfconf_set xsettings /Gtk/FontName "$UI_FONT 10" || warn "Could not set the Xfce UI font."
   xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" || warn "Could not set the Xfce monospace font."
+  xfconf_set xsettings /Gtk/DecorationLayout "icon:minimize,maximize,close" || warn "Could not set Windows 10 client-side titlebar button order."
   xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK animations through Xfconf."
   xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
   xfconf_set xsettings /Gtk/CursorThemeSize "$WINDOWS10_CURSOR_SIZE" int || warn "Could not set the Windows 10 pointer size."
@@ -3172,8 +3191,70 @@ WIN10CINNAMON
 WIN10GNOME
   fi
 
+  write_windows10_xfce_gtk_theme || warn "Could not package the FLASH Windows 10 GTK metatheme; per-user GTK stylesheets remain active."
   apply_thunar_explorer_preferences
   info "Windows 10 Light OLED styling applied to GTK apps, native shells and file-manager surfaces."
+}
+
+copy_windows10_managed_css_block() {
+  local source="$1" target="$2" start_marker="$3" end_marker="$4" temporary
+  [[ -f "$source" && ! -L "$source" ]] || {
+    warn "Cannot read the managed Windows 10 stylesheet source: $source"
+    return 1
+  }
+  [[ ! -L "$target" ]] || {
+    warn "Refusing to overwrite a symbolic-link Windows 10 stylesheet: $target"
+    return 1
+  }
+  temporary="$(mktemp "${target}.flash-XXXXXX")" || return 1
+  if ! awk -v start="$start_marker" -v end="$end_marker" '
+      $0 == start { inside=1; found_start=1 }
+      inside { print }
+      $0 == end { inside=0; found_end=1 }
+      END { if (!found_start || !found_end || inside) exit 2 }
+    ' "$source" > "$temporary"; then
+    rm -f -- "$temporary"
+    warn "The managed Windows 10 stylesheet block is missing or incomplete in $source."
+    return 1
+  fi
+  chmod 0644 "$temporary"
+  mv -f -- "$temporary" "$target"
+}
+
+write_windows10_xfce_gtk_theme() {
+  local root="$HOME/.themes/FLASH-Windows10-Light-OLED"
+  local gtk3="$root/gtk-3.0/gtk.css"
+  local gtk4="$root/gtk-4.0/gtk.css"
+  if [[ -L "$HOME/.themes" || -L "$root" || -L "$root/index.theme" ||
+        -L "$root/gtk-3.0" || -L "$root/gtk-4.0" ]]; then
+    warn "Refusing to write the FLASH Windows 10 GTK theme through a symbolic-link path."
+    return 1
+  fi
+
+  install -d -m 0755 "$root/gtk-3.0" "$root/gtk-4.0"
+  copy_windows10_managed_css_block \
+    "$HOME/.config/gtk-3.0/gtk.css" "$gtk3" \
+    "/* FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN */" \
+    "/* FLASH_WINDOWS10_LIGHT_OLED_GTK3_END */" || return 1
+  copy_windows10_managed_css_block \
+    "$HOME/.config/gtk-4.0/gtk.css" "$gtk4" \
+    "/* FLASH_WINDOWS10_LIGHT_OLED_GTK4_BEGIN */" \
+    "/* FLASH_WINDOWS10_LIGHT_OLED_GTK4_END */" || return 1
+
+  cat > "$root/index.theme" <<'WINDOWS10GTKINDEX'
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=FLASH Windows 10 Light OLED
+Comment=Windows 10 22H2 light desktop surfaces, blue accents and square controls
+Encoding=UTF-8
+[X-GNOME-Metatheme]
+GtkTheme=FLASH-Windows10-Light-OLED
+MetacityTheme=FLASH-Windows10-Light-OLED
+IconTheme=FLASH-Windows10-Light
+CursorTheme=FLASH-Windows10-Cursors
+WINDOWS10GTKINDEX
+  chmod 0644 "$root/index.theme"
+  info "Built the selectable FLASH Windows 10 GTK metatheme (GTK 3/4); Xfce can now activate its own theme instead of a stock fallback."
 }
 
 write_gtk2_theme() {
@@ -4085,8 +4166,10 @@ apply_theme() {
   write_xfce_terminal
   write_mousepad_colorscheme
   create_windows10_light_oled_wallpaper || true
-  apply_desktop_specific
+  # Generate GTK stylesheets and the selectable metatheme before Xfce reads
+  # /Net/ThemeName; the previous order selected a stock theme first.
   write_windows10_light_oled_shell
+  apply_desktop_specific
   apply_motion_profile
 
   info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, native Explorer/Task Manager/Photos/Media Player/winver apps, square-corner controls and classic blue accents."
@@ -4230,6 +4313,14 @@ status() {
   printf '  Desktop profile: %s\n' "${SELECTED_DESKTOP:-$(detect_desktop)}"
   printf '  Appearance target: Windows 10 %s Light OLED\n' "$WINDOWS10_RELEASE"
   printf '  Motion profile: %s\n' "$MOTION_PROFILE"
+  if [[ "$(detect_desktop)" == "xfce" || "$DESKTOP_OVERRIDE" == "xfce" ]] &&
+     command -v xfconf-query >/dev/null 2>&1; then
+    local active_gtk_theme active_xfwm_theme
+    active_gtk_theme="$(xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || printf 'unavailable')"
+    active_xfwm_theme="$(xfconf-query -c xfwm4 -p /general/theme 2>/dev/null || printf 'unavailable')"
+    printf '  Active GTK theme: %s\n' "$active_gtk_theme"
+    printf '  Active Xfwm4 theme: %s\n' "$active_xfwm_theme"
+  fi
   if [[ -f "$MANIFEST" ]]; then
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"

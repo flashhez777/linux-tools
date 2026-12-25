@@ -281,5 +281,59 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         self.assertIn("display-recent-default|false", legacy)
 
 
+    def test_xfce_builds_and_selects_its_own_windows10_gtk_theme_before_session_setup(self):
+        picker_start = self.source.index("choose_existing_theme() {")
+        picker_end = self.source.index("\n}\n", picker_start)
+        picker = self.source[picker_start:picker_end]
+        self.assertIn('candidates=("FLASH-Windows10-Light-OLED"', picker)
+
+        writer_start = self.source.index("write_windows10_xfce_gtk_theme() {")
+        writer_end = self.source.index("\n}\n", writer_start)
+        writer = self.source[writer_start:writer_end]
+        for value in (
+            "FLASH-Windows10-Light-OLED",
+            "gtk-3.0/gtk.css",
+            "gtk-4.0/gtk.css",
+            "index.theme",
+            "FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN",
+            "FLASH_WINDOWS10_LIGHT_OLED_GTK4_BEGIN",
+        ):
+            self.assertIn(value, writer)
+
+        apply_start = self.source.index("apply_theme() {")
+        apply_end = self.source.index("\n}\n", apply_start)
+        apply = self.source[apply_start:apply_end]
+        self.assertLess(
+            apply.index("write_windows10_light_oled_shell"),
+            apply.index("apply_desktop_specific"),
+        )
+
+    def test_windows10_xfwm_theme_has_discoverable_index_and_managed_backup(self):
+        writer_start = self.source.index("write_windows10_xfwm_theme() {")
+        writer_end = self.source.index("\n}\n", writer_start)
+        writer = self.source[writer_start:writer_end]
+        self.assertIn('.themes/FLASH-Windows10/index.theme', self.source)
+        self.assertIn("Type=X-GNOME-Metatheme", writer)
+        self.assertIn("Name=FLASH Windows 10", writer)
+        self.assertIn('xfconf_set xfwm4 /general/theme "$xfwm_theme"', self.source)
+
+    def test_xfce_client_side_titlebar_buttons_use_windows_order_and_are_reversible(self):
+        self.assertIn('/Gtk/DecorationLayout', self.source)
+        targets_start = self.source.index("xfconf_targets() {")
+        targets_end = self.source.index("\n}\n", targets_start)
+        targets = self.source[targets_start:targets_end]
+        self.assertIn("xsettings|/Gtk/DecorationLayout", targets)
+
+    def test_status_reports_effective_windows10_gtk_and_xfwm_themes(self):
+        for value in (
+            "Active GTK theme:",
+            "Active Xfwm4 theme:",
+            "/Net/ThemeName",
+            "/general/theme",
+        ):
+            self.assertIn(value, self.source)
+
+
+
 if __name__ == "__main__":
     unittest.main()
