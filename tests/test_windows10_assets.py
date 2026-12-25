@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Regression tests for the FLASH Windows 10 icon and sound asset integration."""
 import re
+import subprocess
+import tempfile
 import unittest
+import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = ROOT / "flash-oled-dark-mode-kali.sh"
 INSTALLER = ROOT / "install-flash-windows10-xfce.sh"
+THUNAR_MODULE = ROOT / "assets" / "flash_thunar_sound.c"
 
 
 class Windows10AssetIntegrationTests(unittest.TestCase):
@@ -76,11 +80,12 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
         self.assertIn("restore_xfconf", self.profile)
 
     def test_startup_sound_autostart_is_reversible(self):
-        target = '".config/autostart/flash-windows10-startup-sound.desktop"'
-        self.assertIn(target, self.profile)
+        self.assertIn('WINDOWS10_STARTUP_SOUND_AUTOSTART="$AUTOSTART_DIR/flash-windows10-startup-sound.desktop"', self.profile)
+        self.assertIn('WINDOWS10_STARTUP_SOUND_AUTOSTART#"$HOME"/', self.profile)
         self.assertIn("canberra-gtk-play -i desktop-login", self.profile)
         self.assertIn("remove_autostart", self.profile)
         self.assertIn("flash-windows10-startup-sound.desktop", self.profile)
+
 
     def test_thunar_sound_support_is_detected_without_forcing_a_system_upgrade(self):
         self.assertIn("thunar --version", self.profile)
@@ -105,7 +110,66 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
         apply = apply[:apply.index("\n}\n")]
         self.assertIn("write_windows10_icon_theme", apply)
         self.assertIn("write_windows10_sound_theme", apply)
-        self.assertIn("apply_windows10_sound_settings", apply)
+        xfce = self.profile[self.profile.index("apply_xfce_appearance() {"):]
+        xfce = xfce[:xfce.index("\n}\n")]
+        self.assertIn("write_windows10_thunar_sound_module", xfce)
+        self.assertIn("apply_windows10_sound_settings", xfce)
+
+    def test_generated_local_windows_wav_validation_checks_riff_and_wave_headers(self):
+        match = re.search(
+            r"^windows_wave_is_valid\(\) \{.*?^\}",
+            self.profile,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        self.assertIsNotNone(match, "profile must validate local Windows WAV files")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            valid = Path(temporary) / "valid.wav"
+            invalid = Path(temporary) / "not-a-wave.wav"
+            with wave.open(str(valid), "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(8000)
+                audio.writeframes(b"\x00\x00" * 800)
+            invalid.write_bytes(b"not a wave file")
+
+            script = "set -Eeuo pipefail\n" + match.group(0) + '\nwindows_wave_is_valid "$1"'
+            good = subprocess.run(
+                ["bash", "-c", script, "wav-validation", str(valid)],
+                text=True, capture_output=True, check=False,
+            )
+            bad = subprocess.run(
+                ["bash", "-c", script, "wav-validation", str(invalid)],
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertNotEqual(bad.returncode, 0)
+
+    def test_thunar_gtk_module_only_hooks_file_manager_activation(self):
+        source = THUNAR_MODULE.read_text(encoding="utf-8")
+        self.assertIn("FLASH_THUNAR_EVENT_SOUND_MODULE_V1", source)
+        self.assertIn("g_get_prgname", source)
+        self.assertIn('"thunar"', source)
+        self.assertIn('"row-activated"', source)
+        self.assertIn('"item-activated"', source)
+        self.assertIn('"clicked"', source)
+        self.assertIn('"button-pressed"', source)
+        self.assertIn('"FLASH-Windows10"', source)
+        self.assertIn("GTK_TYPE_TREE_VIEW", source)
+        self.assertIn("GTK_TYPE_ICON_VIEW", source)
+        self.assertIn("GTK_TYPE_TOOL_BUTTON", source)
+
+    def test_thunar_module_is_user_scoped_and_loaded_after_login(self):
+        self.assertIn('THUNAR_SOUND_MODULE="$HOME/.local/lib/gtk-3.0/modules/libflash-thunar-sound.so"', self.profile)
+        self.assertIn("FLASH_WINDOWS10_GTK_PATH", self.profile)
+        self.assertIn("GTK_PATH=", self.profile)
+        self.assertIn("flash-thunar-sound", self.profile)
+        self.assertIn("'.local/lib/gtk-3.0/modules/libflash-thunar-sound.so'", self.profile)
+        self.assertIn("'.xsessionrc'", self.profile)
+
+    def test_thunar_upstream_sound_event_ids_are_mapped(self):
+        for event in ("complete-copy", "trash-empty", "file-trash"):
+            self.assertIn(event, self.profile)
 
 
 if __name__ == "__main__":
