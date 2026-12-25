@@ -60,6 +60,7 @@ jobs:
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags libdrm) flash-intel-kms-ctm.c -o /tmp/flash-intel-kms-ctm $(pkg-config --libs libdrm) -lm
           bash -n flash-intel-color.sh
           bash -n flash-oled-dark-mode-kali.sh
+          bash -n install-flash-kali-display-dpi.sh
           bash -n install-flash-windows10-xfce.sh
           bash -n flash-elliot-desktop-widgets.sh
           bash -n flash-kali-animated-wallpaper.sh third_party/lowpaper/lowpaper
@@ -191,6 +192,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_kali_desktop_tuner.py -v
       - name: Run persistent Kali display DPI override regression tests
         run: python3 -m unittest discover -s tests -p test_flash_kali_display_dpi.py -v
+      - name: Run standalone Kali display DPI installer contract tests
+        run: python3 -m unittest discover -s tests -p test_flash_kali_display_dpi_install.py -v
       - name: Run FLASH VAIN Viewer regression tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
       - name: Run FLASH VAIN Viewer hardware profile regression tests
