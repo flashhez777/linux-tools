@@ -30,22 +30,42 @@ BOOLEAN_OPTIONS = (
     ("show_dock_shadow", "Dock and panel shadows", "Shadows beneath docks and desktop panels.", True),
     ("show_popup_shadow", "Popup shadows", "Shadows on menus, tooltips and popup windows.", True),
     ("unredirect_overlays", "Allow full-screen compositor bypass", "Let full-screen video and games bypass composition when the client requests it.", True),
+    ("borderless_maximize", "Borderless maximized windows", "Remove the outer resize border when a window is maximized.", True),
+    ("show_app_icon", "Show application icons in titlebars", "Keep each application's identity at the left of its titlebar.", True),
+    ("full_width_title", "Full-width titlebar text", "Let the window title use the full available titlebar width.", True),
+    ("click_to_focus", "Click to focus", "Use the familiar Windows desktop click-to-focus behavior.", True),
+    ("focus_new", "Focus new windows", "Focus newly created application windows.", True),
+    ("focus_hint", "Honor application focus hints", "Use focus hints sent by applications.", True),
+    ("prevent_focus_stealing", "Prevent background focus stealing", "Stop background applications unexpectedly taking keyboard focus.", True),
+    ("raise_on_click", "Raise window on click", "Bring the clicked window to the foreground.", True),
+    ("raise_on_focus", "Raise focused windows", "Raise a window when it receives focus.", True),
     ("snap_to_border", "Snap to screen edges", "Snap windows to the monitor edges.", True),
     ("snap_to_windows", "Snap windows together", "Align windows when they are moved close to each other.", True),
     ("tile_on_move", "Edge tiling", "Tile windows when dragged against screen edges.", True),
-    ("raise_on_click", "Raise window on click", "Bring the clicked window to the foreground.", True),
     ("mousewheel_rollup", "Roll windows up with the mouse wheel", "Windows 10 does not use titlebar roll-up; disabled by default.", False),
     ("cycle_draw_frame", "Show frame in window switcher", "Draw the window frame while cycling through open windows.", True),
     ("cycle_hidden", "Include hidden windows in switcher", "Include hidden windows in Alt+Tab cycling.", False),
-    ("cycle_minimum", "Include minimized windows in switcher", "Include minimized windows in Alt+Tab cycling.", False),
+    ("cycle_minimized", "Include minimized windows in switcher", "Include minimized windows in Alt+Tab cycling, like Windows.", True),
+    ("cycle_preview", "Show window switcher previews", "Show window previews while cycling through applications.", True),
+    ("cycle_apps_only", "Limit switcher to current application", "Restrict the switcher to windows from the current application.", False),
     ("cycle_workspaces", "Cycle across workspaces", "Include windows from other workspaces during Alt+Tab cycling.", False),
+    ("wrap_cycle", "Wrap Alt+Tab cycling", "Continue cycling from the last window back to the first.", True),
+    ("wrap_windows", "Wrap window navigation", "Allow navigation to wrap around the window list.", True),
+    ("wrap_workspaces", "Wrap workspace navigation", "Allow navigation to wrap from the final workspace to the first.", False),
+    ("scroll_workspaces", "Scroll to change workspaces", "Allow mouse-wheel workspace changes on the desktop.", False),
 )
 
 RANGE_OPTIONS = (
     ("inactive_opacity", "Inactive window opacity", "Opacity of inactive windows, in percent.", 96, 0, 100),
     ("frame_opacity", "Window frame opacity", "Opacity of window frames and titlebars, in percent.", 100, 0, 100),
     ("shadow_opacity", "Window shadow opacity", "Opacity of Xfwm4 window shadows, in percent.", 55, 0, 100),
+    ("move_opacity", "Window move opacity", "Opacity while moving a window, in percent.", 100, 0, 100),
+    ("resize_opacity", "Window resize opacity", "Opacity while resizing a window, in percent.", 100, 0, 100),
+    ("popup_opacity", "Popup opacity", "Opacity of popup windows, in percent.", 100, 0, 100),
     ("focus_delay", "Pointer focus delay", "Delay before pointer/sloppy focus activates a window, in milliseconds.", 250, 0, 1000),
+    ("double_click_time", "Titlebar double-click time", "Maximum time between clicks to maximize or restore a window, in milliseconds.", 250, 100, 1000),
+    ("double_click_distance", "Titlebar double-click distance", "Maximum pointer distance between the two clicks, in pixels.", 5, 1, 20),
+    ("snap_width", "Window snap distance", "Distance from a window edge before snapping starts, in pixels.", 10, 0, 50),
 )
 
 CHOICE_OPTIONS = (
@@ -57,11 +77,11 @@ CHOICE_OPTIONS = (
         (("auto", "Automatic"), ("glx", "GLX"), ("xpresent", "XPresent"), ("off", "Off")),
     ),
     (
-        "focus_mode",
-        "Window focus model",
-        "Click focus is the conventional Windows desktop behavior; sloppy focus follows the pointer.",
-        "click",
-        (("click", "Click to focus"), ("sloppy", "Focus follows pointer")),
+        "placement_mode",
+        "New window placement",
+        "Choose how newly created windows are placed on the desktop.",
+        "center",
+        (("center", "Centered"), ("mouse", "At pointer"), ("smart", "Smart placement")),
     ),
 )
 
@@ -126,7 +146,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
                     "show_popup_shadow", "unredirect_overlays"):
             self._add_boolean(body, key)
 
-        self._section(body, "Window behavior and focus")
+        self._section(body, "Window behavior, focus and switcher")
         for key in ("snap_to_border", "snap_to_windows", "tile_on_move",
                     "raise_on_click", "mousewheel_rollup", "cycle_draw_frame",
                     "cycle_hidden", "cycle_minimum", "cycle_workspaces"):
@@ -294,7 +314,10 @@ class DesktopWindowManagerWindow(Gtk.Window):
         if not self._refreshing:
             value = int(round(scale.get_value()))
             if self._write(key, "int", value):
-                self.status.set_text(f"{key.replace('_', ' ').capitalize()} set to {value}%.")
+                suffix = " ms" if key.endswith("_time") or key == "focus_delay" else (
+                    " px" if key in {"double_click_distance", "snap_width"} else "%"
+                )
+                self.status.set_text(f"{key.replace('_', ' ').capitalize()} set to {value}{suffix}.")
 
     def _choice_changed(self, combo: Gtk.ComboBoxText, key: str) -> None:
         if not self._refreshing:
