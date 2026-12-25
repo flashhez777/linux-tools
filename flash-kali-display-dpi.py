@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"
 DEFAULT_DPI = 96
 MIN_DPI = 72
@@ -763,7 +763,8 @@ def apply_dpi(dpi: int = DEFAULT_DPI, quiet: bool = False) -> int:
         for message in messages:
             print(message)
         print(f"FLASH display override active: {dpi} DPI, 100% scaling, HiDPI auto-scaling disabled.")
-        print("The 4K display mode and refresh rate were left unchanged.")
+        print("Full-stretch panel fitting is enabled on X11 outputs whose driver advertises it.")
+        print("The current resolution and refresh rate were left unchanged.")
     return 0
 
 
@@ -783,6 +784,7 @@ def install(dpi: int = DEFAULT_DPI) -> int:
     if result != 0:
         return result
     print(f"Persistent FLASH display override installed: {dpi} DPI / 100% / HiDPI off.")
+    print("Full-stretch panel fitting reapplies at login on supported X11 drivers.")
     print("The override reapplies at each graphical login. Log out and back in for toolkit environment changes.")
     return 0
 
