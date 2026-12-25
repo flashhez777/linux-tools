@@ -43,6 +43,11 @@ class FlashIGPUHeadlessInstallerTests(unittest.TestCase):
                       "flash_intel_autotune_service.py"):
             self.assertIn(token, self.launcher)
 
+    def test_installer_defaults_to_persistent_maximum_performance(self):
+        self.assertIn("configure --profile max-performance --interval 30", self.launcher)
+        self.assertIn("max-performance", self.launcher)
+        self.assertIn("flash-intel-autotune@", self.launcher)
+
     def test_user_display_and_video_profiles_are_managed_outside_the_root_kernel_policy(self):
         for token in ("write_autostart", "apply --backend auto --quiet",
                       "XDG_SESSION_TYPE", "configure-video",

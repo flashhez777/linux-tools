@@ -167,6 +167,17 @@ def read_int(path: Path) -> int | None:
     return int(raw) if match else None
 
 
+def read_int_auto(path: Path) -> int | None:
+    """Parse decimal or 0x-prefixed integers from documented sysfs attributes."""
+    raw = read_text(path)
+    if not raw:
+        return None
+    try:
+        return int(raw, 0)
+    except ValueError:
+        return None
+
+
 def read_frequency_group(freq_dir: Path, driver: str = "xe") -> dict[str, Any]:
     """Read the documented Xe GT frequency directory without changing it."""
     values = {
@@ -217,6 +228,7 @@ def read_i915_legacy_frequency(card_path: Path) -> dict[str, Any]:
     requested = read_int(gt_path / "rps_cur_freq_mhz")
     actual = read_int(gt_path / "rps_act_freq_mhz")
     rc6 = read_int(gt_path / "rc6_residency_ms")
+    rc6_enabled = read_int_auto(card_path / "gt_rc6_enable")
     result["requested_mhz"] = requested if requested is not None else read_int(card_path / "gt_cur_freq_mhz")
     result["actual_mhz"] = actual if actual is not None else read_int(card_path / "gt_act_freq_mhz")
     if result["actual_mhz"] is None:
@@ -263,6 +275,10 @@ def read_i915_legacy_frequency(card_path: Path) -> dict[str, Any]:
         "default_minimum_mhz": default_minimum,
         "default_maximum_mhz": default_maximum,
         "boost_write_supported": boost_writable,
+        "rc6_enabled": rc6_enabled,
+        "rc6_write_supported": (
+            rc6_enabled is not None and sysfs_writable(card_path / "gt_rc6_enable")
+        ),
         "write_supported": bool(caps_present and current_present and writable_pair),
     })
     return result
@@ -959,6 +975,88 @@ def collect_snapshot(
     }
 
 
+
+def resolve_intel_pci_device_path(
+    pci_address: str,
+    pci_root: Path = Path("/sys/bus/pci/devices"),
+) -> Path:
+    """Resolve a real Intel PCI device currently bound to i915 or Xe."""
+    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]", pci_address):
+        raise ValueError("Invalid Intel PCI address.")
+    device = Path(pci_root) / pci_address.lower()
+    try:
+        resolved = device.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("The Intel PCI device is not present.") from exc
+    if read_text(resolved / "vendor").lower() != INTEL_VENDOR:
+        raise ValueError("The selected PCI device is not Intel.")
+    if _device_driver(resolved) not in {"i915", "xe"}:
+        raise ValueError("The Intel GPU is not bound to a supported i915/Xe driver.")
+    return resolved
+
+
+def apply_runtime_power_control(
+    pci_address: str,
+    mode: str,
+    *,
+    pci_root: Path = Path("/sys/bus/pci/devices"),
+) -> dict[str, str]:
+    """Set documented PCI runtime PM for one verified Intel GPU."""
+    if mode not in {"on", "auto"}:
+        raise ValueError("Runtime power mode must be 'on' or 'auto'.")
+    device = resolve_intel_pci_device_path(pci_address, pci_root=pci_root)
+    control = device / "power" / "control"
+    if not control.is_file():
+        raise ValueError("The Intel device does not expose power/control.")
+    previous = read_text(control)
+    if previous not in {"on", "auto"}:
+        raise ValueError("The Intel device returned an unknown power/control value.")
+    if previous != mode:
+        with control.open("w", encoding="ascii") as stream:
+            stream.write(mode + "\n")
+    actual = read_text(control)
+    if actual != mode:
+        raise OSError(f"The kernel did not retain power/control={mode!r}.")
+    return {"previous": previous, "current": actual}
+
+
+def apply_i915_rc6_enabled(card_path: Path, enabled: int) -> dict[str, int]:
+    """Set documented i915 GT RC6 sysfs control using only its 0..7 bitmask."""
+    import stat
+
+    card_path = Path(card_path)
+    if not re.fullmatch(r"card[0-9]+", card_path.name):
+        raise ValueError("i915 RC6 writes require a named DRM card directory.")
+    device_link = card_path / "device"
+    try:
+        device = device_link.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("The i915 card is no longer connected to a PCI device.") from exc
+    if read_text(device / "vendor").lower() != INTEL_VENDOR or _device_driver(device) != "i915":
+        raise ValueError("RC6 control is restricted to an Intel device bound to i915.")
+    if isinstance(enabled, bool) or not isinstance(enabled, int) or not 0 <= enabled <= 7:
+        raise ValueError("i915 RC6 must be an integer bitmask from 0 to 7.")
+    attribute = card_path / "gt_rc6_enable"
+    if not attribute.is_file():
+        raise ValueError("The active i915 driver does not expose gt_rc6_enable.")
+    try:
+        mode = attribute.stat().st_mode
+    except OSError as exc:
+        raise ValueError("The i915 RC6 control is unavailable.") from exc
+    if not mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH):
+        raise PermissionError("The i915 driver marks gt_rc6_enable as read-only.")
+    previous = read_int_auto(attribute)
+    if previous is None:
+        raise ValueError("The i915 driver returned an invalid gt_rc6_enable value.")
+    if previous != enabled:
+        with attribute.open("w", encoding="ascii") as stream:
+            stream.write(f"{enabled}\n")
+    actual = read_int_auto(attribute)
+    if actual != enabled:
+        raise OSError("The kernel did not retain the requested i915 RC6 bitmask.")
+    return {"previous": previous, "current": actual}
+
+
 def _write_int(path: Path, value: int) -> None:
     with path.open("w", encoding="ascii") as stream:
         stream.write(f"{value}\n")
@@ -1014,7 +1112,7 @@ def apply_frequency_limits(freq_dir: Path, minimum: int, maximum: int) -> dict[s
     high = read_int(freq_dir / "rp0_freq")
     if low is None or high is None or high <= low:
         raise ValueError("The kernel did not provide a valid supported frequency range.")
-    if minimum < low or maximum > high or minimum >= maximum:
+    if minimum < low or maximum > high or minimum > maximum:
         raise ValueError(
             f"Choose a minimum/maximum within {low}–{high} MHz, with minimum below maximum."
         )
@@ -1143,7 +1241,7 @@ def apply_i915_frequency_limits(
         or not isinstance(minimum, int) or not isinstance(maximum, int)
     ):
         raise ValueError("i915 frequency requests must be integer MHz values.")
-    if minimum < low or maximum > high or minimum >= maximum:
+    if minimum < low or maximum > high or minimum > maximum:
         raise ValueError(
             f"Choose min/max within the driver's {low}–{high} MHz RPn/RP0 range, with min below max."
         )

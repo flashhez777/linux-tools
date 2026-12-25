@@ -86,7 +86,7 @@ Commands:
   preview [options]               Temporarily apply a per-output color profile
   reset [--backend auto|x11|kms]  Restore neutral gamma values
   autotune show                    Show the saved persistent Auto-Tune policy
-  autotune set-profile PROFILE     Persist auto|balanced|performance|battery|gaming
+  autotune set-profile PROFILE     Persist auto|balanced|performance|max-performance|battery|gaming
   autotune enable|disable          Enable/disable the root systemd policy service
   autotune video show|set-profile  Persist Standard/Cinema/Vivid/Low-light/Natural MPV settings
   autotune video reset             Remove only FLASH-managed MPV settings
@@ -113,8 +113,14 @@ Persistent Auto-Tune:
   auto             Balanced on AC; capped battery profile when on battery
   balanced         Restore the active driver's default dynamic frequency range
   performance      Request the driver-advertised efficient-to-maximum range
+  max-performance  Request RP0 as the fixed GT frequency; disable supported runtime PM
   battery          Cap the GPU request at the driver's efficient frequency
   gaming           Same capability-bounded GPU request as performance
+
+  max-performance also selects the OS performance power profile, holds PCI
+  runtime power control at "on", and disables i915 RC6 when writable. Xe RC6
+  is not user-disableable through a supported driver control; thermal and
+  firmware protections remain active.
 
 The root service checks Intel i915/Xe and AMD DPM controls every 30 seconds,
 detects AC or battery, re-detects PCI devices and reapplies your saved policy.
@@ -813,10 +819,14 @@ install_autotune_service() {
   instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${desktop_user}.service"
 
   if [[ ! -f "$desktop_home/.config/flash-intel-color/autotune-policy.json" ]]; then
-    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile auto --interval 30 || die "Could not create the default persistent Auto-Tune policy."
+    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile max-performance --interval 30 || die "Could not create the default persistent Auto-Tune policy."
   else
     PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-policy --user "$desktop_user" >/dev/null || die "The existing Auto-Tune policy is invalid or has unsafe ownership/permissions; refusing to overwrite it."
   fi
+
+  # This installer selects the requested persistent maximum-performance profile.
+  # The policy writer retains existing per-GPU power-cap entries.
+  PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile max-performance --interval 30 || die "Could not save the persistent maximum-performance profile."
 
   local system_dir_mode managed_path managed_mode
   if [[ -e "$SYSTEM_AUTOTUNE_MODULE_DIR" || -L "$SYSTEM_AUTOTUNE_MODULE_DIR" ]]; then
@@ -2250,7 +2260,7 @@ autotune_command() {
       ;;
     set-profile)
       profile="${1:-}"
-      [[ "$profile" =~ ^(auto|balanced|performance|battery|gaming)$ ]] || die "Usage: $INSTALLED_SCRIPT autotune set-profile auto|balanced|performance|battery|gaming"
+      [[ "$profile" =~ ^(auto|balanced|performance|max-performance|battery|gaming)$ ]] || die "Usage: $INSTALLED_SCRIPT autotune set-profile auto|balanced|performance|max-performance|battery|gaming"
       shift
       while (($#)); do
         case "$1" in

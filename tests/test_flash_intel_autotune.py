@@ -134,6 +134,27 @@ class AutoTunePlanTests(unittest.TestCase):
         self.assertEqual(action["previous"], {"minimum_mhz": 300, "maximum_mhz": 1200})
         self.assertEqual(action["target"], {"minimum_mhz": 800, "maximum_mhz": 1500})
 
+    def test_xe_max_performance_requests_fixed_rp0_and_system_performance(self):
+        plan = autotune.build_plan(
+            xe_snapshot(), profile="max-performance", power_source="ac",
+            available_power_profiles=["balanced", "performance", "power-saver"],
+            current_power_profile="balanced",
+        )
+        action = next(a for a in plan["actions"] if a["type"] == "xe-frequency")
+        self.assertEqual(action["target"], {"minimum_mhz": 1500, "maximum_mhz": 1500})
+        power = next(a for a in plan["actions"] if a["type"] == "power-profile")
+        self.assertEqual(power["target"], "performance")
+        self.assertEqual(autotune._validate_action(action)["target"], {
+            "minimum_mhz": 1500, "maximum_mhz": 1500,
+        })
+
+    def test_i915_max_performance_requests_the_driver_reported_rp0(self):
+        plan = autotune.build_plan(
+            i915_snapshot(), profile="max-performance", power_source="ac",
+        )
+        action = next(a for a in plan["actions"] if a["type"] == "i915-frequency")
+        self.assertEqual(action["target"], {"minimum_mhz": 1500, "maximum_mhz": 1500})
+
     def test_xe_battery_profile_caps_at_rpe_without_overclocking(self):
         plan = autotune.build_plan(
             xe_snapshot(), profile="battery", power_source="battery",

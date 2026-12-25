@@ -88,6 +88,7 @@ class IntelKernelBackendTests(unittest.TestCase):
                 "gt_RPn_freq_mhz": 200,
                 "gt_RP0_freq_mhz": 1200,
                 "gt_boost_freq_mhz": 900,
+                "gt_rc6_enable": 1,
             }.items():
                 path = card / key
                 path.write_text(f"{value}\n", encoding="utf-8")
@@ -97,6 +98,8 @@ class IntelKernelBackendTests(unittest.TestCase):
         self.assertEqual(result["minimum_cap_mhz"], 200)
         self.assertEqual(result["maximum_cap_mhz"], 1200)
         self.assertEqual(result["boost_mhz"], 900)
+        self.assertEqual(result["rc6_enabled"], 1)
+        self.assertTrue(result["rc6_write_supported"])
 
     def test_i915_automatic_policy_uses_kernel_reported_default_frequency_limits(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -273,8 +276,11 @@ class IntelKernelBackendTests(unittest.TestCase):
             self.assertEqual(result["maximum_mhz"], 900)
             with self.assertRaises(ValueError):
                 backend.apply_frequency_limits(freq, 100, 900)
+            fixed = backend.apply_frequency_limits(freq, 500, 500)
+            self.assertEqual(fixed["minimum_mhz"], 500)
+            self.assertEqual(fixed["maximum_mhz"], 500)
             with self.assertRaises(ValueError):
-                backend.apply_frequency_limits(freq, 500, 500)
+                backend.apply_frequency_limits(freq, 600, 500)
             with self.assertRaises(ValueError):
                 backend.apply_frequency_limits(freq, 400, 1300)
 
@@ -408,10 +414,10 @@ class IntelKernelBackendTests(unittest.TestCase):
         def fake_run(argv, **kwargs):
             calls.append((argv, kwargs))
             output = (
-                "System Information\\n"
-                "Serial Number: PRIVATE-SERIAL\\n"
-                "UUID: PRIVATE-UUID\\n"
-                "link/ether aa:bb:cc:dd:ee:ff\\n"
+                "System Information\n"
+                "Serial Number: PRIVATE-SERIAL\n"
+                "UUID: PRIVATE-UUID\n"
+                "link/ether aa:bb:cc:dd:ee:ff\n"
             )
             return SimpleNamespace(returncode=0, stdout=output, stderr="")
         report = backend.collect_system_inventory(
@@ -925,6 +931,48 @@ class IntelKernelBackendTests(unittest.TestCase):
             result = backend.main(["restore-user-profiles", "--user", "desktop"])
         self.assertEqual(result, 0)
 
+
+
+    def test_intel_runtime_power_control_can_forbid_and_restore_runtime_pm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            device = root / "0000:00:02.0"
+            (device / "power").mkdir(parents=True)
+            (device / "vendor").write_text("0x8086\n", encoding="ascii")
+            (device / "driver").symlink_to("/sys/bus/pci/drivers/i915")
+            control = device / "power" / "control"
+            control.write_text("auto\n", encoding="ascii")
+
+            applied = backend.apply_runtime_power_control(
+                "0000:00:02.0", "on", pci_root=root,
+            )
+            restored = backend.apply_runtime_power_control(
+                "0000:00:02.0", "auto", pci_root=root,
+            )
+
+            self.assertEqual(applied, {"previous": "auto", "current": "on"})
+            self.assertEqual(restored, {"previous": "on", "current": "auto"})
+            self.assertEqual(control.read_text(encoding="ascii").strip(), "auto")
+
+    def test_i915_rc6_control_is_driver_and_device_validated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "0000:00:02.0"
+            pci.mkdir()
+            (pci / "vendor").write_text("0x8086\n", encoding="ascii")
+            (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
+            card = root / "drm" / "card0"
+            card.mkdir(parents=True)
+            (card / "device").symlink_to(pci)
+            rc6 = card / "gt_rc6_enable"
+            rc6.write_text("7\n", encoding="ascii")
+            rc6.chmod(0o644)
+
+            result = backend.apply_i915_rc6_enabled(card, 0)
+            self.assertEqual(result, {"previous": 7, "current": 0})
+            self.assertEqual(rc6.read_text(encoding="ascii").strip(), "0")
+            with self.assertRaises(ValueError):
+                backend.apply_i915_rc6_enabled(card, 8)
 
 if __name__ == "__main__":
     unittest.main()
