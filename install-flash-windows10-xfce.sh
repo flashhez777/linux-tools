@@ -50,7 +50,8 @@ usage() {
   cat <<'HELP'
 FLASH WINDOWS 10 XFCE — AUTOMATED INSTALLER
 
-Usage (private repository):
+Usage:
+  Private repository (GitHub CLI):
   gh auth login --hostname github.com --git-protocol https --web
   gh api -H 'Accept: application/vnd.github.raw+json' \
     'repos/flashhez777/linux-tools/contents/install-flash-windows10-xfce.sh?ref=main' | bash
