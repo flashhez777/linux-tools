@@ -514,7 +514,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
             "purge_apt_dependencies",
             "apt-get -s",
             "--no-auto-remove",
-            "apt-get purge",
+            "purge -y --no-auto-remove",
             "python3-minimal",
             "purge_apt_legacy",
         ):
