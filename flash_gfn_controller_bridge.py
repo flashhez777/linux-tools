@@ -177,7 +177,10 @@ def normalize_stick_axis(value: int, minimum: int, maximum: int) -> int:
     """Scale asymmetric physical ranges to signed XInput-style 16-bit values."""
     if maximum <= minimum:
         return 0
-    center = (minimum + maximum) / 2.0
+    # evdev values are integers. For an even number of discrete positions
+    # (for example 0..1023), use the upper integer midpoint (512) so the
+    # controller's reported neutral sample is exactly zero rather than +32.
+    center = (minimum + maximum + 1) // 2
     if value >= center:
         scaled = (value - center) / max(1.0, maximum - center) * 32767.0
     else:
