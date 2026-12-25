@@ -171,6 +171,23 @@ def run_command(args: list[str], timeout: int = 12) -> subprocess.CompletedProce
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
 
 
+def run_command_stream(args: list[str], timeout: int = 3600) -> subprocess.CompletedProcess[Any]:
+    """Run a long operation with inherited stdout/stderr so download progress stays visible."""
+    try:
+        completed = subprocess.run(args, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"Command timed out after {timeout} seconds: {' '.join(args)}"
+        ) from exc
+    except OSError as exc:
+        raise RuntimeError(f"Could not start command {' '.join(args)}: {exc}") from exc
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"Command failed ({' '.join(args)}): exit status {completed.returncode}"
+        )
+    return completed
+
+
 def parse_default_route(output: str) -> dict[str, str | None]:
     """Parse the active route returned by the ip route lookup."""
     dev = re.search(r"\bdev\s+([^\s]+)", output)
@@ -899,79 +916,52 @@ def configure_native_menu_integration() -> str:
 
 
 def install_official_client(as_of: date | None = None) -> str:
+    """Install NVIDIA's native client using NVIDIA's documented Flatpak flow.
+
+    as_of remains accepted for compatibility with callers from older releases.
+    Runtime lifecycle decisions are delegated to Flatpak's dependency resolver:
+    the NVIDIA app manifest is authoritative for the runtime it requires.
+    """
+    del as_of
     if not shutil.which("flatpak"):
         raise RuntimeError("Flatpak is missing. Run the FLASH installer to install Flatpak dependencies first.")
-    commands = [
-        # Keep the application and its runtime in the same per-user Flatpak installation.
-        ["flatpak", "remote-add", "--user", "--if-not-exists", FLATHUB_REMOTE, FLATHUB_REMOTE_URL],
-        ["flatpak", "remote-add", "--user", "--if-not-exists", FLATPAK_REMOTE, FLATPAK_REMOTE_URL],
-    ]
-    for command in commands:
-        result = run_command(command, timeout=120)
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout).strip()
-            raise RuntimeError(f"Command failed ({' '.join(command)}): {detail or 'unknown Flatpak error'}")
 
-    metadata_command = [
-        "flatpak", "remote-info", "--user", "--show-metadata", FLATPAK_REMOTE, APP_ID
+    remote_command = [
+        "flatpak", "remote-add", "--user", "--if-not-exists",
+        FLATPAK_REMOTE, FLATPAK_REMOTE_URL,
     ]
-    metadata_result = run_command(metadata_command, timeout=120)
-    if metadata_result.returncode != 0:
-        detail = (metadata_result.stderr or metadata_result.stdout).strip()
+    remote_result = run_command(remote_command, timeout=180)
+    if remote_result.returncode != 0:
+        detail = (remote_result.stderr or remote_result.stdout).strip()
         raise RuntimeError(
-            f"Could not inspect NVIDIA's published Flatpak metadata: "
+            f"Could not add NVIDIA's official GeForce NOW Flatpak remote: "
             f"{detail or 'unknown Flatpak error'}"
         )
 
-    runtime_ref = parse_freedesktop_runtime_ref(metadata_result.stdout)
-    runtime_branch = runtime_ref.rsplit("//", 1)[1]
-    check_date = as_of or date.today()
-    eol_date = freedesktop_runtime_eol_date(runtime_branch)
-    runtime_warning = ""
-    if check_date >= eol_date:
-        # NVIDIA's live Linux support instructions still reference 24.08. Do not
-        # silently skip the native client just because the runtime passed its
-        # upstream lifecycle date: install the exact runtime declared by the
-        # signed NVIDIA app metadata, and report the maintenance caveat clearly.
-        runtime_warning = (
-            f"WARNING: NVIDIA's manifest-declared Freedesktop {runtime_branch} "
-            f"runtime reached end of life on {eol_date.isoformat()}, but NVIDIA's "
-            "current GeForce NOW manifest still requires this exact runtime. "
-            "FLASH is attempting the declared dependency instead of skipping the app."
-        )
-
-    runtime_command = [
-        "flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update",
-        FLATHUB_REMOTE, runtime_ref,
-    ]
-    app_command = [
-        "flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update",
+    install_command = [
+        "flatpak", "install", "--user", "--assumeyes", "--or-update",
         FLATPAK_REMOTE, APP_ID,
     ]
-    for command in (runtime_command, app_command):
-        result = run_command(command, timeout=900)
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout).strip()
-            raise RuntimeError(f"Command failed ({' '.join(command)}): {detail or 'unknown Flatpak error'}")
+    print(
+        "[FLASH][INFO] Downloading and installing NVIDIA GeForce NOW. "
+        "Flatpak progress will be shown below.",
+        flush=True,
+    )
+    run_command_stream(install_command, timeout=3600)
 
-    # A successful Flatpak command is not sufficient proof that the client and
-    # its declared runtime are registered in the user's installation.
-    for ref in (runtime_ref, APP_ID):
-        verify_command = ["flatpak", "info", "--user", ref]
-        verify_result = run_command(verify_command, timeout=30)
-        if verify_result.returncode != 0:
-            detail = (verify_result.stderr or verify_result.stdout).strip()
-            raise RuntimeError(
-                f"Flatpak reported installation success, but verification failed for {ref}: "
-                f"{detail or 'the ref is not installed for this user'}"
-            )
+    verify_command = ["flatpak", "info", "--user", APP_ID]
+    verify_result = run_command(verify_command, timeout=30)
+    if verify_result.returncode != 0:
+        detail = (verify_result.stderr or verify_result.stdout).strip()
+        raise RuntimeError(
+            f"Flatpak finished without registering {APP_ID} for this user: "
+            f"{detail or 'the application ref is not installed'}"
+        )
 
     install_message = (
-        f"Installed/updated NVIDIA's official GeForce NOW Flatpak and its "
-        f"manifest-declared Freedesktop {runtime_branch} runtime for this user."
+        "Installed/updated NVIDIA's official GeForce NOW Flatpak from its official "
+        "remote and verified the application in this user's Flatpak installation."
     )
-    if runtime_warning:
-        install_message += "\n" + runtime_warning
     return install_message + "\n" + configure_native_menu_integration()
 
 
