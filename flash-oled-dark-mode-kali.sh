@@ -17,7 +17,8 @@ WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
 WINDOWS10_CURSOR_SOURCE_COMMIT="79d13bb90eb9346a40a2da5a1f5cb24cb919f256"
 WINDOWS10_CURSOR_SOURCE_URL="https://codeload.github.com/yeyushengfan258/Win10OS-cursors/tar.gz/${WINDOWS10_CURSOR_SOURCE_COMMIT}"
-THUNAR_SOUND_MODULE_SOURCE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/flash_thunar_sound.c"
+THUNAR_SOUND_MODULE_SOURCE_COMMIT="15bb4ba1ad6a08eb10c4ef55bea5c70e28f761b4"
+THUNAR_SOUND_MODULE_SOURCE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/${THUNAR_SOUND_MODULE_SOURCE_COMMIT}/assets/flash_thunar_sound.c"
 THUNAR_SOUND_MODULE="$HOME/.local/lib/gtk-3.0/modules/libflash-thunar-sound.so"
 WINDOWS10_SOUND_THEME="FLASH-Windows10"
 WINDOWS10_SOUND_THEME_DIR="$HOME/.local/share/sounds/$WINDOWS10_SOUND_THEME"
@@ -796,9 +797,12 @@ write_windows10_svg_icon() {
     start)
       artwork='<g fill="#0078D7"><path d="M5 10 29 6v23H5z"/><path d="M35 5 59 1v28H35z"/><path d="M5 35h24v23L5 54z"/><path d="M35 35h24v27l-24-4z"/></g>'
       ;;
-    folder|folder-open|file-manager)
+    folder|folder-open)
       artwork='<path d="M4 13a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v27a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#F4B400"/><path d="M4 21h56v25a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#FFD65A"/><path d="M4 21h56" stroke="#E09A00" stroke-width="2"/>'
       [[ "$kind" == folder-open ]] && artwork='<path d="M4 14a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v4H4z" fill="#F4B400"/><path d="m3 32 8-7h48l-8 26H8z" fill="#FFD65A" stroke="#E09A00" stroke-width="2"/><path d="m11 25-8 7 6 19" fill="none" stroke="#E09A00" stroke-width="2"/>'
+      ;;
+    file-manager)
+      artwork='<rect x="4" y="6" width="56" height="52" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/><path d="M5 10a4 4 0 0 1 4-4h47a4 4 0 0 1 4 4v9H5z" fill="#0078D7"/><circle cx="11" cy="12" r="2" fill="#FFFFFF"/><circle cx="18" cy="12" r="2" fill="#FFFFFF"/><circle cx="25" cy="12" r="2" fill="#FFFFFF"/><rect x="8" y="23" width="15" height="29" rx="1" fill="#E8F4FB"/><path d="M27 27h25M27 34h25M27 41h21M27 48h23" stroke="#94A3B8" stroke-width="3"/><path d="M10 31h11v9H10z" fill="#F4B400"/>'
       ;;
     home)
       artwork='<path d="M4 29 32 6l28 23-5 6-5-4v24H14V31l-5 4z" fill="#0078D7"/><path d="M25 55V37h14v18" fill="#FFFFFF"/><path d="M18 29h28" stroke="#8BD3FF" stroke-width="3"/>'
