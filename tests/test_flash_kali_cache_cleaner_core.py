@@ -19,11 +19,137 @@ class CacheCleanerCoreTests(unittest.TestCase):
             "thumbnails", "fontconfig", "mesa", "pip", "uv", "npm", "yarn",
             "app-caches", "app-logs", "pnpm", "poetry", "composer", "go-build",
             "ccache", "meson", "cargo", "gradle", "browser", "media-apps",
+            "discord", "gpu-shaders",
         }.issubset(target_ids))
         for target in core.CACHE_TARGETS:
             for relative in target["paths"]:
                 self.assertFalse(Path(relative).is_absolute())
                 self.assertNotIn("..", Path(relative).parts)
+
+    def test_discord_cache_allowlist_excludes_sensitive_profile_data(self):
+        target = next(item for item in core.CACHE_TARGETS if item["id"] == "discord")
+        expected = {
+            ".config/discord/Cache",
+            ".config/discord/Code Cache",
+            ".config/discord/GPUCache",
+            ".config/discordcanary/Cache",
+            ".config/discordptb/Cache",
+            ".var/app/com.discordapp.Discord/config/discord/Cache",
+        }
+        self.assertTrue(expected.issubset(set(target["paths"])))
+        for relative in target["paths"]:
+            normalized = relative.casefold()
+            self.assertTrue(any(token in normalized for token in ("cache", "gpu")))
+            self.assertNotIn("local storage", normalized)
+            self.assertNotIn("session storage", normalized)
+            self.assertNotIn("leveldb", normalized)
+            self.assertNotIn("downloads", normalized)
+
+    def test_gpu_shader_cache_allowlist_contains_rebuildable_cache_paths_only(self):
+        target = next(item for item in core.CACHE_TARGETS if item["id"] == "gpu-shaders")
+        expected = {
+            ".cache/mesa_shader_cache",
+            ".cache/vulkan",
+            ".nv/GLCache",
+            ".nv/ComputeCache",
+            ".local/share/Steam/steamapps/shadercache",
+        }
+        self.assertTrue(expected.issubset(set(target["paths"])))
+        for relative in target["paths"]:
+            self.assertFalse(Path(relative).is_absolute())
+            self.assertNotIn("..", Path(relative).parts)
+        self.assertFalse(any("steamapps/common" in path for path in target["paths"]))
+
+    def test_discord_cache_cleanup_removes_only_allowlisted_cache_directories_when_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            cache_relatives = (
+                ".config/discord/Cache",
+                ".config/discord/Code Cache",
+                ".config/discord/GPUCache",
+            )
+            for relative in cache_relatives:
+                cache = home / relative
+                cache.mkdir(parents=True)
+                (cache / "payload.bin").write_bytes(b"rebuildable")
+            local_storage = home / ".config/discord/Local Storage/leveldb"
+            local_storage.mkdir(parents=True)
+            (local_storage / "000003.log").write_bytes(b"persistent app data")
+
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("discord", home=home, running_discord=[])
+
+            self.assertEqual(result["status"], "cleaned")
+            for relative in cache_relatives:
+                self.assertEqual(list((home / relative).iterdir()), [])
+            self.assertTrue((local_storage / "000003.log").exists())
+
+    def test_discord_cache_cleanup_is_skipped_when_discord_is_running(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            cache = home / ".config/discord/Cache"
+            cache.mkdir(parents=True)
+            payload = cache / "payload.bin"
+            payload.write_bytes(b"keep while Discord is active")
+
+            result = core.clean_target("discord", home=home, running_discord=["Discord"])
+
+            self.assertEqual(result["status"], "skipped")
+            self.assertEqual(result["removed"], 0)
+            self.assertTrue(payload.exists())
+
+    def test_gpu_shader_cleanup_preserves_steam_cache_while_steam_is_running(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            shader_relatives = (
+                ".nv/GLCache",
+                ".nv/ComputeCache",
+                ".cache/vulkan",
+                ".local/share/Steam/steamapps/shadercache",
+            )
+            for relative in shader_relatives:
+                cache = home / relative
+                cache.mkdir(parents=True)
+                (cache / "shader.bin").write_bytes(b"compiled shader")
+            unrelated = home / ".nv/Profiles"
+            unrelated.mkdir(parents=True)
+            (unrelated / "settings.json").write_text("preserve", encoding="utf-8")
+
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("gpu-shaders", home=home, running_steam=["steam"])
+
+            self.assertEqual(result["status"], "cleaned")
+            self.assertTrue((home / ".local/share/Steam/steamapps/shadercache/shader.bin").exists())
+            self.assertFalse((home / ".nv/GLCache/shader.bin").exists())
+            self.assertFalse((home / ".nv/ComputeCache/shader.bin").exists())
+            self.assertFalse((home / ".cache/vulkan/shader.bin").exists())
+            self.assertTrue((unrelated / "settings.json").exists())
+
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                second = core.clean_target("gpu-shaders", home=home, running_steam=[])
+
+            self.assertEqual(second["status"], "cleaned")
+            self.assertEqual(list((home / ".local/share/Steam/steamapps/shadercache").iterdir()), [])
+
+    def test_generic_cache_cleanup_defers_discord_and_shader_trees_to_guarded_targets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            discord_cache = home / ".config/discord/Cache"
+            shader_cache = home / ".cache/mesa_shader_cache"
+            ordinary_cache = home / ".cache/editor"
+            for cache in (discord_cache, shader_cache, ordinary_cache):
+                cache.mkdir(parents=True)
+                (cache / "payload.bin").write_bytes(b"cache")
+
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("app-caches", home=home, running_browsers=[])
+
+            self.assertTrue((discord_cache / "payload.bin").exists())
+            self.assertTrue((shader_cache / "payload.bin").exists())
+            self.assertFalse((ordinary_cache / "payload.bin").exists())
+            skipped = " ".join(result["skipped"])
+            self.assertIn("discord", skipped.casefold())
+            self.assertIn("mesa_shader_cache", skipped)
 
     def test_allowlist_excludes_os_configuration_logs_and_personal_data(self):
         forbidden = (
@@ -36,7 +162,7 @@ class CacheCleanerCoreTests(unittest.TestCase):
                 normalized = "/" + relative.strip("/") + "/"
                 for denied in forbidden:
                     self.assertNotIn(denied, normalized, target["id"])
-                if target["id"] not in {"app-caches", "app-logs", "ai-apps"}:
+                if target["id"] not in {"app-caches", "app-logs", "ai-apps", "discord"}:
                     self.assertNotIn(".config/", normalized, target["id"])
 
     def test_all_app_cache_discovery_finds_hidden_xdg_flatpak_snap_and_desktop_roots(self):
