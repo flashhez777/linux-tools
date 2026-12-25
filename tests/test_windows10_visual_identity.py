@@ -301,7 +301,8 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         start = self.source.index('    start)')
         end = self.source.index('    ;;', start)
         artwork = self.source[start:end]
-        self.assertIn('fill="#FFFFFF"', artwork)
+        self.assertIn('fill="#1F1F1F"', artwork)
+        self.assertNotIn('fill="#FFFFFF"', artwork)
         self.assertNotIn('fill="#0078D7"', artwork)
         for pane in (
             "M4 13 28 9v20H4z",
