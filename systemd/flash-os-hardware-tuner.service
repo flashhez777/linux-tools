@@ -26,7 +26,7 @@ ProtectClock=true
 ProtectHostname=true
 RestrictSUIDSGID=true
 LockPersonality=true
-ReadWritePaths=/sys/block /var/lib/flash-os-hardware-tuner
+ReadWritePaths=/sys/block /sys/devices /var/lib/flash-os-hardware-tuner
 
 [Install]
 WantedBy=multi-user.target
