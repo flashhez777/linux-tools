@@ -211,13 +211,24 @@ grep -Fq 'PACKAGE_NAME="flash-gfn-gamepad"' "$TEMP_DIR/dkms.conf" || fail "DKMS 
 [ ! -L "$PROFILE_MANAGER_DIR" ] || fail "Controller profile manager directory is a symbolic link; refusing to write through it."
 [ ! -L "$PROFILE_MANAGER_FILE" ] || fail "Controller profile manager is a symbolic link; refusing to overwrite it."
 [ ! -L "$PROFILE_CONFIG_FILE" ] || fail "Controller profile config is a symbolic link; refusing to overwrite it."
-install -d -m 0755 "$SOURCE_DIR" "$PROFILE_CONFIG_DIR" "$PROFILE_MANAGER_DIR"
+[ ! -L "$HID_MANAGER_DIR" ] || fail "USB/HID manager directory is a symbolic link; refusing to write through it."
+[ ! -L "$HID_MANAGER_FILE" ] || fail "USB/HID manager script is a symbolic link; refusing to overwrite it."
+[ ! -L "$HID_MANAGER_SERVICE_FILE" ] || fail "USB/HID manager service is a symbolic link; refusing to overwrite it."
+[ ! -L "$HID_MANAGER_UDEV_FILE" ] || fail "USB/HID manager udev rule is a symbolic link; refusing to overwrite it."
+[ ! -L "$SOURCE_REF_DIR" ] || fail "Source ref directory is a symbolic link; refusing to write through it."
+[ ! -L "$SOURCE_REF_FILE" ] || fail "Source ref file is a symbolic link; refusing to overwrite it."
+install -d -m 0755 "$SOURCE_DIR" "$PROFILE_CONFIG_DIR" "$PROFILE_MANAGER_DIR" "$HID_MANAGER_DIR" "$SOURCE_REF_DIR"
 install -m 0644 "$TEMP_DIR/flash_gfn_gamepad.c" "$SOURCE_DIR/flash_gfn_gamepad.c"
 install -m 0644 "$TEMP_DIR/flash_gfn_gamepad_map.h" "$SOURCE_DIR/flash_gfn_gamepad_map.h"
 install -m 0644 "$TEMP_DIR/Makefile" "$SOURCE_DIR/Makefile"
 install -m 0644 "$TEMP_DIR/dkms.conf" "$SOURCE_DIR/dkms.conf"
 install -m 0755 "$TEMP_DIR/flash_gfn_gamepad_profiles.py" "$PROFILE_MANAGER_FILE"
+install -m 0644 "$TEMP_DIR/flash_hid_kernel_manager.py" "$HID_MANAGER_FILE"
+install -m 0644 "$TEMP_DIR/flash-hid-kernel-manager.service" "$HID_MANAGER_SERVICE_FILE"
+install -m 0644 "$TEMP_DIR/71-flash-hid-kernel.rules" "$HID_MANAGER_UDEV_FILE"
 install -m 0644 "$TEMP_DIR/72-flash-gfn-gamepad.rules" "$UDEV_RULE_FILE"
+printf '%s\\n' "$RAW_BRANCH" > "$TEMP_DIR/source-ref"
+install -o root -g root -m 0644 "$TEMP_DIR/source-ref" "$SOURCE_REF_FILE"
 if [ ! -e "$PROFILE_CONFIG_FILE" ]; then
     install -o root -g root -m 0644 "$TEMP_DIR/profiles.json" "$PROFILE_CONFIG_FILE"
 else
@@ -241,6 +252,7 @@ flash_gfn_gamepad
 EOF
 
 udevadm control --reload-rules || fail "Could not reload udev rules before registering kernel gamepads."
+systemctl daemon-reload || fail "systemd could not reload the FLASH HID manager unit."
 
 modprobe "$MODULE_NAME" || {
     if command -v mokutil >/dev/null 2>&1 && mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'; then
@@ -249,6 +261,9 @@ modprobe "$MODULE_NAME" || {
     fail "Could not load $MODULE_NAME. Check dmesg and DKMS build logs."
 }
 
+systemctl enable --now "$HID_MANAGER_SERVICE_NAME" || fail "USB/HID kernel manager could not start; inspect journalctl -u $HID_MANAGER_SERVICE_NAME."
+systemctl is-active --quiet "$HID_MANAGER_SERVICE_NAME" || fail "USB/HID kernel manager did not remain active."
+python3 "$HID_MANAGER_FILE" --status || fail "USB/HID kernel manager reports that the input path is not ready."
 udevadm trigger --subsystem-match=input >/dev/null 2>&1 || warn "udevadm trigger failed; profile ACL/application will run when the controller is next connected."
 python3 "$PROFILE_MANAGER_FILE" --apply-all --config "$PROFILE_CONFIG_FILE" || warn "Some saved per-controller profiles could not be applied; inspect the profile manager output."
 
