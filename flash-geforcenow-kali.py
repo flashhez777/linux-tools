@@ -591,6 +591,7 @@ def apply_network_optimizations() -> str:
     else:
         messages.append("Wired/other interface detected; no wireless power settings were changed.")
 
+    messages.append("Adaptive CAKE/fq_codel QoS: installing with the existing ownership and rollback checks.")
     try:
         messages.append(run_qos_installer())
     except RuntimeError as exc:
