@@ -174,10 +174,13 @@ Desktop selection:
 
 Design language:
   Windows 10 icons: FLASH-authored Metro-style icons for apps, folders, devices, MIME types, actions and status; no Kali icon-theme inheritance.
-  Start logo: four white Windows panes on a solid Windows blue (#0078D7) tile; all existing Start-menu aliases are regenerated on every apply.
+  Start logo: original Windows 10 four-pane white mark on a transparent taskbar surface; all Start-menu aliases are regenerated on every apply.
   Sounds: local Windows 10 Media WAVs mapped into the FLASH XDG sound theme; startup plays at login.
   Thunar: GTK activation/navigation sound hook is scoped to Thunar and requires a new Xfce login.
   Windows-style cursor: 24px.
+  Terminal: Windows Terminal-inspired tabs, I-beam caret, white console canvas, 100x30 geometry and bounded 10,000-line scrollback.
+  Mousepad: Notepad-style light editor, source color scheme, Cascadia Code/Consolas preference, status bar and four-column soft tabs.
+  DWM: full Xfwm4 compositor, VBlank, opacity, focus, shadow, snap and switcher controls via flash-dwm.
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
   Desktop icons: This PC, Recycle Bin and attached drives; the Linux Home/File System/Trash labels are hidden.
   Kali Undercover's desktop appearance toggle is hidden through a reversible per-user menu override.
@@ -5334,6 +5337,9 @@ status() {
     active_xfwm_theme="$(xfconf-query -c xfwm4 -p /general/theme 2>/dev/null || printf 'unavailable')"
     printf '  Active GTK theme: %s\n' "$active_gtk_theme"
     printf '  Active Xfwm4 theme: %s\n' "$active_xfwm_theme"
+    printf '  Xfwm4 compositor: %s\n' "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || printf 'unavailable')"
+    printf '  Xfwm4 VBlank mode: %s\n' "$(xfconf-query -c xfwm4 -p /general/vblank_mode 2>/dev/null || printf 'auto/default')"
+    printf '  FLASH DWM controls: %s\n' "$( [[ -x "$HOME/.local/bin/flash-dwm" ]] && echo installed || echo missing )"
     taskbar_pid_file="${XDG_RUNTIME_DIR:-$HOME/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
     taskbar_status="not running"
     if [[ -r "$taskbar_pid_file" ]]; then
