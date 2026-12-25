@@ -77,10 +77,11 @@ class StartMenuWindow(Gtk.Window):
         super().__init__(title="Start")
         self.set_default_size(720, 590)
         self.set_decorated(False)
+        self.get_style_context().add_class("flash-start-menu")
         self.set_keep_above(True)
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
-        self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
+        self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
         self.set_position(Gtk.WindowPosition.NONE)
         self.apps: list[Gio.AppInfo] = []
         self.query = ""
