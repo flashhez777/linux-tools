@@ -159,7 +159,9 @@ install_missing_packages() {
 }
 
 ensure_download_dependency() {
+  local skip="$1"
   command -v curl >/dev/null 2>&1 && return 0
+  [[ "$skip" == false ]] || fail "curl is missing; rerun without --skip-dependencies to install the download prerequisite."
   install_missing_packages curl
   command -v curl >/dev/null 2>&1 || fail "curl is still unavailable after dependency installation."
 }
@@ -313,7 +315,7 @@ main() {
   case "$wallpaper" in oled|keep) ;; *) fail "Unsupported wallpaper mode: $wallpaper" ;; esac
   check_host
   selected="$(detect_desktop "$desktop")"
-  ensure_download_dependency
+  ensure_download_dependency "$skip_dependencies"
   if [[ "$selected" == xfce ]]; then ensure_xfce_dependencies "$skip_dependencies"; fi
 
   tmp_root="$(printenv TMPDIR 2>/dev/null || true)"
