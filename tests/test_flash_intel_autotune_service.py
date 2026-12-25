@@ -216,6 +216,79 @@ class PowerPolicyTests(unittest.TestCase):
             item["category"] == "Intel GPU" for item in result["skipped"]
         ))
 
+    def test_max_performance_profile_applies_runtime_pm_and_rp0_policy(self):
+        snapshot = xe_snapshot()
+        snapshot["devices"][0]["runtime_power"] = {"control": "auto"}
+        with tempfile.TemporaryDirectory() as tmp, \\
+             mock.patch.object(service, "MAX_PERFORMANCE_STATE_PATH", Path(tmp) / "baseline.json"), \\
+             mock.patch.object(service, "apply_action"), \\
+             mock.patch.object(service, "rollback_action"), \\
+             mock.patch.object(service.kernel, "apply_runtime_power_control") as runtime_pm:
+            result = service.apply_policy_once(
+                "tester",
+                {"version": 1, "profile": "max-performance", "interval_seconds": 30},
+                snapshot_provider=lambda: snapshot,
+                power_source_provider=lambda: "ac",
+                runner=self.runner,
+                conflict_provider=lambda: False,
+                gpu_snapshot_provider=lambda: [],
+            )
+            state = json.loads((Path(tmp) / "baseline.json").read_text(encoding="utf-8"))
+
+        self.assertIn({"type": "xe-frequency", "card": "card0", "pci_address": "0000:00:02.0",
+                       "path": "/sys/class/drm/card0/device/tile0/gt0/freq0",
+                       "limits": {"minimum_mhz": 300, "maximum_mhz": 1500},
+                       "previous": {"minimum_mhz": 300, "maximum_mhz": 1200},
+                       "target": {"minimum_mhz": 1500, "maximum_mhz": 1500},
+                       "tile": "tile0", "gt": "gt0", "group_id": "tile0/gt0"},
+                      result["applied"])
+        self.assertTrue(any(item.get("target") == "performance" for item in result["applied"]))
+        runtime_pm.assert_called_once_with("0000:00:02.0", "on")
+        self.assertEqual(state["devices"]["0000:00:02.0"]["runtime_pm"], "auto")
+        self.assertTrue(any("Xe RC6" in item["category"] for item in result["skipped"]))
+
+    def test_max_performance_baseline_restores_first_observed_runtime_pm(self):
+        with tempfile.TemporaryDirectory() as tmp, \\
+             mock.patch.object(service, "MAX_PERFORMANCE_STATE_PATH", Path(tmp) / "baseline.json"), \\
+             mock.patch.object(service.kernel, "apply_runtime_power_control") as runtime_pm:
+            service._write_max_performance_state({
+                "version": 1,
+                "devices": {
+                    "0000:00:02.0": {
+                        "driver": "xe", "runtime_pm": "auto", "rc6_enabled": None,
+                    },
+                },
+            })
+            snapshot = xe_snapshot()
+            snapshot["devices"][0]["runtime_power"] = {"control": "on"}
+            outcome = service.restore_max_performance_controls(snapshot)
+            state_exists = (Path(tmp) / "baseline.json").exists()
+
+        runtime_pm.assert_called_once_with("0000:00:02.0", "auto")
+        self.assertFalse(state_exists)
+        self.assertEqual(outcome["applied"][0]["target"], "auto")
+
+    def test_i915_rc6_is_disabled_only_when_writable_and_baseline_is_kept(self):
+        snapshot = {
+            "devices": [{
+                "card": "card1", "pci_address": "0000:00:02.0",
+                "driver": "i915", "runtime_power": {"control": "auto"},
+                "legacy_frequency": {"rc6_enabled": 7, "rc6_write_supported": True},
+            }],
+        }
+        with tempfile.TemporaryDirectory() as tmp, \\
+             mock.patch.object(service, "MAX_PERFORMANCE_STATE_PATH", Path(tmp) / "baseline.json"), \\
+             mock.patch.object(service.kernel, "apply_runtime_power_control"), \\
+             mock.patch.object(service.kernel, "resolve_i915_card_path", return_value=Path("/sys/class/drm/card1")), \\
+             mock.patch.object(service.kernel, "apply_i915_rc6_enabled") as rc6:
+            outcome = service.apply_max_performance_controls(snapshot)
+            baseline = json.loads((Path(tmp) / "baseline.json").read_text(encoding="utf-8"))
+
+        rc6.assert_called_once_with(Path("/sys/class/drm/card1"), 0)
+        self.assertTrue(any(item["type"] == "i915-rc6" and item["target"] == 0
+                            for item in outcome["applied"]))
+        self.assertEqual(baseline["devices"]["0000:00:02.0"]["rc6_enabled"], 7)
+
     def test_frequency_action_rejects_drm_card_pci_reassignment(self):
         action = {
             "type": "xe-frequency", "card": "card0",
