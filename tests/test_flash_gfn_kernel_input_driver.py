@@ -229,6 +229,14 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.source.lower())
 
+    def test_trigger_inversion_preserves_full_analog_range_instead_of_clamping_to_zero(self):
+        start = self.source.index("static void flash_report_axis")
+        end = self.source.index("static void __flash_resync_virtual_state_locked", start)
+        mapping = self.source[start:end]
+        self.assertIn("if (kind == FLASH_AXIS_TRIGGER)", mapping)
+        self.assertIn("result = 255 - result", mapping)
+        self.assertIn("result = -result", mapping)
+
     def test_right_stick_and_both_analog_triggers_are_mapped_together(self):
         start = self.source.index("static void flash_build_default_axes")
         end = self.source.index("static bool flash_supported_button", start)
