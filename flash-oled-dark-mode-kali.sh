@@ -3117,6 +3117,7 @@ install_windows10_shell_apps() {
     "flash_windows10_snipping_tool.py|FLASH_WINDOWS10_SNIPPING_TOOL_V1"
     "flash_windows10_shortcuts.py|FLASH_WINDOWS10_SHORTCUT_MANAGER_V1"
     "flash_windows10_task_view.py|FLASH_WINDOWS10_TASK_VIEW_V1"
+    "flash_windows10_start.py|FLASH_WINDOWS10_START_MENU_V1"
   )
 
   command -v python3 >/dev/null 2>&1 || {
@@ -3223,6 +3224,7 @@ EOF
   write_wrapper flash-snipping-tool flash_windows10_snipping_tool.py || true
   write_wrapper flash-windows10-experience flash_windows10_shortcuts.py || true
   write_wrapper flash-task-view flash_windows10_task_view.py || true
+  write_wrapper flash-start-menu flash_windows10_start.py || true
 
   write_desktop_entry() {
     local desktop_id="$1" name="$2" comment="$3" command_name="$4"
@@ -3447,7 +3449,7 @@ Version=1.0
 Type=Application
 Name=Start
 Comment=Open the Windows 10 Start menu
-Exec=$start_exec
+Exec=flash-start-menu
 Icon=start-here
 Terminal=false
 Categories=System;
@@ -3701,75 +3703,19 @@ stop_windows10_tint2_taskbar() {
 
 apply_xfce_windows10_taskbar() {
   command -v xfconf-query >/dev/null 2>&1 || {
-    warn "xfconf-query is unavailable; the Windows 10 taskbar could not be configured."
+    warn "xfconf-query is unavailable; the Xfce Start-menu appearance cannot be configured."
     return 0
   }
-  local panel_id plugin_id plugin_type primary_panel="" panel_plugins
-  local -a panel_ids=()
-  mapfile -t panel_ids < <(xfce_panel_ids)
-  if (("${#panel_ids[@]}" == 0)); then
-    warn "No Xfce panel IDs were found; no taskbar geometry was changed."
-    return 0
-  fi
 
-  # When a session has no supported Start menu, ask Xfce to append its installed
-  # Whisker plug-in. Existing plug-in IDs/order are never rewritten by FLASH.
-  if [[ -z "$(xfce_menu_plugins)" ]] && command -v xfce4-panel >/dev/null 2>&1; then
-    if xfce4-panel --add=whiskermenu >/dev/null 2>&1; then
-      apply_windows10_start_menu
-    else
-      warn "Could not add the Whisker Start-menu plug-in automatically."
-    fi
+  # Preserve the Xfce panel and all of its plug-ins. Tint2 becomes the visible
+  # taskbar, so no geometry or plug-in arrays are changed on the hidden panel.
+  # Existing Whisker/Applications Menu settings are retained for rollback and
+  # receive the matching white/blue Start icon when such a plug-in exists.
+  if [[ -n "$(xfce_menu_plugins)" ]]; then
+    apply_windows10_start_menu
   fi
-
-  # Put the panel containing the Start menu at the bottom. If no supported menu
-  # plug-in is available, style the first detected panel without assuming panel-1.
-  while IFS='|' read -r plugin_id plugin_type; do
-    [[ -n "$plugin_id" ]] || continue
-    for panel_id in "${panel_ids[@]}"; do
-      panel_plugins="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/plugin-ids" 2>/dev/null || true)"
-      if printf '%s\n' "$panel_plugins" | grep -Eq "^[[:space:]]*[0-9]+[[:space:]]*=[[:space:]]*${plugin_id}[[:space:]]*$"; then
-        primary_panel="$panel_id"
-        break 2
-      fi
-    done
-  done < <(xfce_menu_plugins)
-  if [[ -z "$primary_panel" ]]; then
-    primary_panel="${panel_ids[0]}"
-    warn "No Whisker/Applications Menu plug-in was detected; the first Xfce panel will be styled as the taskbar without a Start button."
-  fi
-
-  for panel_id in "${panel_ids[@]}"; do
-    if [[ "$panel_id" == "$primary_panel" ]]; then
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/position" "$WINDOWS10_TASKBAR_POSITION" string ||
-        warn "Could not move Xfce panel $panel_id to the bottom."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/length" 100 uint ||
-        warn "Could not set the Windows 10 taskbar to full width."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/length-adjust" false bool ||
-        warn "Could not disable automatic taskbar length adjustment."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/size" "$WINDOWS10_TASKBAR_SIZE" uint ||
-        warn "Could not set the Windows 10 taskbar height."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/icon-size" "$WINDOWS10_TASKBAR_ICON_SIZE" uint ||
-        warn "Could not set Windows 10 taskbar icon sizing."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/position-locked" true bool ||
-        warn "Could not lock the Windows 10 taskbar position."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/autohide-behavior" 0 uint ||
-        warn "Could not keep the Windows 10 taskbar visible."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/enter-opacity" 100 uint ||
-        warn "Could not set taskbar opacity."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/leave-opacity" 100 uint ||
-        warn "Could not set taskbar opacity."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/span-monitors" true bool ||
-        warn "Could not span the taskbar across monitors."
-    else
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/autohide-behavior" 2 uint ||
-        warn "Could not auto-hide additional Xfce panel $panel_id."
-    fi
-  done
-  info "Existing Xfce panel geometry is backed up; its plug-in inventory and order remain preserved."
   write_windows10_tint2_taskbar
 }
-
 write_windows10_light_oled_shell() {
   local target style_tmp theme
   # FLASH_WINDOWS10_LIGHT_OLED: GTK and Qt classic desktop skin.
