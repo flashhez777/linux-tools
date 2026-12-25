@@ -47,10 +47,14 @@ BTN_TRIGGER_HAPPY1 = 0x2C0
 
 ABS_X, ABS_Y, ABS_Z = 0, 1, 2
 ABS_RX, ABS_RY, ABS_RZ = 3, 4, 5
+ABS_THROTTLE, ABS_RUDDER, ABS_WHEEL = 6, 7, 8
 ABS_GAS, ABS_BRAKE = 9, 10
 ABS_HAT0X, ABS_HAT0Y = 16, 17
+ABS_HAT_PAIRS = ((16, 17), (18, 19), (20, 21), (22, 23))
 ABS_CODES = (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y)
 ABS_COUNT = 0x40
+BTN_0, BTN_9 = 0x100, 0x109
+BTN_JOYSTICK, BTN_DEAD = 0x120, 0x12F
 KEY_COUNT = 0x300
 EV_COUNT = 0x20
 
@@ -87,7 +91,13 @@ HID_REPORT_DESCRIPTOR = bytes((
     0x09,0x11, 0x09,0x12, 0x09,0x13, 0x09,0x14,
     0x75,0x01, 0x95,0x0F, 0x81,0x02,
     0x75,0x01, 0x95,0x01, 0x81,0x03,
-    0x05,0x01, 0x09,0x39, 0x15,0x00, 0x25,0x08,
+    # Generic Desktop D-pad usages map to BTN_DPAD_UP/DOWN/RIGHT/LEFT in
+    # Linux hid-input. Keep these discrete for Chromium/SDL even when a
+    # physical controller reports a hat switch instead of EV_KEY directions.
+    0x05,0x01, 0x09,0x90, 0x09,0x91, 0x09,0x92, 0x09,0x93,
+    0x15,0x00, 0x25,0x01, 0x75,0x01, 0x95,0x04, 0x81,0x02,
+    0x75,0x04, 0x95,0x01, 0x81,0x03,
+    0x09,0x39, 0x15,0x00, 0x25,0x08,
     0x35,0x00, 0x46,0x3B,0x01, 0x65,0x14,
     0x75,0x04, 0x95,0x01, 0x81,0x42,
     0x75,0x04, 0x95,0x01, 0x81,0x03,
@@ -202,6 +212,12 @@ def _normalise_trigger(value: int, minimum: int, maximum: int) -> int:
     if maximum <= minimum:
         return 0
     value = max(minimum, min(maximum, value))
+    if minimum < 0 < maximum:
+        # Signed trigger axes rest at their midpoint; do not report half-press.
+        center = (minimum + maximum + 1) // 2
+        if value <= center:
+            return 0
+        return max(0, min(255, (value - center) * 255 // max(1, maximum - center)))
     return max(0, min(255, (value - minimum) * 255 // (maximum - minimum)))
 
 
@@ -227,39 +243,88 @@ def _axis_kind(target: int) -> str:
 
 
 def _default_axis_map(abs_info: dict[int, tuple[int, int, int]]) -> dict[int, int]:
+    """Build a conservative standard-gamepad map from common Linux ABS layouts."""
     mapped: dict[int, int] = {}
-    if ABS_X in abs_info:
-        mapped[ABS_X] = ABS_X
-    if ABS_Y in abs_info:
-        mapped[ABS_Y] = ABS_Y
-    has_right = ABS_RX in abs_info and ABS_RY in abs_info
-    if has_right:
-        mapped[ABS_RX] = ABS_RX
-        mapped[ABS_RY] = ABS_RY
-    elif (ABS_Z in abs_info and ABS_RZ in abs_info and
-          abs_info[ABS_Z][0] < 0 < abs_info[ABS_Z][1] and
-          abs_info[ABS_RZ][0] < 0 < abs_info[ABS_RZ][1]):
-        mapped[ABS_Z] = ABS_RX
-        mapped[ABS_RZ] = ABS_RY
-    if ABS_Z in abs_info and ABS_Z not in mapped:
-        mapped[ABS_Z] = ABS_Z
-    if ABS_RZ in abs_info and ABS_RZ not in mapped:
-        mapped[ABS_RZ] = ABS_RZ
-    if ABS_Z not in mapped and ABS_BRAKE in abs_info:
-        mapped[ABS_BRAKE] = ABS_Z
-    if ABS_RZ not in mapped and ABS_GAS in abs_info:
-        mapped[ABS_GAS] = ABS_RZ
-    if ABS_HAT0X in abs_info:
-        mapped[ABS_HAT0X] = ABS_HAT0X
-    if ABS_HAT0Y in abs_info:
-        mapped[ABS_HAT0Y] = ABS_HAT0Y
+
+    def assign(source: int, target: int) -> bool:
+        if source not in abs_info or source in mapped or target in mapped.values():
+            return False
+        mapped[source] = target
+        return True
+
+    def centered(code: int) -> bool:
+        return code in abs_info and abs_info[code][0] < 0 < abs_info[code][1]
+
+    # Keep canonical Linux gamepad axes whenever the driver supplies them.
+    assign(ABS_X, ABS_X)
+    assign(ABS_Y, ABS_Y)
+
+    # Some generic pads publish their primary stick as RX/RY or rudder/throttle.
+    if ABS_X not in mapped.values() or ABS_Y not in mapped.values():
+        for first, second in ((ABS_RX, ABS_RY), (ABS_RUDDER, ABS_THROTTLE)):
+            if centered(first) and centered(second):
+                assign(first, ABS_X)
+                assign(second, ABS_Y)
+                break
+
+    # Right stick: prefer RX/RY; some drivers instead use bipolar Z/RZ.
+    if ABS_RX in abs_info and ABS_RY in abs_info:
+        assign(ABS_RX, ABS_RX)
+        assign(ABS_RY, ABS_RY)
+    elif (ABS_Z in abs_info and ABS_RZ in abs_info
+          and centered(ABS_Z) and centered(ABS_RZ)):
+        assign(ABS_Z, ABS_RX)
+        assign(ABS_RZ, ABS_RY)
+
+    # Trigger and pedal-style controls. A target is assigned only once.
+    for target, candidates in (
+        (ABS_Z, (ABS_Z, ABS_BRAKE, ABS_GAS, ABS_THROTTLE, ABS_RUDDER, ABS_WHEEL)),
+        (ABS_RZ, (ABS_RZ, ABS_GAS, ABS_BRAKE, ABS_THROTTLE, ABS_RUDDER, ABS_WHEEL)),
+    ):
+        if target not in mapped.values():
+            for source in candidates:
+                if assign(source, target):
+                    break
+
+    # Use the first available physical hat pair, including HAT1..HAT3.
+    for source_x, source_y in ABS_HAT_PAIRS:
+        if source_x in abs_info or source_y in abs_info:
+            assign(source_x, ABS_HAT0X)
+            assign(source_y, ABS_HAT0Y)
+            break
     return mapped
+
+
+def _is_supported_source_button(code: int) -> bool:
+    return (
+        code in BUTTON_INDEX
+        or code in DPAD_CODES
+        or BTN_0 <= code <= BTN_9
+        or BTN_JOYSTICK <= code <= BTN_DEAD
+        or BTN_TRIGGER_HAPPY1 <= code <= BTN_TRIGGER_HAPPY1 + 39
+    )
+
+
+def _has_gamepad_capabilities(key_bits: bytes | bytearray,
+                              abs_bits: bytes | bytearray) -> bool:
+    """Accept standard gamepads and generic joystick/DirectInput button layouts."""
+    if _has_bit(key_bits, BTN_GAMEPAD):
+        return True
+    button_count = sum(
+        1 for code in range(KEY_COUNT)
+        if _has_bit(key_bits, code) and _is_supported_source_button(code)
+    )
+    has_axes = any(_has_bit(abs_bits, code) for code in (
+        ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_THROTTLE,
+        ABS_RUDDER, ABS_WHEEL, ABS_GAS, ABS_BRAKE, *range(ABS_HAT0X, 24)
+    ))
+    return button_count >= 4 and has_axes
 
 
 def _valid_profile(profile: Any) -> dict[str, Any]:
     if not isinstance(profile, dict):
         profile = {}
-    allowed = {"button_map", "axis_map", "deadzone", "invert_axes"}
+    allowed = {"button_map", "axis_map", "deadzone", "invert_axes", "preset", "mode"}
     if set(profile) - allowed:
         raise ValueError(f"Unknown profile fields: {sorted(set(profile) - allowed)}")
     button_map = profile.get("button_map", {})
@@ -285,6 +350,12 @@ def _valid_profile(profile: Any) -> dict[str, Any]:
         raise ValueError("axis_map targets must be supported gamepad axes.")
     if any(not str(item).isdigit() for item in invert):
         raise ValueError("invert_axes must contain decimal Linux event codes.")
+    preset = profile.get("preset", "auto")
+    mode = profile.get("mode", "auto")
+    if preset not in ("auto", "xbox", "ps4", "ps5", "generic"):
+        raise ValueError("preset must be auto, xbox, ps4, ps5 or generic.")
+    if mode not in ("auto", "xinput", "directinput"):
+        raise ValueError("mode must be auto, xinput or directinput.")
     dz = profile.get("deadzone", 0.03)
     if isinstance(dz, bool) or not isinstance(dz, (int, float)):
         raise ValueError("deadzone must be a number from 0 to 25 percent.")
@@ -298,6 +369,8 @@ def _valid_profile(profile: Any) -> dict[str, Any]:
         "axis_map": clean_map(axis_map, "axis_map"),
         "invert_axes": {int(item) for item in invert},
         "deadzone": int(round(dz)),
+        "preset": preset,
+        "mode": mode,
     }
 
 
@@ -368,8 +441,8 @@ class Controller:
         self.family = self._family()
         self.key_bits = _get_bits(self.fd, EV_KEY, (KEY_COUNT + 7) // 8)
         self.abs_bits = _get_bits(self.fd, EV_ABS, (ABS_COUNT + 7) // 8)
-        if not _has_bit(self.key_bits, BTN_GAMEPAD):
-            raise ValueError("not a gamepad")
+        if not _has_gamepad_capabilities(self.key_bits, self.abs_bits):
+            raise ValueError("input node does not expose a supported gamepad/joystick control layout")
         for code in range(ABS_COUNT):
             if _has_bit(self.abs_bits, code):
                 raw = bytearray(ABSINFO_STRUCT.size)
@@ -377,13 +450,6 @@ class Controller:
                 value, minimum, maximum, _fuzz, _flat, _resolution = ABSINFO_STRUCT.unpack(raw)
                 self.abs_info[code] = (minimum, maximum, value)
                 self.axes[code] = value
-        key_state = bytearray((KEY_COUNT + 7) // 8)
-        try:
-            fcntl.ioctl(self.fd, _ev_iocgkey(len(key_state)), key_state, True)
-            self.keys = {code for code in range(KEY_COUNT) if _has_bit(key_state, code)}
-        except OSError:
-            pass
-
         # Grab only after capability discovery succeeds; once this succeeds,
         # every subsequent failure is covered by __init__'s close() path.
         fcntl.ioctl(self.fd, _iow(0x90, 4), bytearray(struct.pack("=i", 1)), True)
@@ -413,18 +479,55 @@ class Controller:
             self.set_profile({"deadzone": 0.03 if self.family != "generic" else 0.04})
 
     def _family(self) -> str:
-        if self.vendor == 0x054C and self.product in SONY_PRODUCTS:
-            if self.product == 0x0DF2:
+        name = self.name.lower()
+        if self.vendor == 0x054C or any(tag in name for tag in ("dualshock", "dualsense", "playstation")):
+            if self.product == 0x0DF2 or "edge" in name:
                 return "dualsense-edge"
-            if self.product == 0x0CE6:
+            if self.product == 0x0CE6 or "dualsense" in name or "ps5" in name:
                 return "dualsense"
             return "dualshock4"
-        if self.vendor == 0x045E or "xbox" in self.name.lower():
+        if self.vendor == 0x045E or any(tag in name for tag in ("xbox", "x-box")):
             return "xbox"
         return "generic"
 
+    def _detected_preset(self) -> str:
+        if self.family == "xbox":
+            return "xbox"
+        if self.family in ("dualsense", "dualsense-edge"):
+            return "ps5"
+        if self.family == "dualshock4":
+            return "ps4"
+        return "generic"
+
+    def _effective_preset(self, profile: dict[str, Any]) -> str:
+        preset = profile.get("preset", "auto")
+        return self._detected_preset() if preset == "auto" else preset
+
+    def _resync_physical_state(self) -> None:
+        """Re-read physical key/axis state after EVIOCGRAB or SYN_DROPPED."""
+        key_state = bytearray((KEY_COUNT + 7) // 8)
+        fcntl.ioctl(self.fd, _ev_iocgkey(len(key_state)), key_state, True)
+        self.keys = {
+            code for code in range(KEY_COUNT)
+            if _has_bit(key_state, code) and _is_supported_source_button(code)
+        }
+        for code in list(self.abs_info):
+            raw = bytearray(ABSINFO_STRUCT.size)
+            try:
+                fcntl.ioctl(self.fd, _ev_iocgabs(code), raw, True)
+            except OSError:
+                continue
+            value, minimum, maximum, _fuzz, _flat, _resolution = ABSINFO_STRUCT.unpack(raw)
+            self.abs_info[code] = (minimum, maximum, value)
+            self.axes[code] = value
+
     def prepare_profile(self, value: Any) -> dict[str, Any]:
         profile = _valid_profile(value or {})
+        if profile["preset"] == "auto":
+            profile["preset"] = self._detected_preset()
+        if profile["mode"] == "auto":
+            # Use canonical XInput-order mapping for GeForce NOW by default.
+            profile["mode"] = "xinput"
         self._validate_profile_for_controller(profile)
         return profile
 
