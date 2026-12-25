@@ -48,12 +48,14 @@ class AnimatedWallpaperTests(unittest.TestCase):
         self.assertIn("FULLSCREEN", self.backend)
         self.assertIn("MAXIMIZED_VERT", self.backend)
 
-    def test_xfce_uses_native_static_wallpaper_instead_of_the_transparency_overlay(self):
+    def test_xfce_animated_wallpaper_uses_picom_backed_transparent_desktop_layer(self):
         self.assertIn("is_xfce_session()", self.source)
         self.assertIn("restore_xfce_desktop", self.source)
-        self.assertIn("if is_xfce_session; then", self.source)
-        self.assertIn("native Xfce static wallpaper", self.source)
-        self.assertIn("Xfce animation overlay has been disabled by FLASH", self.backend)
+        self.assertIn("picom", self.backend)
+        self.assertIn("xfwm4", self.backend)
+        self.assertNotIn("Xfce animation overlay has been disabled by FLASH", self.backend)
+        self.assertNotIn("native Xfce static wallpaper; the Xfce animation overlay has been disabled", self.source)
+        self.assertIn("startup on", self.source)
 
     def test_lowpaper_detects_xfce_without_xdg_current_desktop(self):
         self.assertIn("XDG_SESSION_DESKTOP", self.backend)
