@@ -232,6 +232,19 @@ function Get-CurrentHomeActivity {
     return ''
 }
 
+function Get-PackageHomeActivity {
+    param([Parameter(Mandatory = $true)][string]$Package)
+    $raw = Invoke-Adb -Arguments @(
+        'shell', 'cmd', 'package', 'resolve-activity', '--brief',
+        '-a', 'android.intent.action.MAIN',
+        '-c', 'android.intent.category.HOME',
+        '-p', $Package
+    ) -AllowFailure
+    $match = [Regex]::Match($raw, '(?m)^([A-Za-z0-9._]+/[A-Za-z0-9.$_]+)\s*$')
+    if ($match.Success) { return $match.Groups[1].Value }
+    return ''
+}
+
 function Save-FirstRunBackup {
     if (Test-Path -LiteralPath $script:BackupPath -PathType Leaf) {
         Write-Info "Preserving the original first-run backup: $script:BackupPath"
@@ -328,7 +341,11 @@ function Install-Windows10Launcher {
     }
     Write-Ok 'Windows 10 launcher APK installed through authorized ADB.'
 
-    $homeOutput = Invoke-Adb -Arguments @('shell', 'cmd', 'package', 'set-home-activity', $script:LauncherPackage)
+    $homeComponent = Get-PackageHomeActivity -Package $script:LauncherPackage
+    if ([string]::IsNullOrWhiteSpace($homeComponent)) {
+        throw 'Android could not resolve the FLASH launcher HOME activity component.'
+    }
+    $homeOutput = Invoke-Adb -Arguments @('shell', 'cmd', 'package', 'set-home-activity', $homeComponent)
     if ($homeOutput -notmatch '(?i)success') {
         throw "Android could not set the launcher as the default Home app: $homeOutput"
     }
