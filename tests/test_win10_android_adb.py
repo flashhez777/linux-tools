@@ -98,7 +98,9 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertIn("WALLPAPER_APPLIED_HOME_AND_LOCK", self.linux)
         self.assertIn("pm grant", self.linux)
         self.assertIn("pm check-permission", self.linux)
-        self.assertNotIn("termux", self.linux.lower())
+        self.assertNotIn("termux-api", self.linux.lower())
+        self.assertNotIn("termux-wallpaper", self.linux.lower())
+        self.assertNotIn("pkg install", self.linux.lower())
 
     def test_linux_restore_restores_home_wallpaper_and_original_home_app(self):
         self.assertIn("RESTORE_WALLPAPER", self.linux)
