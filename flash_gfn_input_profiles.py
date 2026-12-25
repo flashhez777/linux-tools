@@ -51,6 +51,10 @@ def load_config(path: str | Path = CONFIG_PATH) -> dict[str, Any]:
         for source, target in list(button_map.items()) + list(axis_map.items()):
             if not str(source).isdigit() or not str(target).isdigit():
                 raise ValueError(f"Controller profile {profile_id} mappings must use decimal Linux event codes.")
+        if len({int(value) for value in button_map.values()}) != len(button_map):
+            raise ValueError(f"Controller profile {profile_id} button_map targets must be unique.")
+        if len({int(value) for value in axis_map.values()}) != len(axis_map):
+            raise ValueError(f"Controller profile {profile_id} axis_map targets must be unique.")
         if any(not str(code).isdigit() for code in invert_axes):
             raise ValueError(f"Controller profile {profile_id} invert_axes must contain decimal event codes.")
         deadzone = float(entry.get("deadzone", 0.04))
