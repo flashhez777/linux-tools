@@ -289,7 +289,7 @@ target_files() {
     printf '.config/xfce4/panel/%s\n' "${legacy_whisker_file##*/}"
   done
   if [[ "$WINDOWS10_STARTUP_SOUND_AUTOSTART" == "$HOME/"* ]]; then
-    printf '%s\\n' "${WINDOWS10_STARTUP_SOUND_AUTOSTART#"$HOME"/}"
+    printf '%s\n' "${WINDOWS10_STARTUP_SOUND_AUTOSTART#"$HOME"/}"
   fi
 
 }
@@ -871,11 +871,16 @@ install_windows10_icon_base() {
     rm -rf -- "$temporary"
     return 1
   }
-  if ! tar -tzf "$archive" | awk 'BEGIN { bad=0 } /^\\// { bad=1 } /(^|\\/)\\.\\.?($|\\/)/ { bad=1 } END { exit bad }'; then
-    warn "The icon archive contains an absolute or traversal path; refusing extraction."
-    rm -rf -- "$temporary"
-    return 1
-  fi
+  local archive_entry
+  while IFS= read -r archive_entry; do
+    case "$archive_entry" in
+      /*|..|../*|*/../*|*/..)
+        warn "The icon archive contains an absolute or traversal path; refusing extraction."
+        rm -rf -- "$temporary"
+        return 1
+        ;;
+    esac
+  done < <(tar -tzf "$archive")
   tar -xzf "$archive" -C "$temporary" || {
     warn "Could not extract the pinned icon theme archive."
     rm -rf -- "$temporary"
@@ -953,71 +958,42 @@ install_windows10_icon_base() {
 
 write_windows10_icon_theme() {
   local root="$HOME/.local/share/icons/$WINDOWS10_ICON_THEME"
-  local name kind group target
+  local name kind group target icon_dir full_base=false
+
   if [[ -L "$root" || -L "$root/index.theme" ]]; then
     warn "Refusing to overwrite a symbolic-link Windows 10 icon theme path: $root"
     return 0
   fi
-  for group in actions animations apps categories devices emblems emotes mimes places preferences status scalable; do
-    if [[ -L "$root/$group" ]]; then
-      warn "Refusing to write icons through a symbolic-link directory: $root/$group"
-      return 0
-    fi
-  done
   install -d -m 0755 "$root"
-  if ! install_windows10_icon_base "$root"; then
-    warn "Full icon download was unavailable; retaining FLASH's built-in Windows 10 SVG fallback."
+
+  if install_windows10_icon_base "$root"; then
+    full_base=true
+  else
+    warn "The pinned GPL icon base is unavailable; installing the built-in FLASH SVG fallback."
   fi
 
-  for group in actions apps categories devices mimetypes places status; do
-    install -d -m 0755 "$root/scalable/$group"
-  done
-
-  if [[ -f "$root/index.theme" ]]; then
-    if ! grep -Fq 'scalable/actions' "$root/index.theme"; then
-      sed -i '/^Directories=/ s/$/,scalable\/actions,scalable\/apps,scalable\/categories,scalable\/devices,scalable\/mimetypes,scalable\/places,scalable\/status/' "$root/index.theme"
-    fi
+  if [[ "$full_base" == true ]]; then
+    # Keep the upstream full index.theme and all of its icon entries.
+    for icon_dir in apps/scalable places/scalable devices/scalable mimes/scalable actions/symbolic status/symbolic; do
+      if [[ -L "$root/$icon_dir" ]]; then
+        warn "Refusing to write through a symbolic-link icon directory: $root/$icon_dir"
+        return 0
+      fi
+      install -d -m 0755 "$root/$icon_dir"
+    done
   else
+    for group in actions apps categories devices mimetypes places status; do
+      if [[ -L "$root/scalable/$group" ]]; then
+        warn "Refusing to write icons through a symbolic-link directory: $root/scalable/$group"
+        return 0
+      fi
+      install -d -m 0755 "$root/scalable/$group"
+    done
     cat > "$root/index.theme" <<'WINDOWS10ICONFALLBACK'
 [Icon Theme]
 Name=FLASH Windows 10 Light
 Comment=FLASH Windows 10 SVG fallback icon theme
 Inherits=hicolor
-Directories=scalable/actions,scalable/apps,scalable/categories,scalable/devices,scalable/mimetypes,scalable/places,scalable/status
-WINDOWS10ICONFALLBACK
-  fi
-  for group in actions apps categories devices mimetypes places status; do
-    if ! grep -Fqx "[scalable/$group]" "$root/index.theme"; then
-      cat >> "$root/index.theme" <<EOF
-[scalable/$group]
-Context=$(case "$group" in actions) printf Actions ;; apps) printf Applications ;; categories) printf Categories ;; devices) printf Devices ;; mimetypes) printf MimeTypes ;; places) printf Places ;; status) printf Status ;; esac)
-Size=64
-Type=Scalable
-MinSize=16
-MaxSize=256
-
-EOF
-    fi
-  done
-  if [[ -L "$root" || -L "$root/scalable" || -L "$root/index.theme" ]]; then
-    warn "Refusing to overwrite a symbolic-link Windows 10 icon theme path: $root"
-    return 0
-  fi
-  for group in actions apps categories devices mimetypes places status; do
-    if [[ -L "$root/scalable/$group" ]]; then
-      warn "Refusing to write icons through a symbolic-link directory: $root/scalable/$group"
-      return 0
-    fi
-  done
-  install -d -m 0700 "$root"
-  for group in actions apps categories devices mimetypes places status; do
-    install -d -m 0755 "$root/scalable/$group"
-  done
-  cat > "$root/index.theme" <<'WINDOWS10ICONINDEX'
-[Icon Theme]
-Name=FLASH Windows 10 Light
-Comment=Original Windows 10 inspired Metro icon set
-Inherits=Adwaita,hicolor
 Directories=scalable/actions,scalable/apps,scalable/categories,scalable/devices,scalable/mimetypes,scalable/places,scalable/status
 
 [scalable/actions]
@@ -1068,13 +1044,32 @@ Size=64
 Type=Scalable
 MinSize=16
 MaxSize=256
-WINDOWS10ICONINDEX
+WINDOWS10ICONFALLBACK
+  fi
 
   while IFS='|' read -r name kind group; do
     [[ -n "$name" && -n "$kind" && -n "$group" ]] || continue
-    target="$root/scalable/$group/$name.svg"
+    if [[ "$full_base" == true ]]; then
+      case "$group" in
+        apps) icon_dir="$root/apps/scalable" ;;
+        places) icon_dir="$root/places/scalable" ;;
+        devices) icon_dir="$root/devices/scalable" ;;
+        mimetypes) icon_dir="$root/mimes/scalable" ;;
+        actions) icon_dir="$root/actions/symbolic" ;;
+        status) icon_dir="$root/status/symbolic" ;;
+        *) warn "Skipping an unsupported full-theme icon context: $group"; continue ;;
+      esac
+    else
+      icon_dir="$root/scalable/$group"
+    fi
+
+    target="$icon_dir/$name.svg"
+    if [[ -L "$target" ]]; then
+      warn "Skipping an existing symbolic-link icon alias: $target"
+      continue
+    fi
     write_windows10_svg_icon "$target" "$kind"
-    chmod 0644 "$target"
+    [[ -f "$target" && ! -L "$target" ]] && chmod 0644 "$target"
   done <<'WINDOWS10ICONLIST'
 start-here|start|apps
 xfce4-whiskermenu|start|apps
@@ -1119,11 +1114,16 @@ system-shutdown|settings|actions
 system-reboot|settings|actions
 user-available|document|status
 WINDOWS10ICONLIST
+
   if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f -t "$root" >/dev/null 2>&1 ||
       warn "The Windows 10 icon theme was written, but GTK's icon cache could not be refreshed."
   fi
-  info "Full FLASH Windows 10 icon theme installed at $root."
+  if [[ "$full_base" == true ]]; then
+    info "Full FLASH Windows 10 icon theme installed; upstream icon index and categories were preserved."
+  else
+    info "FLASH Windows 10 fallback icon theme installed at $root."
+  fi
 }
 
 find_windows_media_dir() {
@@ -1205,7 +1205,6 @@ Windows Logoff.wav|desktop-logout
 Windows Shutdown.wav|system-shutdown
 Windows Navigation Start.wav|button-pressed
 Windows Navigation Start.wav|window-inactive-click
-Windows Navigation Start.wav|x-thunar-navigation
 Windows Error.wav|dialog-error
 Windows Critical Stop.wav|dialog-error
 Windows Exclamation.wav|dialog-warning
