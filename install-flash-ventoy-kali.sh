@@ -41,7 +41,10 @@ Default action:
   status   Show the installed Ventoy release and launcher state.
   help     Show this help.
 
-Run as your normal desktop user, NOT with sudo.
+Run from your normal desktop account. A sudo-originated root terminal is
+re-executed as its original desktop user so shortcuts are created in the right
+home directory. Direct root sessions without an identifiable desktop user are
+refused. From a direct root login, run `flash-root-terminal user-shell` first.
 
 USB safety:
   This installer only installs the Ventoy application on the Linux system.
@@ -50,8 +53,32 @@ USB safety:
 USAGE
 }
 
+run_as_desktop_user_if_root() {
+  [[ "$(id -u)" -eq 0 ]] || return 0
+
+  local original_uid="${SUDO_UID:-}"
+  local original_user="${SUDO_USER:-}"
+  local passwd_record original_home resolved_user
+
+  [[ -n "$original_uid" && "$original_uid" =~ ^[1-9][0-9]*$ && -n "$original_user" && "$original_user" != root ]] ||
+    fail 'A direct root session has no identifiable desktop user. Open a normal-user shell with flash-root-terminal user-shell, then run this installer.'
+  command -v runuser >/dev/null 2>&1 || fail 'runuser is required to safely hand off from the root-default terminal.'
+  command -v getent >/dev/null 2>&1 || fail 'getent is required to identify the original desktop account.'
+
+  passwd_record="$(getent passwd "$original_uid" || true)"
+  [[ -n "$passwd_record" ]] || fail "Could not resolve the originating desktop UID ${original_uid}."
+  IFS=: read -r resolved_user _ _ _ _ original_home _ <<< "$passwd_record"
+  [[ "$resolved_user" == "$original_user" && -n "$original_home" && "$original_home" == /* && "$original_home" != /root ]] ||
+    fail 'The originating sudo account does not resolve to a safe desktop-user home directory.'
+
+  log "Root-default terminal detected; continuing as desktop user ${resolved_user}."
+  exec runuser --user "$resolved_user" --preserve-environment -- \
+    env HOME="$original_home" USER="$resolved_user" LOGNAME="$resolved_user" \
+    bash "$0" "$@"
+}
+
 require_user() {
-  [[ "$(id -u)" -ne 0 ]] || fail 'Run as your normal desktop user, not with sudo.'
+  [[ "$(id -u)" -ne 0 ]] || fail 'Run from a normal desktop-user session.'
   [[ -n "${HOME:-}" && "$HOME" != /root ]] || fail 'A normal desktop-user HOME directory is required.'
 }
 
@@ -418,11 +445,13 @@ main() {
       return 0
       ;;
     status)
+      run_as_desktop_user_if_root "$@"
       require_user
       show_status
       return
       ;;
     install)
+      run_as_desktop_user_if_root "$@"
       ;;
     *)
       usage >&2
