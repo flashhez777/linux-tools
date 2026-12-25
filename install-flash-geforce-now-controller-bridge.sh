@@ -239,7 +239,14 @@ if ! sudo modprobe "$MODULE_NAME"; then
     fail "Kernel rejected flash_gfn_input. Check: journalctl -k -b | tail -n 80"
 fi
 
-sudo modprobe joydev || fail "Could not load joydev, which Chromium uses for Linux Gamepad API enumeration. Check CONFIG_INPUT_JOYDEV in the running kernel."
+if ! sudo modprobe joydev; then
+    sudo rm -f -- "$MODULES_LOAD_FILE"
+    sudo modprobe -r "$MODULE_NAME" >/dev/null 2>&1 || warn "Could not unload the FLASH handler after joydev failed."
+    if [ "$OLD_SERVICE_WAS_ACTIVE" -eq 1 ]; then
+        sudo systemctl enable --now flash-geforce-now-controller-bridge.service >/dev/null 2>&1 || true
+    fi
+    fail "Could not load joydev, which Chromium requires for Linux Gamepad API enumeration. Check CONFIG_INPUT_JOYDEV; the prior userspace bridge was restored when active."
+fi
 printf '%s\n%s\n' "$MODULE_NAME" "joydev" | sudo tee "$MODULES_LOAD_FILE" >/dev/null
 sudo chmod 0644 "$MODULES_LOAD_FILE"
 sudo udevadm control --reload-rules || fail "udev rule reload failed."
