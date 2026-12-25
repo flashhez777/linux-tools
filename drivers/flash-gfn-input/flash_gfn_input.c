@@ -362,14 +362,15 @@ static int flash_normalize_hat(int value, int minimum, int maximum)
 static unsigned int flash_default_button_target(
 	struct flash_gfn_state *state, unsigned int source_code)
 {
-	if (state->family == FLASH_PROFILE_DUALSHOCK4 ||
-	    state->family == FLASH_PROFILE_DUALSENSE ||
-	    state->family == FLASH_PROFILE_DUALSENSE_EDGE) {
+	if (state->family == FLASH_PROFILE_XBOX360) {
 		/*
-		 * Linux xpad reports Xbox X/Y in its native BTN_X/BTN_Y
-		 * positions (BTN_NORTH/BTN_WEST aliases). Sony reports Square
-		 * on BTN_WEST and Triangle on BTN_NORTH. Convert only Sony's
-		 * layout to the Xbox virtual pad's left/top X/Y positions.
+		 * Linux xpad emits physical Xbox X and Y using BTN_X/BTN_Y.
+		 * The UAPI aliases BTN_X to BTN_NORTH and BTN_Y to BTN_WEST,
+		 * while the canonical spatial Gamepad layout expects X on
+		 * BTN_WEST (left) and Y on BTN_NORTH (top). Swap xpad only.
+		 *
+		 * hid-playstation already reports Square as BTN_WEST and
+		 * Triangle as BTN_NORTH, so DualShock/DualSense pass through.
 		 */
 		if (source_code == BTN_NORTH)
 			return BTN_WEST;
