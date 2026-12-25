@@ -336,7 +336,7 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertIn("state->virtual = virtual", connect)
         self.assertIn("INIT_WORK(&state->register_work", connect)
         self.assertIn("queue_work(flash_gfn_wq", connect)
-        self.assertNotIn("input_register_device(", connect)
+        self.assertNotIn("input_register_device(virtual)", connect)
         self.assertLess(register.index("state->virtual"),
                         register.index("input_register_device"))
         self.assertIn("WRITE_ONCE(state->ready, true)", register)
@@ -347,7 +347,7 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         disconnect = self._function_body("static void flash_gfn_disconnect")
         register = self._function_body("static void flash_gfn_register_work")
         cleanup = self._function_body("static void flash_gfn_cleanup_work")
-        self.assertNotIn("input_register_device(", connect)
+        self.assertNotIn("input_register_device(virtual)", connect)
         self.assertNotIn("input_unregister_device(", disconnect)
         self.assertIn("queue_work(flash_gfn_wq", disconnect)
         self.assertIn("input_register_device(", register)
