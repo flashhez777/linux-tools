@@ -33,6 +33,13 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn('"$DESKTOP_COMMAND_PATH" apply --desktop auto --motion full --vblank auto', self.source)
         self.assertIn("Automatic desktop tuning completed", self.source)
 
+    def test_installer_installs_persistent_96dpi_override_and_restores_it(self):
+        self.assertIn('fetch_file "flash-kali-display-dpi.py"', self.source)
+        self.assertIn('INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"', self.source)
+        self.assertIn('"$DISPLAY_DPI_COMMAND_PATH" install --dpi 96', self.source)
+        self.assertIn('"$DISPLAY_DPI_COMMAND_PATH" restore', self.source)
+        self.assertIn("flash-kali-display-dpi status", self.source)
+
 
     def test_xfce_uses_static_wallpaper_and_skips_video_overlay_dependencies(self):
         self.assertIn("is_xfce_session()", self.source)
