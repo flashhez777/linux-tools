@@ -26,6 +26,7 @@ from typing import Any, Callable
 
 MARKER = "FLASH_HID_KERNEL_MANAGER_V1"
 DEVICE_NAME = "FLASH GeForce NOW HID Controller"
+KERNEL_GAMEPAD_NAME = "FLASH Steam Input Compatible Xbox 360 Gamepad"
 SYS_INPUT_ROOT = Path("/sys/class/input")
 SYS_USB_ROOT = Path("/sys/bus/usb/devices")
 SYS_MODULE_ROOT = Path("/sys/module")
@@ -268,7 +269,7 @@ def discover_gamepads(input_root: Path = SYS_INPUT_ROOT) -> list[dict[str, Any]]
             continue
 
         name = _read(device_path / "name") or _read(event_path / "device" / "name")
-        if not name or name == DEVICE_NAME or name.startswith("FLASH GeForce NOW HID"):
+        if not name or name in {DEVICE_NAME, KERNEL_GAMEPAD_NAME} or name.startswith("FLASH GeForce NOW HID"):
             continue
 
         key_bits = _parse_hex_bitmap(_read(device_path / "capabilities" / "key"))
@@ -436,14 +437,18 @@ def synchronize(
     controllers = discover_gamepads(input_root)
     handlers = _input_handler_status(handlers_path)
     uhid_present = uhid_path.exists()
+    kernel_gamepad_loaded = (module_root / "flash_gfn_gamepad").exists()
     required_ok = all(modules.get(name) != "unavailable" for name in REQUIRED_MODULES)
+    controller_route_ready = kernel_gamepad_loaded or uhid_present
     report: dict[str, Any] = {
         "schema": 1,
         "manager": MARKER,
         "generated_at": int(time.time()),
         "kernel_release": platform.release(),
-        "ready": bool(required_ok and handlers["evdev"] and handlers["joydev"]),
+        "ready": bool(required_ok and handlers["evdev"] and handlers["joydev"] and controller_route_ready),
         "uhid_device": uhid_present,
+        "flash_kernel_gamepad_loaded": kernel_gamepad_loaded,
+        "controller_route": "kernel" if kernel_gamepad_loaded else ("uhid" if uhid_present else "none"),
         "input_handlers": handlers,
         "modules": modules,
         "usb_device_count": len(usb_devices),
