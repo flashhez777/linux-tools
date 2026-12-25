@@ -97,7 +97,7 @@ class SessionOverrideTests(unittest.TestCase):
                 wrapper.parent.mkdir(parents=True)
                 MODULE.install_autostart()
             self.assertIn(MODULE.AUTOSTART_MARKER, wrapper.read_text(encoding="utf-8"))
-            self.assertIn("apply --quiet", wrapper.read_text(encoding="utf-8"))
+            self.assertIn("apply --dpi 96 --quiet", wrapper.read_text(encoding="utf-8"))
             self.assertIn(MODULE.AUTOSTART_MARKER, desktop.read_text(encoding="utf-8"))
             self.assertIn(str(wrapper), desktop.read_text(encoding="utf-8"))
             self.assertTrue(wrapper.stat().st_mode & 0o111)
@@ -118,6 +118,72 @@ class SessionOverrideTests(unittest.TestCase):
                 messages = MODULE.install_autostart()
             self.assertTrue(any("not FLASH-managed" in item for item in messages))
             self.assertEqual(desktop.read_text(encoding="utf-8"), "[Desktop Entry]\nName=My Startup\n")
+
+
+class KScreenTests(unittest.TestCase):
+    def test_parser_keeps_only_connected_enabled_and_valid_named_outputs(self):
+        payload = {
+            "outputs": [
+                {"name": "DP-1", "scale": 2.0, "connected": True, "enabled": True},
+                {"name": "HDMI-A-1", "scale": 1.5, "connected": True, "enabled": False},
+                {"name": "invalid output name", "scale": 2.0, "connected": True, "enabled": True},
+            ]
+        }
+        completed = MODULE.subprocess.CompletedProcess(
+            args=["kscreen-doctor", "--json"], returncode=0,
+            stdout=__import__("json").dumps(payload), stderr=""
+        )
+        with (
+            patch.dict(MODULE.os.environ, {"XDG_CURRENT_DESKTOP": "KDE Plasma"}),
+            patch.object(MODULE.shutil, "which", return_value="/usr/bin/kscreen-doctor"),
+            patch.object(MODULE, "run", return_value=completed),
+        ):
+            outputs = MODULE.kscreen_outputs()
+        self.assertEqual(outputs, [{"name": "DP-1", "scale": 2.0}])
+
+    def test_apply_sets_each_plasma_output_to_one_x_and_saves_original_scale(self):
+        state = MODULE.new_state()
+        completed = MODULE.subprocess.CompletedProcess(
+            args=["kscreen-doctor"], returncode=0, stdout="", stderr=""
+        )
+        with (
+            patch.object(MODULE.shutil, "which", return_value="/usr/bin/kscreen-doctor"),
+            patch.object(MODULE, "kscreen_outputs", return_value=[{"name": "DP-1", "scale": 2.0}]),
+            patch.object(MODULE, "run", return_value=completed) as run_mock,
+            patch.object(MODULE, "save_state"),
+        ):
+            messages = MODULE.apply_kscreen(state)
+        self.assertEqual(state["kscreen"]["DP-1"]["original"], 2.0)
+        self.assertEqual(state["kscreen"]["DP-1"]["applied"], 1.0)
+        self.assertEqual(run_mock.call_args.args[0], ["/usr/bin/kscreen-doctor", "output.DP-1.scale.1"])
+        self.assertTrue(any("100% scaling" in item for item in messages))
+
+    def test_restore_reverts_original_scale_only_if_current_scale_is_still_one_x(self):
+        state = MODULE.new_state()
+        state["kscreen"]["DP-1"] = {"original": 2.0, "applied": 1.0}
+        completed = MODULE.subprocess.CompletedProcess(
+            args=["kscreen-doctor"], returncode=0, stdout="", stderr=""
+        )
+        with (
+            patch.object(MODULE.shutil, "which", return_value="/usr/bin/kscreen-doctor"),
+            patch.object(MODULE, "kscreen_outputs", return_value=[{"name": "DP-1", "scale": 1.0}]),
+            patch.object(MODULE, "run", return_value=completed) as run_mock,
+        ):
+            messages = MODULE.restore_kscreen(state)
+        self.assertEqual(run_mock.call_args.args[0], ["/usr/bin/kscreen-doctor", "output.DP-1.scale.2"])
+        self.assertTrue(any("Restored KDE output DP-1" in item for item in messages))
+
+    def test_restore_preserves_a_plasma_scale_changed_by_the_user(self):
+        state = MODULE.new_state()
+        state["kscreen"]["DP-1"] = {"original": 2.0, "applied": 1.0}
+        with (
+            patch.object(MODULE.shutil, "which", return_value="/usr/bin/kscreen-doctor"),
+            patch.object(MODULE, "kscreen_outputs", return_value=[{"name": "DP-1", "scale": 1.5}]),
+            patch.object(MODULE, "run") as run_mock,
+        ):
+            messages = MODULE.restore_kscreen(state)
+        run_mock.assert_not_called()
+        self.assertTrue(any("Preserved KDE output DP-1" in item for item in messages))
 
 
 class RestoreOwnershipTests(unittest.TestCase):
