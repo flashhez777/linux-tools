@@ -889,6 +889,10 @@ winver
 flash-dwm
 flash-media-player ~/Videos/example.mp4
 flash-photo-viewer ~/Pictures/example.jpg
+flash-settings
+flash-run
+flash-snipping-tool
+flash-windows10-experience status
 ```
 
 The installer validates each downloaded Python source against its FLASH identity marker and Python syntax before installing it. Existing app sources are cached between desktop logins; to force-refresh the six app sources after an update, run:
