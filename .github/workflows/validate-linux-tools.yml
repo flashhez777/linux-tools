@@ -247,7 +247,8 @@ jobs:
           modinfo "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko"
           nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -q 'input_register_handler'
           nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -q 'input_grab_device'
-          ! nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)    runs-on: windows-latest
+          ! nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)  validate-android-windows-installer:
+    runs-on: windows-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
