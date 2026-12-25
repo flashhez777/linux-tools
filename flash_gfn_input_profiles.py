@@ -119,8 +119,16 @@ def apply_profiles(
         if cache.get(cache_key) == digest:
             continue
         if profile is None:
-            # A device with no saved entry keeps its family default and empty maps.
-            continue
+            # Reset a previously applied override to the automatic family defaults.
+            default_deadzone = 3 if device["profile"] in {
+                "xbox360", "dualshock4", "dualsense", "dualsense-edge"
+            } else 4
+            profile = {
+                "button_map": {},
+                "axis_map": {},
+                "deadzone": default_deadzone,
+                "invert_axes": [],
+            }
         button_map = ",".join(
             f"{source}:{target}" for source, target in sorted(profile["button_map"].items(), key=lambda item: int(item[0]))
         )
