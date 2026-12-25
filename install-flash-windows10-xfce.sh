@@ -95,15 +95,15 @@ What it does:
   2. Installs only missing prerequisites through apt (never upgrades the system).
   3. Downloads and validates the latest FLASH Windows 10 desktop profile.
   4. Installs the profile under ~/.local/bin and applies it persistently.
-  5. Installs the dedicated Tint2 taskbar and configures the Windows 10 Start,
-     Search, Task View, pinned applications, system tray and clock.
+  5. Installs the dedicated Tint2 taskbar and FLASH Start menu with search,
+     pinned tiles, All apps, Task View, running windows, tray and clock.
 
 Windows 10 shell:
-  Tint2 replaces the visible Xfce panel with a dedicated bottom 40px taskbar:
-  Start, Search, Task View, pinned applications, running windows, system tray
-  and clock. The Whisker Start menu is retained underneath. Existing Xfce panel
-  plug-in IDs/order and geometry are backed up; the panel is stopped for the
-  session and restored on explicit rollback. This PC and Recycle Bin shortcuts
+  Tint2 replaces the visible Xfce panel with a bottom 40px taskbar:
+  FLASH Start menu, Search, Task View, pinned applications, running windows,
+  notification area and clock. The custom Start menu shows pinned tiles and the
+  installed application catalogue. Existing Xfce panel plug-ins/order and
+  geometry remain backed up for explicit rollback. This PC and Recycle Bin
   replace the Linux-named desktop labels; Kali Undercover's appearance toggle
   is hidden through a reversible per-user menu override.
 
@@ -181,7 +181,7 @@ ensure_dependencies() {
     build-essential pkg-config libgtk-3-dev libcanberra-dev libcanberra0 \
     libcanberra-gtk3-module libcanberra-pulse \
     gnome-session-canberra sound-theme-freedesktop \
-    xfce4-screenshooter xfce4-clipman tint2 wmctrl xfce4-whiskermenu-plugin; do
+    xfce4-screenshooter xfce4-clipman tint2 wmctrl; do
     package_installed "$package" || missing+=("$package")
   done
   if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
@@ -193,21 +193,13 @@ ensure_dependencies() {
     install_missing_packages "${missing[@]}"
   fi
 
-  for command_name in xfconf-query xfce4-panel tint2 wmctrl xfce4-popup-whiskermenu xfce4-appfinder; do
+  for command_name in xfconf-query xfce4-panel tint2 wmctrl xfce4-appfinder; do
     command -v "$command_name" >/dev/null 2>&1 ||
       fail "Required command is still missing after dependency installation: $command_name"
   done
 
-  # If there is no existing supported menu item, make Whisker available in
-  # Xfce's Add New Items catalogue without altering the current panel.
-  if [[ -z "$(xfce_menu_plugins)" ]] && ! package_installed xfce4-whiskermenu-plugin; then
-    [[ "$skip" == false ]] || {
-      warn "No existing Whisker/Applications Menu item was found."
-      fail "The Whisker plugin package is missing. Re-run without --skip-dependencies."
-    }
-    install_missing_packages xfce4-whiskermenu-plugin
-    log "Whisker is installed; the profile will add its Start-menu plug-in if the current panel has none."
-  fi
+  # FLASH supplies its own Windows 10 Start menu. An existing Whisker menu
+  # plug-in is kept untouched for rollback; it is not required by the taskbar.
 }
 
 download_profile() {
