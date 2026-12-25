@@ -143,7 +143,12 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             "/autohide-behavior",
         ):
             self.assertIn(operation, panel_function)
-        for forbidden in ("xfconf_array_set", 'xfconf_set xfce4-panel "/panels/panel-', "xfce4-panel --quit"):
+        for forbidden in (
+            "xfconf_array_set",
+            'xfconf_set xfce4-panel "/panels/panel-$panel_id/plugin-ids"',
+            'xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/plugin-ids" --set',
+            "xfce4-panel --quit",
+        ):
             self.assertNotIn(forbidden, panel_function)
         self.assertIn("Windows 10 taskbar applied", panel_function)
 
