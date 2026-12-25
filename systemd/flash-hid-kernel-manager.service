@@ -1,3 +1,4 @@
+# FLASH_HID_KERNEL_MANAGER_SERVICE_V1
 [Unit]
 Description=FLASH Linux HID kernel module and USB/gamepad identification manager
 Documentation=https://github.com/flashhez777/linux-tools
