@@ -17,6 +17,11 @@ WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
 WINDOWS10_CURSOR_SOURCE_COMMIT="79d13bb90eb9346a40a2da5a1f5cb24cb919f256"
 WINDOWS10_CURSOR_SOURCE_URL="https://codeload.github.com/yeyushengfan258/Win10OS-cursors/tar.gz/${WINDOWS10_CURSOR_SOURCE_COMMIT}"
+WINDOWS10_ICON_SOURCE_COMMIT="0f52ff2dce554146f8f76ab2c7a5968fd773400d"
+WINDOWS10_ICON_SOURCE_URL="https://codeload.github.com/yeyushengfan258/We10X-icon-theme/tar.gz/${WINDOWS10_ICON_SOURCE_COMMIT}"
+WINDOWS10_SOUND_THEME="FLASH-Windows10"
+WINDOWS10_SOUND_THEME_DIR="$HOME/.local/share/sounds/$WINDOWS10_SOUND_THEME"
+WINDOWS10_STARTUP_SOUND_AUTOSTART="$AUTOSTART_DIR/flash-windows10-startup-sound.desktop"
 WINDOWS10_DEFAULT_WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows10-default-hero-4k.jpg"
 WINDOWS10_DEFAULT_WALLPAPER_URL="https://www.sunjw.us/blog/wp-content/uploads/2018/11/img0_3840x2160.jpg"
 WINDOWS10_DEFAULT_WALLPAPER_MIRROR="https://www.deskmodder.de/blog/wp-content/uploads/2017/03/win10.jpg"
@@ -205,6 +210,8 @@ target_files() {
     '.local/share/backgrounds/flash-windows10-default-hero-4k.jpg' \
     '.local/share/icons/FLASH-Windows10-Light' \
     '.local/share/icons/FLASH-Windows10-Cursors' \
+    '.local/share/sounds/FLASH-Windows10' \
+    '.config/autostart/flash-windows10-startup-sound.desktop' \
     '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
     '.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors' \
     '.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors' \
@@ -500,6 +507,10 @@ xfconf_targets() {
     'xsettings|/Gtk/CursorThemeSize' \
     'xsettings|/Net/ThemeName' \
     'xsettings|/Net/IconThemeName' \
+    'xsettings|/Net/EnableEventSounds' \
+    'xsettings|/Net/EnableInputFeedbackSounds' \
+    'xsettings|/Net/SoundThemeName' \
+    'xsettings|/Gtk/Modules' \
     'xfwm4|/general/theme' \
     'xfwm4|/general/title_font' \
     'xfwm4|/general/use_compositing' \
@@ -813,9 +824,163 @@ write_windows10_svg_icon() {
 EOF
 }
 
+install_windows10_icon_base() {
+  local root="$1" temporary archive index_file source_root group link resolved marker
+  marker="$root/.flash-we10x-source"
+  if [[ -f "$marker" ]] && grep -Fqx "$WINDOWS10_ICON_SOURCE_COMMIT" "$marker"; then
+    return 0
+  fi
+
+  temporary="$(mktemp -d "\${TMPDIR:-/tmp}/flash-we10x-icons.XXXXXX")" || return 1
+  archive="$temporary/we10x-icon-theme.tar.gz"
+  if command -v curl >/dev/null 2>&1; then
+    curl --fail --location --silent --show-error --retry 3 \
+      --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
+      -H 'Cache-Control: no-cache' "$WINDOWS10_ICON_SOURCE_URL" -o "$archive" || {
+        warn "Could not download the pinned GPL Windows 10X icon base."
+        rm -rf -- "$temporary"
+        return 1
+      }
+  elif command -v wget >/dev/null 2>&1; then
+    wget --https-only --tries=3 --timeout=45 -O "$archive" "$WINDOWS10_ICON_SOURCE_URL" || {
+      warn "Could not download the pinned GPL Windows 10X icon base."
+      rm -rf -- "$temporary"
+      return 1
+    }
+  else
+    warn "curl or wget is required to download the full Windows icon set."
+    rm -rf -- "$temporary"
+    return 1
+  fi
+
+  tar -tzf "$archive" >/dev/null 2>&1 || {
+    warn "The downloaded icon archive is not a valid gzip tarball."
+    rm -rf -- "$temporary"
+    return 1
+  }
+  tar -xzf "$archive" -C "$temporary" || {
+    warn "Could not extract the pinned icon theme archive."
+    rm -rf -- "$temporary"
+    return 1
+  }
+
+  local -a index_files=()
+  mapfile -t index_files < <(
+    find "$temporary" -mindepth 3 -maxdepth 3 -type f -path '*/src/index.theme' -print
+  )
+  if (("\${#index_files[@]}" != 1)); then
+    warn "Icon archive did not contain exactly one src/index.theme; refusing an ambiguous payload."
+    rm -rf -- "$temporary"
+    return 1
+  fi
+  index_file="\${index_files[0]}"
+  source_root="\${index_file%/src/index.theme}"
+
+  if [[ ! -f "$source_root/COPYING" ]] ||
+     ! grep -Fq "GNU GENERAL PUBLIC LICENSE" "$source_root/COPYING" ||
+     ! grep -Fq "Version 3" "$source_root/COPYING" ||
+     [[ ! -f "$source_root/AUTHORS" ]]; then
+    warn "The icon archive failed its GPL-3.0 and attribution checks."
+    rm -rf -- "$temporary"
+    return 1
+  fi
+
+  for group in actions animations apps categories devices emblems emotes mimes places preferences status; do
+    if [[ ! -d "$source_root/src/$group" ]]; then
+      warn "The icon archive is missing required category '$group'."
+      rm -rf -- "$temporary"
+      return 1
+    fi
+  done
+
+  # Resolve every source symlink before copying and reject links escaping the
+  # pinned source tree. The upstream installer is never executed.
+  while IFS= read -r -d '' link; do
+    resolved="$(readlink -m "$link" 2>/dev/null || true)"
+    case "$resolved" in
+      "$source_root/src/"*) ;;
+      *)
+        warn "Icon archive contains an unsafe symlink: \${link#"$source_root/src/"}"
+        rm -rf -- "$temporary"
+        return 1
+        ;;
+    esac
+  done < <(find "$source_root/src" -type l -print0)
+
+  cp -a "$source_root/src/." "$root/" || {
+    warn "Could not stage the full icon theme."
+    rm -rf -- "$temporary"
+    return 1
+  }
+  if [[ -d "$source_root/colors/color-blue" && -d "$root/places/scalable" ]]; then
+    cp -f "$source_root"/colors/color-blue/*.svg "$root/places/scalable/" 2>/dev/null || true
+  fi
+  install -m 0644 "$source_root/COPYING" "$root/COPYING"
+  install -m 0644 "$source_root/AUTHORS" "$root/AUTHORS"
+  sed -i \
+    -e 's/^Name=We10X$/Name=FLASH Windows 10 Light/' \
+    -e 's/^Comment=.*/Comment=Windows 10 style full icon theme; We10X GPL-3.0 base with FLASH Start assets/' \
+    -e 's/^Inherits=.*/Inherits=hicolor/' \
+    "$root/index.theme" || {
+      warn "Could not finalize the icon theme index."
+      rm -rf -- "$temporary"
+      return 1
+    }
+  printf '%s\n' "$WINDOWS10_ICON_SOURCE_COMMIT" > "$marker"
+  chmod 0644 "$marker"
+  rm -rf -- "$temporary"
+  info "Installed the pinned full We10X icon base (GPL-3.0) with hicolor-only fallback."
+  return 0
+}
+
 write_windows10_icon_theme() {
   local root="$HOME/.local/share/icons/$WINDOWS10_ICON_THEME"
   local name kind group target
+  if [[ -L "$root" || -L "$root/index.theme" ]]; then
+    warn "Refusing to overwrite a symbolic-link Windows 10 icon theme path: $root"
+    return 0
+  fi
+  for group in actions animations apps categories devices emblems emotes mimes places preferences status scalable; do
+    if [[ -L "$root/$group" ]]; then
+      warn "Refusing to write icons through a symbolic-link directory: $root/$group"
+      return 0
+    fi
+  done
+  install -d -m 0755 "$root"
+  if ! install_windows10_icon_base "$root"; then
+    warn "Full icon download was unavailable; retaining FLASH's built-in Windows 10 SVG fallback."
+  fi
+
+  for group in actions apps categories devices mimetypes places status; do
+    install -d -m 0755 "$root/scalable/$group"
+  done
+
+  if [[ -f "$root/index.theme" ]]; then
+    if ! grep -Fq 'scalable/actions' "$root/index.theme"; then
+      sed -i '/^Directories=/ s/$/,scalable\/actions,scalable\/apps,scalable\/categories,scalable\/devices,scalable\/mimetypes,scalable\/places,scalable\/status/' "$root/index.theme"
+    fi
+  else
+    cat > "$root/index.theme" <<'WINDOWS10ICONFALLBACK'
+[Icon Theme]
+Name=FLASH Windows 10 Light
+Comment=FLASH Windows 10 SVG fallback icon theme
+Inherits=hicolor
+Directories=scalable/actions,scalable/apps,scalable/categories,scalable/devices,scalable/mimetypes,scalable/places,scalable/status
+WINDOWS10ICONFALLBACK
+  fi
+  for group in actions apps categories devices mimetypes places status; do
+    if ! grep -Fqx "[scalable/$group]" "$root/index.theme"; then
+      cat >> "$root/index.theme" <<EOF
+[scalable/$group]
+Context=$(case "$group" in actions) printf Actions ;; apps) printf Applications ;; categories) printf Categories ;; devices) printf Devices ;; mimetypes) printf MimeTypes ;; places) printf Places ;; status) printf Status ;; esac)
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+EOF
+    fi
+  done
   if [[ -L "$root" || -L "$root/scalable" || -L "$root/index.theme" ]]; then
     warn "Refusing to overwrite a symbolic-link Windows 10 icon theme path: $root"
     return 0
@@ -940,7 +1105,192 @@ WINDOWS10ICONLIST
     gtk-update-icon-cache -f -t "$root" >/dev/null 2>&1 ||
       warn "The Windows 10 icon theme was written, but GTK's icon cache could not be refreshed."
   fi
-  info "Original FLASH Windows 10 icon theme installed at $root."
+  info "Full FLASH Windows 10 icon theme installed at $root."
+}
+
+find_windows_media_dir() {
+  local candidate resolved
+  if [[ -n "\${FLASH_WINDOWS_MEDIA_DIR:-}" ]]; then
+    [[ -d "$FLASH_WINDOWS_MEDIA_DIR" ]] || return 1
+    resolved="$(readlink -f "$FLASH_WINDOWS_MEDIA_DIR" 2>/dev/null || true)"
+    [[ -n "$resolved" && -d "$resolved" ]] || return 1
+    printf '%s\n' "$resolved"
+    return 0
+  fi
+
+  for candidate in \
+    "$HOME/Windows/Media" "$HOME/windows/Media" \
+    /mnt/Windows/Media /mnt/windows/Windows/Media \
+    /media/"\${USER:-$(id -un)}"/Windows/Media \
+    /run/media/"\${USER:-$(id -un)}"/Windows/Media \
+    /media/*/Windows/Media /run/media/*/Windows/Media \
+    /mnt/*/Windows/Media; do
+    [[ -d "$candidate" ]] || continue
+    resolved="$(readlink -f "$candidate" 2>/dev/null || true)"
+    [[ -n "$resolved" && -d "$resolved" ]] || continue
+    printf '%s\n' "$resolved"
+    return 0
+  done
+  return 1
+}
+
+windows_wave_is_valid() {
+  local file="$1" size riff wave
+  [[ -f "$file" && ! -L "$file" ]] || return 1
+  size="$(stat -c '%s' -- "$file" 2>/dev/null)" || return 1
+  [[ "$size" =~ ^[0-9]+$ ]] || return 1
+  (( size > 44 && size <= 20971520 )) || return 1
+  riff="$(head -c 4 -- "$file" 2>/dev/null)" || return 1
+  wave="$(dd if="$file" bs=1 skip=8 count=4 status=none 2>/dev/null)" || return 1
+  [[ "$riff" == "RIFF" && "$wave" == "WAVE" ]]
+}
+
+write_windows10_sound_theme() {
+  local root="$WINDOWS10_SOUND_THEME_DIR"
+  local media="" source_name event source_file imported=0
+  if [[ -L "$root" || -L "$root/stereo" || -L "$root/index.theme" ]]; then
+    warn "Refusing to overwrite a symbolic-link Windows 10 sound-theme path: $root"
+    return 0
+  fi
+  install -d -m 0755 "$root/stereo"
+  cat > "$root/index.theme" <<'WINDOWS10SOUNDTHEME'
+[Sound Theme]
+Name=FLASH Windows 10
+Comment=Windows 10 system sounds imported from a local Windows installation
+Inherits=freedesktop
+Directories=stereo
+
+[stereo]
+OutputProfile=stereo
+WINDOWS10SOUNDTHEME
+
+  if media="$(find_windows_media_dir 2>/dev/null)"; then
+    info "Importing original Windows WAV event sounds from: $media"
+    while IFS='|' read -r source_name event; do
+      [[ -n "$source_name" && -n "$event" ]] || continue
+      source_file="$(find "$media" -maxdepth 1 -type f -iname "$source_name" -print -quit 2>/dev/null || true)"
+      [[ -n "$source_file" ]] || continue
+      if ! windows_wave_is_valid "$source_file"; then
+        warn "Skipping an invalid or oversized Windows WAV file: \${source_file##*/}"
+        continue
+      fi
+      install -m 0644 "$source_file" "$root/stereo/$event.wav" || {
+        warn "Could not import Windows sound event '$event'."
+        continue
+      }
+      imported=$((imported + 1))
+    done <<'WINDOWS10SOUNDMAP'
+Windows Logon.wav|desktop-login
+Windows Logon.wav|system-bootup
+Windows Logon.wav|system-ready
+Windows Logoff.wav|desktop-logout
+Windows Shutdown.wav|system-shutdown
+Windows Navigation Start.wav|button-pressed
+Windows Navigation Start.wav|window-inactive-click
+Windows Navigation Start.wav|x-thunar-navigation
+Windows Error.wav|dialog-error
+Windows Critical Stop.wav|dialog-error
+Windows Exclamation.wav|dialog-warning
+Windows Notify System Generic.wav|dialog-information
+Windows Notify System Generic.wav|message-new-instant
+Windows Notify Email.wav|message-new-email
+Windows Notify Calendar.wav|message-new-instant
+Windows Notify Messaging.wav|message-new-instant
+Windows User Account Control.wav|dialog-question
+Windows Recycle.wav|trash-empty
+Windows Recycle.wav|file-trash
+Windows Hardware Insert.wav|device-added
+Windows Hardware Remove.wav|device-removed
+Windows Ding.wav|bell-window-system
+Windows Pop-up Blocked.wav|dialog-warning
+Windows Print complete.wav|complete-copy
+WINDOWS10SOUNDMAP
+    cat > "$root/IMPORTED-SOUNDS.txt" <<EOF
+FLASH Windows 10 sound import
+Source: $media
+Imported from the locally mounted Windows Media folder.
+These original Microsoft WAV files are user-local copies and are not distributed in the FLASH repository.
+Theme icon-source commit: $WINDOWS10_ICON_SOURCE_COMMIT
+EOF
+    chmod 0644 "$root/IMPORTED-SOUNDS.txt"
+    info "Imported $imported Windows sound-event files/aliases."
+  else
+    warn "No mounted Windows Media directory was found. FLASH will use the freedesktop fallback sounds until Windows WAV files are imported."
+    warn "Mount the Windows volume or set FLASH_WINDOWS_MEDIA_DIR=/path/to/Windows/Media, then rerun the desktop installer."
+  fi
+}
+
+thunar_has_event_sound_support() {
+  local binary version library
+  binary="$(command -v thunar 2>/dev/null || true)"
+  [[ -n "$binary" && -x "$binary" ]] || return 1
+  version="$(thunar --version 2>/dev/null | awk '/^Thunar / { print $2; exit }')"
+  [[ -n "$version" ]] || return 1
+  command -v dpkg >/dev/null 2>&1 || return 1
+  dpkg --compare-versions "$version" ge "4.21.6" || return 1
+  while IFS= read -r library; do
+    [[ -f "$library" ]] || continue
+    ldd "$library" 2>/dev/null | grep -q 'libcanberra' && return 0
+  done < <(ldd "$binary" 2>/dev/null | awk '/libthunar[^ ]* =>/ && $3 ~ /^\\// { print $3 }')
+  return 1
+}
+
+apply_windows10_sound_settings() {
+  command -v xfconf-query >/dev/null 2>&1 || {
+    warn "Xfconf is unavailable; Windows 10 sound-theme settings were written but not selected."
+    return 0
+  }
+  xfconf_set xsettings /Net/EnableEventSounds true bool ||
+    warn "Could not enable Xfce event sounds."
+  xfconf_set xsettings /Net/EnableInputFeedbackSounds true bool ||
+    warn "Could not enable Xfce input-feedback sounds."
+  xfconf_set xsettings /Net/SoundThemeName "$WINDOWS10_SOUND_THEME" string ||
+    warn "Could not select the FLASH Windows 10 sound theme."
+
+  local modules
+  modules="$(xfconf-query -c xsettings -p /Gtk/Modules 2>/dev/null || true)"
+  case ":$modules:" in
+    *":canberra-gtk-module:"*) ;;
+    *)
+      if [[ -n "$modules" ]]; then
+        xfconf_set xsettings /Gtk/Modules "\${modules}:canberra-gtk-module" string ||
+          warn "Could not append the libcanberra GTK module without replacing existing modules."
+      else
+        xfconf_set xsettings /Gtk/Modules "canberra-gtk-module" string ||
+          warn "Could not enable the libcanberra GTK module."
+      fi
+      ;;
+  esac
+
+  if [[ -f "$WINDOWS10_SOUND_THEME_DIR/stereo/desktop-login.wav" ]] &&
+     command -v canberra-gtk-play >/dev/null 2>&1; then
+    install -d -m 0755 "$AUTOSTART_DIR"
+    if [[ ! -L "$WINDOWS10_STARTUP_SOUND_AUTOSTART" ]]; then
+      cat > "$WINDOWS10_STARTUP_SOUND_AUTOSTART" <<'WINDOWS10STARTUPSOUND'
+[Desktop Entry]
+Type=Application
+Name=Windows 10 Startup Sound
+Comment=Play the imported Windows logon sound after the desktop session starts
+Exec=/usr/bin/canberra-gtk-play -i desktop-login
+Terminal=false
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=2
+NoDisplay=true
+WINDOWS10STARTUPSOUND
+      chmod 0644 "$WINDOWS10_STARTUP_SOUND_AUTOSTART"
+      info "Windows 10 startup sound is enabled at graphical login."
+    else
+      warn "Refusing to replace a symbolic-link startup sound autostart entry."
+    fi
+  else
+    warn "Original Windows startup WAV or canberra-gtk-play is unavailable; no Windows startup autostart was created."
+  fi
+
+  if thunar_has_event_sound_support; then
+    info "Installed Thunar build advertises libcanberra support; its file-manager event sounds are enabled through the FLASH Windows 10 theme."
+  else
+    warn "This Thunar build does not expose the 4.21.6+ libcanberra sound hooks. GTK event sounds are enabled, but folder-navigation click playback cannot be guaranteed without a Thunar build compiled with libcanberra support."
+  fi
 }
 
 write_windows10_cursor_theme() {
@@ -1260,6 +1610,7 @@ apply_xfce_appearance() {
   # Apply the Start icon only after the FLASH icon theme is selected, so GTK
   # resolves start-here from the four-pane Windows 10 SVG artwork immediately.
   apply_windows10_start_menu
+  apply_windows10_sound_settings
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
   xfconf_set xfwm4 /general/double_click_action maximize string || warn "Could not set title-bar double-click maximize."
@@ -3041,6 +3392,7 @@ apply_theme() {
   create_backup
   choose_fonts
   write_windows10_icon_theme
+  write_windows10_sound_theme
   write_windows10_cursor_theme
   write_gtk3_css
   write_gtk4_css
@@ -3200,6 +3552,9 @@ status() {
     printf '  Windows 10 wallpaper: %s\n' "$( [[ -n "$current_wallpaper" ]] && echo present || echo missing )"
     printf '  Windows 10 4K Hero JPEG: %s\n' "$( jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE" && echo verified || echo fallback-or-missing )"
     printf '  Windows 10 icon theme: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/index.theme" ]] && echo present || echo missing )"
+    printf '  Windows 10 icon base: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/.flash-we10x-source" ]] && echo full-GPL-theme || echo FLASH-SVG-fallback )"
+    printf '  Windows 10 imported sounds: %s\n' "$(find "$WINDOWS10_SOUND_THEME_DIR/stereo" -maxdepth 1 -type f -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') WAV event aliases"
+    printf '  Windows 10 startup sound: %s\n' "$( [[ -f "$WINDOWS10_STARTUP_SOUND_AUTOSTART" ]] && echo enabled || echo not-configured )"
     printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
     if [[ "$(detect_desktop)" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
       printf '  Existing Xfce panel: geometry and item order preserved; existing menu button settings are managed\n'
