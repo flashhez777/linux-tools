@@ -41,6 +41,8 @@ Usage:
   bash flash-win10-android-termux.sh --launcher   Open the Square Home Play Store listing
   bash flash-win10-android-termux.sh --restore    Restore saved Android settings
   bash flash-win10-android-termux.sh --report     Show Android, resolution and privilege status
+  bash flash-win10-android-termux.sh --magisk-prepare Download/verify the official Magisk APK and open Android's installer
+  bash flash-win10-android-termux.sh --reboot     Reboot only after Magisk/root is installed (requires UID 0 and typed confirmation)
   bash flash-win10-android-termux.sh --help       Show this help
 
 Wallpaper:
@@ -54,6 +56,9 @@ Privileges:
   Shizuku (rish): settings writes run through the authorized Android shell (UID 2000).
   No privilege: wallpaper can still be set, but protected Android settings are not changed.
   A script cannot create root access, bypass a Magisk denial, or unlock the bootloader.
+  Initial Magisk installation still requires an unlocked bootloader, the exact matching stock image,
+  image patching in Magisk, and a device-specific flash step. Bootloader unlocking may erase all data.
+  This script never guesses a partition, unlocks the bootloader, flashes an image, or auto-reboots after APK installation.
 
 The profile changes only a conservative, allowlisted set of performance/debug controls.
 It does not disable security, ADB authentication, thermal limits, services, or apps.
@@ -547,6 +552,287 @@ open_home_settings() {
   fi
   warn 'Open Settings > Apps > Default apps > Home app and select Square Home manually.'
   return 1
+}
+
+
+magisk_device_report() {
+  local key value tmp model locked vbmeta
+  tmp="${CONFIG_DIR}/magisk-device-report.txt.tmp.$"
+  {
+    printf 'FLASH MAGISK PREPARATION REPORT\n'
+    printf 'Collected: %s\n' "$(date -Iseconds 2>/dev/null || date)"
+    for key in \
+      ro.product.manufacturer \
+      ro.product.model \
+      ro.product.device \
+      ro.build.version.release \
+      ro.build.version.sdk \
+      ro.build.display.id \
+      ro.build.fingerprint \
+      ro.boot.flash.locked \
+      ro.boot.vbmeta.device_state \
+      ro.boot.verifiedbootstate \
+      ro.oem_unlock_supported \
+      sys.oem_unlock_allowed; do
+      value="$(getprop_value "$key")"
+      [ -n "$value" ] || value='unknown'
+      printf '%s=%s\n' "$key" "$value"
+    done
+  } > "$tmp" || return 1
+  chmod 600 "$tmp" 2>/dev/null || true
+  mv -f -- "$tmp" "${CONFIG_DIR}/magisk-device-report.txt" || return 1
+
+  model="$(getprop_value ro.product.model)"
+  locked="$(getprop_value ro.boot.flash.locked)"
+  vbmeta="$(getprop_value ro.boot.vbmeta.device_state)"
+  info "Device: ${model:-unknown}; Android $(getprop_value ro.build.version.release), API $(getprop_value ro.build.version.sdk)"
+  info "Build: $(getprop_value ro.build.display.id)"
+  info "Bootloader locked property: ${locked:-unknown}; vbmeta state: ${vbmeta:-unknown}"
+  if [ "$locked" = '1' ] || [ "$vbmeta" = 'locked' ]; then
+    warn 'The device reports a locked bootloader. Magisk cannot be flashed until the bootloader is unlocked.'
+    warn 'OEM bootloader unlocking normally factory-resets the phone. Back up your data first.'
+    warn 'This script will not silently unlock it or trigger a wipe.'
+  elif [ "$locked" = '0' ] || [ "$vbmeta" = 'unlocked' ]; then
+    ok 'The bootloader reports an unlocked state.'
+  else
+    warn 'Bootloader state is unknown; verify it with the device-specific OEM/fastboot method.'
+  fi
+
+  if [[ "$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')" == *'note 9'* ]]; then
+    info 'CUBOT Note 9 detected. Its official support page lists multiple firmware revisions.'
+    info 'Use only the firmware image matching this exact installed build:'
+    say 'https://cubot.net/Support/id/68/cid/18?l=en-us'
+  fi
+  ok "Device report saved: ${CONFIG_DIR}/magisk-device-report.txt"
+}
+
+download_official_magisk_apk() {
+  local release_json metadata tag url digest size expected actual apk_tmp
+  local release_api='https://api.github.com/repos/topjohnwu/Magisk/releases/latest'
+
+  command -v curl >/dev/null 2>&1 || {
+    command -v pkg >/dev/null 2>&1 || { err 'curl and the Termux pkg manager are unavailable.'; return 1; }
+    pkg install -y curl || return 1
+  }
+  command -v python3 >/dev/null 2>&1 || {
+    command -v pkg >/dev/null 2>&1 || { err 'Python 3 is required to parse official release metadata.'; return 1; }
+    pkg install -y python || return 1
+  }
+  command -v sha256sum >/dev/null 2>&1 || {
+    command -v pkg >/dev/null 2>&1 || { err 'sha256sum is unavailable.'; return 1; }
+    pkg install -y coreutils || return 1
+  }
+
+  release_json="${CACHE_DIR}/magisk-release-latest.json"
+  metadata="${CACHE_DIR}/magisk-release-metadata.tsv"
+  if ! curl -fsSL --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
+      -H 'Accept: application/vnd.github+json' "$release_api" -o "$release_json"; then
+    err 'Could not retrieve the official Magisk release metadata from GitHub.'
+    return 1
+  fi
+
+  if ! python3 - "$release_json" > "$metadata" <<'PY'
+import json
+import re
+import sys
+
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as handle:
+        release = json.load(handle)
+    tag = release["tag_name"]
+    assets = release.get("assets", [])
+    matches = [
+        item for item in assets
+        if re.fullmatch(r"Magisk-v[0-9][A-Za-z0-9._-]*\.apk", item.get("name", ""))
+    ]
+    if len(matches) != 1:
+        raise ValueError("Expected exactly one official Magisk-v*.apk release asset")
+    asset = matches[0]
+    digest = asset.get("digest") or ""
+    url = asset.get("browser_download_url") or ""
+    if not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+        raise ValueError("GitHub release asset has no valid SHA-256 digest")
+    if not re.fullmatch(r"https://github\.com/topjohnwu/Magisk/releases/download/[^/]+/Magisk-v[^/]+\.apk", url):
+        raise ValueError("Unexpected Magisk release asset URL")
+    if not re.fullmatch(r"v[0-9][A-Za-z0-9._-]*", tag):
+        raise ValueError("Unexpected Magisk release tag")
+    print(tag, url, digest.lower(), int(asset.get("size", 0)), sep="\t")
+except Exception as exc:
+    print("Magisk release metadata rejected: " + str(exc), file=sys.stderr)
+    sys.exit(1)
+PY
+  then
+    err 'Official Magisk release metadata failed validation.'
+    rm -f -- "$metadata"
+    return 1
+  fi
+
+  IFS=  say 'ANDROID DEVICE REPORT'
+  say "Manufacturer : $(getprop_value ro.product.manufacturer)"
+  say "Model        : $(getprop_value ro.product.model)"
+  say "Android      : $(getprop_value ro.build.version.release) (API $(getprop_value ro.build.version.sdk))"
+  say "Resolution   : $(detect_resolution)"
+  say "Privileges   : $PRIV_MODE"
+  say "Wallpaper    : $WALLPAPER_FILE"
+  say "Backups      : $ANIMATION_BACKUP ; $PROFILE_BACKUP"
+}
+
+if [ "${1:-}" = '--help' ] || [ "${1:-}" = '-h' ]; then
+  usage
+  exit 0
+fi
+if ! is_android; then
+  err 'Run this script inside Termux on Android.'
+  exit 1
+fi
+
+# Actions that do not need Android-wide privileges must not trigger a Magisk prompt.
+case "${1:-}" in
+  --magisk-prepare)
+    prepare_magisk_app
+    exit $?
+    ;;
+  --wallpaper)
+    apply_wallpaper
+    exit $?
+    ;;
+  --launcher)
+    open_launcher_page
+    exit $?
+    ;;
+  --report)
+    PRIV_MODE='not-probed'
+    show_report
+    exit 0
+    ;;
+  --restore|--tune|--auto|--apply|--reboot|'')
+    detect_privileges || true
+    ;;
+  *)
+    err "Unknown option: $1"
+    usage
+    exit 2
+    ;;
+esac
+
+case "${1:-}" in
+  --restore)
+    restore_settings
+    exit $?
+    ;;
+  --tune)
+    apply_profile
+    exit $?
+    ;;
+  --reboot)
+    reboot_device
+    exit $?
+    ;;
+esac
+
+say "${BLUE}${APP_NAME}${RESET}"
+say "Android: $(getprop_value ro.build.version.release) | Privilege mode: $PRIV_MODE"
+say ''
+tune_status=0
+wallpaper_status=0
+apply_profile || tune_status=$?
+apply_wallpaper || wallpaper_status=$?
+say ''
+say 'Windows 10-style launcher: Square Home provides the Metro/tile home screen.'
+say 'Install it and select it as the default Home app; Android does not allow silent launcher replacement.'
+open_launcher_page || true
+open_home_settings || true
+say ''
+if [ "$tune_status" -eq 0 ]; then
+  ok 'Android safe performance/Developer Options profile applied.'
+else
+  warn 'Wallpaper may be applied, but Android settings tuning needs authorized root or Shizuku.'
+fi
+if [ "$wallpaper_status" -eq 0 ]; then
+  ok 'Windows 10-inspired Home and Lock screen wallpapers applied.'
+else
+  warn 'Wallpaper application needs a working Termux:API companion app; see the instructions above.'
+fi
+say "Restore Android settings: bash $0 --restore"
+# Return nonzero only when the wallpaper path failed; lack of root is a clearly reported optional gate.
+[ "$wallpaper_status" -eq 0 ]\t' read -r tag url digest size < "$metadata"
+  rm -f -- "$metadata"
+  expected="${digest#sha256:}"
+  apk_tmp="${CACHE_DIR}/Magisk-${tag}.apk.part"
+  MAGISK_APK="${CACHE_DIR}/Magisk-${tag}.apk"
+  rm -f -- "$apk_tmp"
+
+  info "Downloading official Magisk ${tag} APK..."
+  if ! curl -fsSL --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
+      "$url" -o "$apk_tmp"; then
+    err 'Official Magisk APK download failed.'
+    rm -f -- "$apk_tmp"
+    return 1
+  fi
+
+  actual="$(sha256sum "$apk_tmp" | awk '{print tolower($1)}')"
+  if [ "$actual" != "$expected" ]; then
+    err 'Magisk APK SHA-256 mismatch; refusing to open or install this file.'
+    rm -f -- "$apk_tmp"
+    return 1
+  fi
+  mv -f -- "$apk_tmp" "$MAGISK_APK" || return 1
+  chmod 600 "$MAGISK_APK" 2>/dev/null || true
+  ok "Official Magisk ${tag} APK downloaded and SHA-256 verified."
+  info "APK: $MAGISK_APK"
+  info "SHA-256: $actual"
+}
+
+prepare_magisk_app() {
+  local installed=''
+  magisk_device_report || { err 'Could not save the device report.'; return 1; }
+  download_official_magisk_apk || return 1
+
+  if command -v pm >/dev/null 2>&1; then
+    installed="$(pm path com.topjohnwu.magisk 2>/dev/null || true)"
+  fi
+  if [ -n "$installed" ]; then
+    info 'Magisk app is already installed. The APK will be offered as an update; do not reinstall root from this screen.'
+  fi
+
+  if ! command -v termux-open >/dev/null 2>&1; then
+    if command -v pkg >/dev/null 2>&1; then
+      pkg install -y termux-tools || true
+    fi
+  fi
+  if command -v termux-open >/dev/null 2>&1 && termux-open "$MAGISK_APK"; then
+    ok 'Android package installer opened. Confirm the Magisk app installation on the device.'
+  else
+    err 'Could not open the APK installer automatically.'
+    say "Open this file manually in Android Files: $MAGISK_APK"
+    return 1
+  fi
+
+  say ''
+  say 'NEXT REQUIRED STEPS — NOT SAFE TO GUESS OR AUTOMATE GENERICALLY:'
+  say '1. Install the APK in Android and open Magisk.'
+  say '2. Check Magisk > Ramdisk and record the exact installed build fingerprint from the report.'
+  say '3. If the bootloader is locked, use the OEM unlock procedure only after a complete backup; unlocking usually wipes user data.'
+  say '4. Obtain the stock firmware matching this exact build, then patch its correct boot/init_boot/vendor_boot/recovery image in Magisk.'
+  say '5. Flash only the image/partition combination documented for this exact device and firmware. Do not use another phone’s patched image.'
+  say '6. Boot Android, open Magisk, and complete its requested environment setup. Magisk may request its own reboot.'
+  warn 'Installing the APK alone does NOT install root and does NOT justify an automatic reboot.'
+  return 0
+}
+
+reboot_device() {
+  local answer=''
+  if [ "$PRIV_MODE" != 'root' ]; then
+    err 'A verified UID-0 root shell is required for a controlled Android reboot from Termux.'
+    return 1
+  fi
+  say 'This will immediately reboot Android and interrupt running apps.'
+  read -r -p 'Type REBOOT to continue: ' answer
+  if [ "$answer" != 'REBOOT' ]; then
+    warn 'Reboot cancelled.'
+    return 1
+  fi
+  run_privileged 'reboot'
 }
 
 show_report() {
