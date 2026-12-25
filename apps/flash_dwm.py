@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """FLASH Arch/Kali/Mint OLED control panel for Xfwm4."""
 # FLASH_WINDOWS10_DWM_CONTROL_V1
+# FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1
 from __future__ import annotations
 
 import shutil
