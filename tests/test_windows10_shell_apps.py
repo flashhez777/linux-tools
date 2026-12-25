@@ -118,7 +118,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
         self.assertNotIn("Microsoft Windows 10 is installed", source)
 
     def test_dwm_control_panel_manages_native_xfwm4_without_competing_compositor(self):
-        source = self.read_app("flash_dwm.py")
+        source = self.read_app("flash_dwm_windows10_legacy.py")
         for value in (
             "FLASH_WINDOWS10_DWM_CONTROL_V1",
             "class DesktopWindowManagerWindow",
@@ -277,7 +277,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
             "flash_explorer.py",
             "flash_task_manager.py",
             "flash_winver.py",
-            "flash_dwm.py",
+            "flash_dwm_windows10_legacy.py",
             "flash_media_player.py",
             "flash_photo_viewer.py",
             "flash_windows10_settings.py",
