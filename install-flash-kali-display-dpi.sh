@@ -14,9 +14,9 @@ DPI=96
 UNINSTALL=0
 TMP_DIR=""
 
-log() { printf '[FLASH][DPI][INFO] %s\n' "$$*"; }
-warn() { printf '[FLASH][DPI][WARN] %s\n' "$$*" >&2; }
-fail() { printf '[FLASH][DPI][ERROR] %s\n' "$$*" >&2; exit 1; }
+log() { printf '[FLASH][DPI][INFO] %s\n' "$*"; }
+warn() { printf '[FLASH][DPI][WARN] %s\n' "$*" >&2; }
+fail() { printf '[FLASH][DPI][ERROR] %s\n' "$*" >&2; exit 1; }
 
 cleanup() {
     if [[ -n "$TMP_DIR" && -d "$TMP_DIR" ]]; then
@@ -154,7 +154,7 @@ run_as_original_desktop_user() {
     fi
     if [[ -z "${DISPLAY:-}" ]] && command -v loginctl >/dev/null 2>&1; then
         display_value="$(loginctl show-user "$target_uid" -p Display --value 2>/dev/null || true)"
-        [[ "$display_value" =~ ^:[0-9]+([.][0-9]+)?$$ ]] &&
+        [[ "$display_value" =~ ^:[0-9]+([.][0-9]+)?$ ]] &&
             target_environment+=("DISPLAY=$display_value")
     fi
 
@@ -207,7 +207,9 @@ install_app() {
         fail "Application directory is not owned by the current user: $APP_DIR"
     fi
     safe_existing_file "$APP_DIR/flash-kali-display-dpi.py" 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "DPI controller"
+    safe_existing_file "$APP_DIR/flash-kali-display-dpi.py.new" 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "DPI controller staging file"
     safe_existing_file "$COMMAND_PATH" "$COMMAND_MARKER" "DPI command"
+    safe_existing_file "$COMMAND_PATH.new" "$COMMAND_MARKER" "DPI command staging file"
 
     install -d -m 0755 "$APP_DIR" "$BIN_DIR"
     install -m 0755 "$downloaded" "$APP_DIR/flash-kali-display-dpi.py.new"
@@ -225,15 +227,18 @@ install_app() {
 }
 
 uninstall_app() {
+    local controller="$APP_DIR/flash-kali-display-dpi.py"
     if [[ -L "$COMMAND_PATH" ]]; then
         fail "DPI command is a symbolic link; preserving it: $COMMAND_PATH"
     fi
     if [[ -f "$COMMAND_PATH" ]] && grep -Fqx "$COMMAND_MARKER" "$COMMAND_PATH"; then
         "$COMMAND_PATH" restore ||
             fail "DPI restore failed; command and controller were preserved."
+    elif [[ -f "$controller" ]] && grep -Fqx 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$controller"; then
+        python3 "$controller" restore ||
+            fail "DPI restore failed; controller was preserved."
     fi
 
-    local controller="$APP_DIR/flash-kali-display-dpi.py"
     if [[ -L "$controller" ]]; then
         fail "DPI controller is a symbolic link; preserving it: $controller"
     fi
