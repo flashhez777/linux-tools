@@ -120,7 +120,7 @@ class KernelHidIdentificationTests(unittest.TestCase):
 
         def fake_runner(command, **_kwargs):
             calls.append(command)
-            if command[-1] in manager.REQUIRED_MODULES:
+            if command[-1] in (*manager.REQUIRED_MODULES, "uhid"):
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
             return SimpleNamespace(returncode=1, stdout="", stderr="module not found")
 
@@ -157,7 +157,7 @@ class KernelHidIdentificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             module_root = Path(temporary) / "module"
             (module_root / "uhid").mkdir(parents=True)
-            runner = Mock()
+            runner = Mock(return_value=SimpleNamespace(returncode=0, stdout="", stderr=""))
             result = manager.load_kernel_modules(
                 [],
                 module_root=module_root,
