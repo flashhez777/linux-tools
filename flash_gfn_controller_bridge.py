@@ -153,6 +153,9 @@ def _device_identity(device: Any) -> tuple[int, int, int, str, str, str]:
     name = re.sub(r"\\s+", " ", str(getattr(device, "name", "") or "").strip().lower())
     uniq = str(getattr(device, "uniq", "") or "").strip().lower()
     phys = str(getattr(device, "phys", "") or "").strip().lower()
+    # Split evdev nodes for one HID device may advertise /input0, /input1,
+    # etc. Remove that collection suffix so one physical pad keeps one profile.
+    phys = re.sub(r"/input\\d+(?:/event\\d+)?$", "", phys)
     return bustype, vendor, product, version, name, uniq or phys
 
 
