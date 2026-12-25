@@ -16,6 +16,9 @@ WINDOWS10_DESKTOP_IDENTITY_MARKER="FLASH_WINDOWS10_DESKTOP_IDENTITY_V1"
 WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"
 WINDOWS10_TASKBAR_SIZE=40
 WINDOWS10_TASKBAR_ICON_SIZE=24
+WINDOWS10_TINT2_MARKER="FLASH_WINDOWS10_TINT2_V1"
+WINDOWS10_TINT2_CONFIG="$HOME/.config/tint2/flash-windows10.tint2rc"
+WINDOWS10_TINT2_WRAPPER="$HOME/.local/bin/flash-windows10-taskbar"
 WINDOWS10_ICON_THEME="FLASH-Windows10-Light"
 WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
@@ -346,6 +349,8 @@ target_files() {
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
     '.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml' \
+    '.config/tint2/flash-windows10.tint2rc' \
+    '.config/autostart/flash-windows10-taskbar.desktop' \
     '.config/environment.d/90-flash-windows10-cursor.conf' \
     '.Xresources' \
     '.local/share/applications/flash-windows10-file-manager.desktop' \
@@ -358,6 +363,9 @@ target_files() {
     '.local/share/applications/flash-windows10-settings.desktop' \
     '.local/share/applications/flash-windows10-run.desktop' \
     '.local/share/applications/flash-windows10-snipping-tool.desktop' \
+    '.local/share/applications/flash-windows10-start.desktop' \
+    '.local/share/applications/flash-windows10-search.desktop' \
+    '.local/share/applications/flash-windows10-task-view.desktop' \
     '.local/share/applications/kali-undercover.desktop' \
     '.local/share/applications/org.kali.kaliundercover.desktop' \
     '.config/mimeapps.list' \
@@ -375,6 +383,8 @@ target_files() {
     '.local/bin/flash-run' \
     '.local/bin/flash-snipping-tool' \
     '.local/bin/flash-windows10-experience' \
+    '.local/bin/flash-windows10-taskbar' \
+    '.local/bin/flash-task-view' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
