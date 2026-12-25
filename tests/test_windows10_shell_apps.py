@@ -48,11 +48,12 @@ class Windows10ShellAppsTests(unittest.TestCase):
         ):
             self.assertIn(value, source)
 
-    def test_file_explorer_supports_navigation_history_and_keyboard_shortcuts(self):
+    def test_file_explorer_supports_navigation_history_selection_and_shortcuts(self):
         source = self.read_app("flash_explorer.py")
         for value in (
             "self.history_back",
             "self.history_forward",
+            "Gtk.SelectionMode.MULTIPLE",
             "Alt_L",
             "Control_L",
             "Shift_L",
@@ -113,20 +114,120 @@ class Windows10ShellAppsTests(unittest.TestCase):
             self.assertIn(value, source)
         self.assertNotIn("Microsoft Windows 10 is installed", source)
 
-    def test_profile_installs_owned_shell_apps_and_uses_them_as_defaults(self):
+    def test_dwm_control_panel_manages_native_xfwm4_without_competing_compositor(self):
+        source = self.read_app("flash_dwm.py")
+        for value in (
+            "FLASH_WINDOWS10_DWM_CONTROL_V1",
+            "class DesktopWindowManagerWindow",
+            "xfconf-query",
+            "use_compositing",
+            "show_frame_shadow",
+            "show_dock_shadow",
+            "show_popup_shadow",
+            "snap_to_windows",
+            "tile_on_move",
+            "Xfwm4",
+            "Apply Windows 10 preset",
+        ):
+            self.assertIn(value, source)
+        self.assertNotIn("picom --daemon", source)
+        self.assertNotIn("compton --daemon", source)
+
+    def test_media_player_uses_gstreamer_playbin_and_embedded_video_sink(self):
+        source = self.read_app("flash_media_player.py")
+        for value in (
+            "FLASH_WINDOWS10_MEDIA_PLAYER_V1",
+            "gi.require_version(\"Gst\", \"1.0\")",
+            'Gst.ElementFactory.make("playbin"',
+            'Gst.ElementFactory.make("gtksink"',
+            'Gst.ElementFactory.make("autovideosink"',
+            'self.pipeline.set_property("video-sink", sink)',
+            "Gst.State.PLAYING",
+            "Gst.State.PAUSED",
+            "Gst.State.NULL",
+            "seek_simple",
+            "def next_track(",
+            "def previous_track(",
+            "def open_dialog(",
+            "self.playlist",
+            "self.volume",
+        ):
+            self.assertIn(value, source)
+
+    def test_media_player_has_playlist_transport_seek_and_playback_error_handling(self):
+        source = self.read_app("flash_media_player.py")
+        for value in (
+            "Gtk.ListStore",
+            "media-skip-backward",
+            "media-playback-start",
+            "media-skip-forward",
+            "media-playback-stop",
+            "Gst.MessageType.ERROR",
+            "Gst.MessageType.EOS",
+            "Gst.Format.TIME",
+            "Gst.SeekFlags.FLUSH",
+            "def _update_position(",
+            "def _seek_finished(",
+            "def _volume_changed(",
+            "def _shutdown(",
+        ):
+            self.assertIn(value, source)
+
+    def test_photo_viewer_supports_folder_browsing_zoom_rotation_slideshow_and_fullscreen(self):
+        source = self.read_app("flash_photo_viewer.py")
+        for value in (
+            "FLASH_WINDOWS10_PHOTO_VIEWER_V1",
+            "class PhotoViewerWindow",
+            "GdkPixbuf.Pixbuf.new_from_file",
+            "apply_embedded_orientation",
+            "def open_path(",
+            "def previous_image(",
+            "def next_image(",
+            "def adjust_zoom(",
+            "def fit_image(",
+            "def rotate(",
+            "def toggle_slideshow(",
+            "GLib.timeout_add_seconds(3",
+            "def toggle_fullscreen(",
+            "def show_properties(",
+        ):
+            self.assertIn(value, source)
+
+    def test_shell_apps_install_atomically_as_user_apps_and_register_defaults(self):
         for value in (
             "install_windows10_shell_apps",
+            "WINDOWS10_APPS_BASE_URL",
             "flash_explorer.py",
             "flash_task_manager.py",
             "flash_winver.py",
+            "flash_dwm.py",
+            "flash_media_player.py",
+            "flash_photo_viewer.py",
             "flash-explorer",
             "flash-task-manager",
             "winver",
-            "Name=File Explorer",
-            "Name=Task Manager",
-            "Name=About Windows",
+            "flash-dwm",
+            "flash-media-player",
+            "flash-photo-viewer",
+            "python3 -m py_compile",
             "xdg-mime default flash-windows10-file-manager.desktop inode/directory",
+            "flash-windows10-media-player.desktop",
+            "flash-windows10-photo-viewer.desktop",
             "commands/custom/<Primary><Shift>Escape",
+        ):
+            self.assertIn(value, self.profile)
+
+    def test_shell_apps_have_desktop_entries_with_correct_names_and_mime_defaults(self):
+        for value in (
+            '"File Explorer"',
+            '"Task Manager"',
+            '"About Windows"',
+            '"Desktop Window Manager"',
+            '"Movies & TV"',
+            '"Photos"',
+            "inode/directory;",
+            "video/mp4;",
+            "image/jpeg;",
         ):
             self.assertIn(value, self.profile)
 
@@ -136,9 +237,15 @@ class Windows10ShellAppsTests(unittest.TestCase):
             ".local/bin/flash-explorer",
             ".local/bin/flash-task-manager",
             ".local/bin/winver",
+            ".local/bin/flash-dwm",
+            ".local/bin/flash-media-player",
+            ".local/bin/flash-photo-viewer",
             ".local/share/applications/flash-windows10-file-manager.desktop",
             ".local/share/applications/flash-windows10-task-manager.desktop",
             ".local/share/applications/flash-windows10-winver.desktop",
+            ".local/share/applications/flash-windows10-dwm.desktop",
+            ".local/share/applications/flash-windows10-media-player.desktop",
+            ".local/share/applications/flash-windows10-photo-viewer.desktop",
             ".config/mimeapps.list",
         ):
             self.assertIn(value, self.profile)
@@ -151,7 +258,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
             "/general/use_compositing",
             "/general/show_frame_shadow",
             "active_text_color=#1F1F1F",
-            "inactive_text_color=#6B7280",
+            "inactive_text_color=#626B75",
             "close-prelight.svg",
             "maximize-active.svg",
             "title-1-active.svg",
@@ -165,8 +272,15 @@ class Windows10ShellAppsTests(unittest.TestCase):
         self.assertNotIn("picom --daemon", self.profile)
         self.assertNotIn("compton --daemon", self.profile)
 
-    def test_package_installer_adds_gtk_python_psutil_and_xdg_runtime(self):
-        for package in ("python3-gi", "gir1.2-gtk-3.0", "python3-psutil", "xdg-utils"):
+    def test_package_installer_adds_gtk_python_psutil_gstreamer_and_xdg_runtime(self):
+        for package in (
+            "python3", "python3-gi", "gir1.2-gtk-3.0", "python3-psutil", "xdg-utils",
+            "python3-gst-1.0", "gir1.2-gstreamer-1.0",
+            "gir1.2-gst-plugins-base-1.0", "gstreamer1.0-tools",
+            "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good",
+            "gstreamer1.0-plugins-bad", "gstreamer1.0-plugins-ugly",
+            "gstreamer1.0-libav", "gstreamer1.0-gtk3",
+        ):
             self.assertIn(package, self.installer)
 
     def test_launchers_do_not_fall_back_to_stock_file_or_task_managers(self):
@@ -176,8 +290,9 @@ class Windows10ShellAppsTests(unittest.TestCase):
         self.assertNotIn("command -v thunar", launcher)
         self.assertNotIn("command -v xfce4-taskmanager", launcher)
         self.assertNotIn("command -v gnome-system-monitor", launcher)
-        self.assertIn("flash-explorer", launcher)
-        self.assertIn("flash-task-manager", launcher)
+        self.assertIn("flash-explorer", self.profile)
+        self.assertIn("flash-task-manager", self.profile)
+        self.assertIn("install_windows10_shell_apps", launcher)
 
     def test_custom_xfwm_theme_preserves_panel_inventory(self):
         start = self.profile.index("apply_xfce_windows10_taskbar() {")
