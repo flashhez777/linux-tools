@@ -3611,14 +3611,16 @@ EOF
 set -Eeuo pipefail
 
 config="\${HOME}/.config/tint2/flash-windows10.tint2rc"
-pid_file="\${XDG_RUNTIME_DIR:-\${HOME}/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
+state_dir="\${XDG_RUNTIME_DIR:-\${HOME}/.local/state/flash-oled-dark-mode}"
+pid_file="\${state_dir}/flash-windows10-tint2.pid"
+log_file="\${state_dir}/tint2.log"
 lock_dir="\${pid_file}.lock"
 
 valid_owned_pid() {
   local candidate="\${1:-}"
   [[ "\$candidate" =~ ^[0-9]+$ && -r "/proc/\$candidate/cmdline" ]] || return 1
   kill -0 "\$candidate" 2>/dev/null || return 1
-  tr '\\0' ' ' < "/proc/\$candidate/cmdline" | grep -Fq -- "\$config"
+  tr '\0' ' ' < "/proc/\$candidate/cmdline" | grep -Fq -- "\$config"
 }
 
 stop_owned_taskbar() {
@@ -3633,7 +3635,7 @@ stop_owned_taskbar() {
       sleep 0.1
     done
     if valid_owned_pid "\$old_pid"; then
-      printf 'Tint2 process %s did not exit after SIGTERM; keeping its PID record.\\n' "\$old_pid" >&2
+      printf 'Tint2 process %s did not exit after SIGTERM; keeping its PID record.\n' "\$old_pid" >&2
       return 1
     fi
   fi
@@ -3642,19 +3644,21 @@ stop_owned_taskbar() {
 
 case "\${1:-start}" in
   stop)
-    mkdir -p -- "\$(dirname "\$pid_file")"
+    mkdir -p -- "\$state_dir"
+    acquired=0
     for attempt in {1..30}; do
       if mkdir -m 0700 -- "\$lock_dir" 2>/dev/null; then
+        acquired=1
         break
       fi
       sleep 0.1
     done
-    [[ -d "\$lock_dir" ]] || exit 1
+    (( acquired == 1 )) || exit 1
     trap 'rmdir -- "\$lock_dir" 2>/dev/null || true' EXIT
     stop_owned_taskbar
     ;;
   start)
-    mkdir -p -- "\$(dirname "\$pid_file")"
+    mkdir -p -- "\$state_dir"
     if ! mkdir -m 0700 -- "\$lock_dir" 2>/dev/null; then
       exit 0
     fi
@@ -3672,7 +3676,9 @@ case "\${1:-start}" in
       rm -f -- "\$pid_file"
     fi
 
-    nohup tint2 -c "\$config" >/dev/null 2>&1 </dev/null &
+    : > "\$log_file"
+    chmod 0600 "\$log_file"
+    nohup tint2 -c "\$config" >> "\$log_file" 2>&1 </dev/null &
     taskbar_pid=\$!
     started=0
     for attempt in {1..30}; do
@@ -3688,30 +3694,40 @@ case "\${1:-start}" in
     if (( started == 0 )); then
       kill "\$taskbar_pid" 2>/dev/null || true
       wait "\$taskbar_pid" 2>/dev/null || true
-      printf 'Tint2 failed to start with configuration: %s\\n' "\$config" >&2
+      printf 'Tint2 failed to start with configuration: %s\n' "\$config" >&2
       exit 1
     fi
 
     pid_tmp="\${pid_file}.tmp.\$\$"
-    printf '%s\\n' "\$taskbar_pid" > "\$pid_tmp"
-    chmod 0600 "\$pid_tmp"
-    mv -f -- "\$pid_tmp" "\$pid_file"
+    if ! printf '%s\n' "\$taskbar_pid" > "\$pid_tmp" ||
+       ! chmod 0600 "\$pid_tmp" ||
+       ! mv -f -- "\$pid_tmp" "\$pid_file"; then
+      rm -f -- "\$pid_tmp"
+      kill -TERM "\$taskbar_pid" 2>/dev/null || true
+      printf 'Could not record the Tint2 process ID safely.\n' >&2
+      exit 1
+    fi
 
-    # Hide XFCE only after the replacement taskbar is confirmed alive.
+    # Hide XFCE only after the replacement taskbar is confirmed alive and owned.
     if command -v xfce4-panel >/dev/null 2>&1 && pgrep -x xfce4-panel >/dev/null 2>&1; then
       if ! xfce4-panel --quit >/dev/null 2>&1; then
-        printf 'Tint2 is running, but XFCE panel shutdown failed.\\n' >&2
+        printf 'Tint2 is running, but XFCE panel shutdown failed.\n' >&2
         stop_owned_taskbar
         exit 1
       fi
     fi
     ;;
   *)
-    printf 'Usage: %s [start|stop]\\n' "\$0" >&2
+    printf 'Usage: %s [start|stop]\n' "\$0" >&2
     exit 2
     ;;
 esac
 FLASH_TASKBAR_WRAPPER
+  bash -n "$wrapper_tmp" || {
+    rm -f -- "$wrapper_tmp"
+    warn "The generated Windows 10 taskbar launcher failed Bash syntax validation."
+    return 0
+  }
   chmod 0755 "$wrapper_tmp"
   mv -f -- "$wrapper_tmp" "$wrapper" || {
     rm -f -- "$wrapper_tmp"
