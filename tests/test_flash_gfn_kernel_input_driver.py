@@ -271,12 +271,18 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertIn("state->virtual = NULL", function)
 
     def test_startup_snapshot_is_reported_before_source_event_lock_is_released(self):
-        start = self.source.index("static void flash_prime_virtual_state")
-        end = self.source.index("static void flash_gfn_event", start)
-        function = self.source[start:end]
-        self.assertLess(function.index("spin_lock_irqsave"), function.index("flash_report_button"))
-        self.assertLess(function.index("flash_report_axis"), function.index("spin_unlock_irqrestore"))
-        self.assertIn("input_sync(state->virtual)", function)
+        start = self.source.index("static void __flash_resync_virtual_state_locked")
+        end = self.source.index("static void flash_resync_virtual_state", start)
+        locked = self.source[start:end]
+        self.assertIn("lockdep_assert_held(&state->source->event_lock)", locked)
+        self.assertLess(locked.index("bitmap_copy"), locked.index("flash_report_button"))
+        self.assertLess(locked.index("flash_report_axis"), locked.index("input_sync(state->virtual)"))
+
+        wrapper_start = end
+        wrapper_end = self.source.index("static void flash_prime_virtual_state", wrapper_start)
+        wrapper = self.source[wrapper_start:wrapper_end]
+        self.assertLess(wrapper.index("spin_lock_irqsave"), wrapper.index("__flash_resync_virtual_state_locked"))
+        self.assertLess(wrapper.index("__flash_resync_virtual_state_locked"), wrapper.index("spin_unlock_irqrestore"))
 
     def test_custom_map_targets_must_be_unique_and_supported_by_virtual_device(self):
         self.assertIn("bitmap_zero(output_targets, KEY_CNT)", self.source)
