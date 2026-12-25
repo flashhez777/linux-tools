@@ -890,7 +890,7 @@ write_windows10_icon_theme() {
   local root="$HOME/.local/share/icons/$WINDOWS10_ICON_THEME"
   local name kind group target
 
-  if [[ -L "$root" || -L "$root/index.theme" ]]; then
+  if [[ -L "$root" || -L "$root/index.theme" || -L "$root/scalable" ]]; then
     warn "Refusing to overwrite a symbolic-link Windows 10 icon theme path: $root"
     return 0
   fi
@@ -1178,8 +1178,9 @@ find_windows_media_dir() {
     /mnt/Windows/Media /mnt/windows/Windows/Media \
     /media/"${USER:-$(id -un)}"/Windows/Media \
     /run/media/"${USER:-$(id -un)}"/Windows/Media \
-    /media/*/Windows/Media /run/media/*/Windows/Media \
-    /mnt/*/Windows/Media; do
+    /media/*/Windows/Media /media/*/*/Windows/Media \
+    /run/media/*/Windows/Media /run/media/*/*/Windows/Media \
+    /mnt/*/Windows/Media /mnt/*/*/Windows/Media; do
     [[ -d "$candidate" ]] || continue
     resolved="$(readlink -f "$candidate" 2>/dev/null || true)"
     [[ -n "$resolved" && -d "$resolved" ]] || continue
