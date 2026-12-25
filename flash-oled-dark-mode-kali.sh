@@ -3418,28 +3418,26 @@ apply_xfce_windows10_taskbar() {
     if [[ "$panel_id" == "$primary_panel" ]]; then
       xfconf_set xfce4-panel "/panels/panel-$panel_id/position" "$WINDOWS10_TASKBAR_POSITION" string ||
         warn "Could not move Xfce panel $panel_id to the bottom."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/length" 100 int ||
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/length" 100 uint ||
         warn "Could not set the Windows 10 taskbar to full width."
       xfconf_set xfce4-panel "/panels/panel-$panel_id/length-adjust" false bool ||
         warn "Could not disable automatic taskbar length adjustment."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/size" "$WINDOWS10_TASKBAR_SIZE" int ||
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/size" "$WINDOWS10_TASKBAR_SIZE" uint ||
         warn "Could not set the Windows 10 taskbar height."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/icon-size" "$WINDOWS10_TASKBAR_ICON_SIZE" int ||
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/icon-size" "$WINDOWS10_TASKBAR_ICON_SIZE" uint ||
         warn "Could not set Windows 10 taskbar icon sizing."
       xfconf_set xfce4-panel "/panels/panel-$panel_id/position-locked" true bool ||
         warn "Could not lock the Windows 10 taskbar position."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/autohide-behavior" 0 int ||
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/autohide-behavior" 0 uint ||
         warn "Could not keep the Windows 10 taskbar visible."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/mode" 0 int ||
-        warn "Could not set a horizontal taskbar."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/enter-opacity" 100 int ||
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/enter-opacity" 100 uint ||
         warn "Could not set taskbar opacity."
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/leave-opacity" 100 int ||
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/leave-opacity" 100 uint ||
         warn "Could not set taskbar opacity."
       xfconf_set xfce4-panel "/panels/panel-$panel_id/span-monitors" true bool ||
         warn "Could not span the taskbar across monitors."
     else
-      xfconf_set xfce4-panel "/panels/panel-$panel_id/autohide-behavior" 2 int ||
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/autohide-behavior" 2 uint ||
         warn "Could not auto-hide additional Xfce panel $panel_id."
     fi
   done
