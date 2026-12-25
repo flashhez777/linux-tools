@@ -795,7 +795,7 @@ The profile remains reversible:
 
 ### Full Windows 10 system icons and sounds
 
-The Xfce profile installs the FLASH-authored `FLASH-Windows10-Light` SVG icon theme and selects it as the active user icon theme. It covers the standard Freedesktop icon contexts: applications, categories, devices, MIME/file types, places, actions and status. The set includes Windows-style Start, Explorer/Thunar, Task Manager, Settings, browser, calculator, Office-like document, folders, This PC, drives, USB, network, printer, camera, battery, Bluetooth, audio, update and security icons. Its index inherits only generic `hicolor`, not Kali's default Adwaita/Numix icon theme. Unmatched application-specific icon names use generic `hicolor` fallback; applications that embed absolute image paths can still retain their own artwork.
+The Xfce profile installs the FLASH-authored `FLASH-Windows10-Light` SVG icon theme, selects it as the active user icon theme, and uses the same icons in the six native Windows 10-style desktop applications. It covers the standard Freedesktop icon contexts: applications, categories, devices, MIME/file types, places, actions and status. The set includes Windows-style Start, Explorer/Thunar, Task Manager, Settings, browser, calculator, Office-like document, folders, This PC, drives, USB, network, printer, camera, battery, Bluetooth, audio, update and security icons. Its index inherits only generic `hicolor`, not Kali's default Adwaita/Numix icon theme. Unmatched application-specific icon names use generic `hicolor` fallback; applications that embed absolute image paths can still retain their own artwork.
 
 **Original Windows sound files are not included in the repository.** The installer searches for a locally mounted Windows `Windows/Media` folder and imports valid WAV files into `~/.local/share/sounds/FLASH-Windows10`. When the Windows partition is mounted somewhere else, give the path explicitly and reapply the profile:
 
@@ -809,6 +809,36 @@ With `Windows Logon.wav` present, the profile plays the startup sound after grap
 The module is placed in `~/.local/lib/gtk-3.0/modules` and registered for the next Xfce session. Log out and back in (or restart Thunar after the GTK environment is loaded) to activate it. Thunar 4.21.6 and later also provide native libcanberra sounds for file-operation completion/trash events; the FLASH module supplies navigation activation sounds independently. The profile does not replace or force-upgrade Thunar.
 
 If no Windows volume is mounted, the theme still installs, but the sound theme uses the freedesktop fallback until original WAV files can be imported. Re-running `install --desktop xfce` after mounting Windows imports the local WAVs. `restore` rolls back the icon theme, sound theme, GTK module, session environment and Xfconf settings.
+
+### Native Windows 10-style shell applications
+
+The Xfce profile installs six user-scoped GTK applications under `~/.local/lib/flash-windows10/apps` and launchers under `~/.local/bin`. They are Linux-native programs; they do not bundle or pretend to be Microsoft Windows executables.
+
+| Application | Command | Integrated behavior |
+|---|---|---|
+| File Explorer | `flash-explorer` | Windows-style Quick access, This PC, folder tree, address bar, search, details list, navigation history, multi-select, clipboard operations, rename, Recycle Bin and Properties. It is registered as the preferred Xfce File Manager and default `inode/directory` handler. |
+| Task Manager | `flash-task-manager` | Live processes, CPU, memory, swap, disk, startup entries, user totals, details and user services. `Ctrl+Shift+Esc` opens it. End Task asks for confirmation and sends SIGTERM only to a process the current user is allowed to manage. |
+| About Windows | `winver` | Windows 10-style About dialog showing the real Kali/Debian release, Linux kernel, architecture, desktop and session. It explicitly identifies the Windows 10 appearance as a Linux profile. |
+| Desktop Window Manager | `flash-dwm` | User-facing controls for native Xfwm4 composition, frame/popup/panel shadows and snapping. Xfwm4 stays the compositor/window manager; no competing compositor is launched. |
+| Windows Media Player | `flash-media-player` | GStreamer audio/video playback, embedded video sink when available, playlist, play/pause, stop, previous/next, seek and volume. Playback capability depends on installed GStreamer plugins and the media format. |
+| Photos | `flash-photo-viewer` | Image browsing, previous/next, fit, zoom, rotate, slideshow, fullscreen and file metadata. Image decoding depends on installed GdkPixbuf loaders. |
+
+**Windows 10-style Explorer context menu:** right-click a selected file or folder for Open, Open in new window, Open with, Cut, Copy, Paste, Rename, Move to Recycle Bin and Properties. The Open with submenu offers **Windows Media Player** for supported audio/video files and **Photos** for supported images. Right-click empty folder space for View, Sort by, Refresh, Paste, New → Folder, Open in Terminal and current-folder Properties. The menu can also be opened from the keyboard with the Menu key or Shift+F10.
+
+The same applications are registered in the desktop application catalogue and as MIME handlers. On the existing Xfce panel, the profile does not create, remove, reorder or restart any panel item.
+
+Useful commands:
+
+```bash
+flash-explorer ~/Downloads
+flash-task-manager
+winver
+flash-dwm
+flash-media-player ~/Videos/example.mp4
+flash-photo-viewer ~/Pictures/example.jpg
+```
+
+The installer validates each downloaded Python source against its FLASH identity marker and Python syntax before installing it. Reapplying the profile does not require replacing Kali's system File Manager or Task Manager packages. `restore` rolls back the profile-managed app launchers, desktop entries, MIME defaults, Xfce preferred File Manager helper and Xfwm4 theme.
 
 ### Desktop coverage
 
