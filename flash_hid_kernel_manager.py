@@ -27,6 +27,7 @@ from typing import Any, Callable
 MARKER = "FLASH_HID_KERNEL_MANAGER_V1"
 DEVICE_NAME = "FLASH GeForce NOW HID Controller"
 SYS_INPUT_ROOT = Path("/sys/class/input")
+SYS_USB_ROOT = Path("/sys/bus/usb/devices")
 SYS_MODULE_ROOT = Path("/sys/module")
 PROC_HANDLERS = Path("/proc/bus/input/handlers")
 UHID_DEVICE = Path("/dev/uhid")
@@ -36,10 +37,11 @@ NETLINK_KOBJECT_UEVENT = 15
 UEVENT_GROUP = 1
 
 # These interfaces are required by the FLASH UHID-to-evdev pipeline.
-REQUIRED_MODULES = ("uhid", "evdev", "joydev")
-# Generic HID/USB modules are optional on systems where they are built in or
-# where the matching transport is not installed.
-BASE_OPTIONAL_MODULES = ("usbhid", "hid_generic")
+REQUIRED_MODULES = ("evdev", "joydev")
+# UHID is optional: the native FLASH input-core driver does not require it.
+# Generic HID/USB modules are also optional on systems where they are built in
+# or where the matching transport is not installed.
+BASE_OPTIONAL_MODULES = ("uhid", "usbhid", "hid_generic")
 VENDOR_MODULES = {
     "xbox": ("xpad", "hid_microsoft"),
     "sony": ("hid_sony", "hid_playstation"),
@@ -139,6 +141,79 @@ def _usb_identity(device_path: Path) -> dict[str, Any]:
             "usb_device_path": str(ancestor),
         }
     return {}
+
+
+
+def discover_usb_devices(usb_root: Path = SYS_USB_ROOT) -> list[dict[str, Any]]:
+    """Inventory USB devices and their kernel-provided modaliases.
+
+    USB IDs are read before input-device creation, so a supported vendor
+    module can be loaded before udev's coldplug pass binds the interface.
+    Serial numbers and other per-unit identifiers are intentionally omitted.
+    """
+    found: list[dict[str, Any]] = []
+    try:
+        entries = sorted(usb_root.iterdir())
+    except OSError:
+        return found
+
+    for device_path in entries:
+        identity = _usb_identity(device_path)
+        modalias = _read(device_path / "modalias")
+        if not identity or not modalias:
+            continue
+        found.append({
+            "bus": "USB",
+            "bus_type": 0x03,
+            "vendor_id": identity["vendor_id"],
+            "product_id": identity["product_id"],
+            "vendor_hex": identity["vendor_hex"],
+            "product_hex": identity["product_hex"],
+            "manufacturer": identity["manufacturer"],
+            "product_name": identity["product_name"],
+            "modalias": modalias,
+            "sysfs_path": identity["usb_device_path"],
+        })
+    return found
+
+
+USB_DRIVER_ALLOWLIST = frozenset({
+    "xpad",
+    "hid_microsoft",
+    "hid_sony",
+    "hid_playstation",
+    "hid_nintendo",
+})
+
+
+def resolve_usb_driver_modules(
+    usb_devices: list[dict[str, Any]],
+    *,
+    modprobe_path: str,
+    runner: Callable[..., Any] = subprocess.run,
+) -> tuple[str, ...]:
+    """Resolve USB modaliases using kmod, then retain only approved gamepad drivers."""
+    resolved: list[str] = []
+    for device in usb_devices:
+        modalias = str(device.get("modalias", ""))
+        if not modalias or len(modalias) > 512 or any(char.isspace() for char in modalias):
+            continue
+        try:
+            completed = runner(
+                [modprobe_path, "--resolve-alias", modalias],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if completed.returncode != 0:
+            continue
+        for module in (completed.stdout or "").split():
+            if module in USB_DRIVER_ALLOWLIST:
+                resolved.append(module)
+    return tuple(dict.fromkeys(resolved))
 
 
 def _bound_driver(device_path: Path) -> tuple[str, str]:
@@ -249,6 +324,7 @@ def _module_is_loaded(name: str, module_root: Path) -> bool:
 def load_kernel_modules(
     controllers: list[dict[str, Any]],
     *,
+    usb_devices: list[dict[str, Any]] | None = None,
     module_root: Path = SYS_MODULE_ROOT,
     modprobe_path: str | None = None,
     runner: Callable[..., Any] = subprocess.run,
@@ -256,6 +332,12 @@ def load_kernel_modules(
     """Load required input interfaces and available driver modules by safe name."""
     requested = list(REQUIRED_MODULES)
     requested.extend(BASE_OPTIONAL_MODULES)
+    for module in resolve_usb_driver_modules(
+        usb_devices or [],
+        modprobe_path=modprobe_path or shutil.which("modprobe") or "/usr/sbin/modprobe",
+        runner=runner,
+    ):
+        requested.append(module)
     for controller in controllers:
         requested.extend(_controller_modules(controller))
     ordered = tuple(dict.fromkeys(requested))
@@ -328,14 +410,17 @@ def synchronize(
     input_root: Path = SYS_INPUT_ROOT,
     module_root: Path = SYS_MODULE_ROOT,
     handlers_path: Path = PROC_HANDLERS,
+    usb_root: Path = SYS_USB_ROOT,
     uhid_path: Path = UHID_DEVICE,
     run_directory: Path = RUN_DIRECTORY,
     modprobe_path: str | None = None,
     runner: Callable[..., Any] = subprocess.run,
 ) -> dict[str, Any]:
+    usb_devices = discover_usb_devices(usb_root)
     controllers = discover_gamepads(input_root)
     modules = load_kernel_modules(
         controllers,
+        usb_devices=usb_devices,
         module_root=module_root,
         modprobe_path=modprobe_path,
         runner=runner,
@@ -346,6 +431,9 @@ def synchronize(
             runner([settle, "settle", "--timeout=5"], check=False, capture_output=True, text=True, timeout=7)
         except (OSError, subprocess.SubprocessError):
             pass
+    # Vendor modules may have bound devices during the udev settle above.
+    # Re-read input capabilities only after the driver load/bind opportunity.
+    controllers = discover_gamepads(input_root)
     handlers = _input_handler_status(handlers_path)
     uhid_present = uhid_path.exists()
     required_ok = all(modules.get(name) != "unavailable" for name in REQUIRED_MODULES)
@@ -354,10 +442,12 @@ def synchronize(
         "manager": MARKER,
         "generated_at": int(time.time()),
         "kernel_release": platform.release(),
-        "ready": bool(required_ok and handlers["evdev"] and handlers["joydev"] and uhid_present),
+        "ready": bool(required_ok and handlers["evdev"] and handlers["joydev"]),
         "uhid_device": uhid_present,
         "input_handlers": handlers,
         "modules": modules,
+        "usb_device_count": len(usb_devices),
+        "usb_devices": usb_devices,
         "controller_count": len(controllers),
         "controllers": controllers,
         "notes": [
