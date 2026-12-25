@@ -147,9 +147,25 @@ class HardwarePresetAndInputDetectionTests(unittest.TestCase):
             abs_bits[code // 8] |= 1 << (code % 8)
         self.assertTrue(hid._has_gamepad_capabilities(key_bits, abs_bits))
 
-    def test_secondary_hat_axes_are_normalized_into_standard_hat(self):
-        axes = {18: (-1, 1, 0), 19: (-1, 1, 0)}
-        self.assertEqual(hid._default_axis_map(axes), {18: hid.ABS_HAT0X, 19: hid.ABS_HAT0Y})
+    def test_secondary_hat_axes_are_mapped_to_linux_trigger_axes(self):
+        axes = {
+            hid.ABS_HAT1X: (-32768, 32767, 0),
+            hid.ABS_HAT1Y: (-32768, 32767, 0),
+        }
+        self.assertEqual(hid._default_axis_map(axes), {
+            hid.ABS_HAT1Y: hid.ABS_Z,
+            hid.ABS_HAT1X: hid.ABS_RZ,
+        })
+
+    def test_primary_hat_axes_remain_the_dpad(self):
+        axes = {
+            hid.ABS_HAT0X: (-1, 1, 0),
+            hid.ABS_HAT0Y: (-1, 1, 0),
+        }
+        self.assertEqual(hid._default_axis_map(axes), {
+            hid.ABS_HAT0X: hid.ABS_HAT0X,
+            hid.ABS_HAT0Y: hid.ABS_HAT0Y,
+        })
 
     def test_directinput_mode_preserves_sony_native_face_button_order(self):
         controller = make_controller("dualsense")
@@ -285,6 +301,13 @@ class StandardGamepadMappingTests(unittest.TestCase):
         extra = 0x100  # BTN_0, used by some generic HID controllers.
         controller.key_bits[extra // 8] |= 1 << (extra % 8)
         controller.keys = {extra}
+        self.assertEqual(unpack_report(controller.report_bytes())[0], 1 << 11)
+
+    def test_extended_gear_button_codes_are_also_auto_mapped(self):
+        controller = make_controller()
+        gear_up = 0x151
+        controller.key_bits[gear_up // 8] |= 1 << (gear_up % 8)
+        controller.keys = {gear_up}
         self.assertEqual(unpack_report(controller.report_bytes())[0], 1 << 11)
 
     def test_signed_trigger_is_zero_at_center_and_full_at_positive_endpoint(self):
