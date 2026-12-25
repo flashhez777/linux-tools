@@ -39,7 +39,7 @@ The current core script already pins [Win10OS Cursors](https://github.com/yeyush
 | Windows 10 area | FLASH implementation |
 |---|---|
 | Light surfaces, classic blue accent, squared controls | User-scoped GTK styling and native per-desktop color preferences |
-| Start menu and taskbar visuals | Existing Xfce menu button is styled when present; panel geometry and plugin order are preserved |
+| Start menu and taskbar visuals | Existing Xfce menu becomes the Start button; its panel is converted to a bottom, full-width 40px taskbar; additional panels auto-hide; plug-in IDs/order remain intact and original geometry is snapshotted for rollback |
 | Window titlebars, minimize/maximize/close and snapping | Generated Xfwm4 theme and supported Xfconf window-manager preferences; KWin stays native on Plasma |
 | Icons and pointer | FLASH icon theme plus pinned Windows-style Xcursor assets |
 | Wallpaper | Validated 3840 × 2160 Hero image, with local SVG/offline fallback |
