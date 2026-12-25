@@ -48,6 +48,19 @@ class KernelGamepadMappingTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
             self.assertIn("mapping tests: PASS", result.stdout)
 
+    def test_kernel_driver_uses_the_xpad_bus_driver_identity_for_third_party_xbox_pads(self):
+        source = (DRIVER_DIR / "flash_gfn_gamepad.c").read_text(encoding="utf-8")
+        self.assertIn('strcmp(device->driver->name, "xpad")', source)
+        self.assertIn("pad->xpad_compat = flash_gfn_source_uses_xpad(source)", source)
+        self.assertIn("BTN_NORTH", source)
+        self.assertIn("BTN_WEST", source)
+
+    def test_kernel_driver_primes_virtual_controls_when_attaching_to_a_held_controller(self):
+        source = (DRIVER_DIR / "flash_gfn_gamepad.c").read_text(encoding="utf-8")
+        self.assertIn("flash_gfn_sync_initial_state(pad)", source)
+        self.assertIn("test_bit(code, source->key)", source)
+        self.assertIn("source->absinfo[code].value", source)
+
     def test_driver_is_an_input_handler_with_a_virtual_browser_gamepad(self):
         source = (DRIVER_DIR / "flash_gfn_gamepad.c").read_text(encoding="utf-8")
         self.assertIn("input_register_handler", source)
