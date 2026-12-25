@@ -5,6 +5,29 @@ from unittest import mock
 import flash_vain_viewer_modern as modern
 
 class ModernExplorerTests(unittest.TestCase):
+    def test_clear_tree_items_is_safe_when_tree_starts_empty(self):
+        class FakeTree:
+            def __init__(self, items):
+                self.items = list(items)
+                self.deleted = []
+            def get_children(self):
+                return tuple(self.items)
+            def delete(self, *items):
+                if not items:
+                    raise TypeError("delete requires at least one tree item")
+                self.deleted.extend(items)
+                self.items = [item for item in self.items if item not in items]
+
+        empty = FakeTree([])
+        modern.clear_tree_items(empty)
+        self.assertEqual(empty.deleted, [])
+        self.assertEqual(empty.items, [])
+
+        populated = FakeTree(["sensor-1", "sensor-2"])
+        modern.clear_tree_items(populated)
+        self.assertEqual(populated.deleted, ["sensor-1", "sensor-2"])
+        self.assertEqual(populated.items, [])
+
     def test_cpu_page_selects_cpu_related_fields_without_network_noise(self):
         snapshot={"cpu":{"identity":{"model_name":"Example CPU"}},
                   "hardware":{"cpu_topology":[{"cpu":0,"core":0}]},

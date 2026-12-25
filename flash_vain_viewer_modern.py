@@ -161,6 +161,13 @@ def update_sensor_history(
     return target
 
 
+def clear_tree_items(tree: Any) -> None:
+    """Clear a ttk tree safely, including its initial empty state."""
+    items = tree.get_children()
+    if items:
+        tree.delete(*items)
+
+
 def collect_live_telemetry() -> dict[str,Any]:
     """Fast sysfs-only sample; deliberately avoids privileged full scans."""
     return {"live":{
@@ -370,7 +377,7 @@ if tk is not None and ttk is not None and hasattr(core,"VainViewerApp"):
 
         def render(self):
             if not hasattr(self,"output"): return
-            self.output.delete(*self.output.get_children())
+            clear_tree_items(self.output)
             self.row_values={}
             query=self.search_var.get() if hasattr(self,"search_var") else ""
             rows=flatten_snapshot_rows(self.snapshot,self.current_page,query)
@@ -546,7 +553,7 @@ def main():
     try:
         app=ModernVainViewerApp()
         app.mainloop()
-    except tk.TclError as exc:
+    except Exception as exc:
         print(f"FLASH VAIN Viewer could not initialize its desktop window: {exc}. Check DISPLAY/XWayland, Xauthority and python3-tk.",
               file=sys.stderr)
         return 3
