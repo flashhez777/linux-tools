@@ -335,5 +335,26 @@ class Windows10VisualIdentityTests(unittest.TestCase):
 
 
 
+    def test_private_repository_assets_use_authenticated_contents_api(self):
+        for value in (
+            "download_flash_repo_file() {",
+            "https://api.github.com/repos/flashhez777/linux-tools/contents",
+            "application/vnd.github.raw+json",
+            "Authorization: Bearer",
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "gh auth token",
+            "assets/flash_thunar_sound.c",
+            "apps/flash_explorer.py",
+            "flash-performance-tuner-install.sh",
+        ):
+            self.assertIn(value, self.source)
+
+        self.assertIn('download_flash_repo_file "assets/flash_thunar_sound.c"', self.source)
+        self.assertIn('download_flash_repo_file "apps/$filename"', self.source)
+        self.assertIn('download_flash_repo_file "flash-performance-tuner-install.sh"', self.source)
+
+
+
 if __name__ == "__main__":
     unittest.main()
