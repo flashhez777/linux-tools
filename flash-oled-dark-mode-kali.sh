@@ -684,8 +684,8 @@ status() {
 }
 
 main() {
-  local command="$1" source="$0"
-  shift || true
+  local command="${1:-install}" source="$0"
+  if (($#)); then shift; fi
   case "$command" in
     help|-h|--help) usage; return 0 ;;
     status) check_user; detect_desktop; status; return 0 ;;
@@ -720,4 +720,4 @@ main() {
   apply_theme
 }
 
-main install "$@"
+main "$@"
