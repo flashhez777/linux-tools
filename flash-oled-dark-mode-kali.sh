@@ -5734,7 +5734,9 @@ install_kali_xfwm_control_panel() {
   local launcher="$HOME/.local/bin/flash-dwm"
   local desktop="$HOME/.local/share/applications/flash-kali-xfwm-tuner.desktop"
   local marker="FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1"
-  local downloaded launcher_tmp
+  local downloaded launcher_tmp tools_ref
+  tools_ref="$(printenv FLASH_LINUX_TOOLS_REF 2>/dev/null || true)"
+  [[ -n "$tools_ref" ]] || tools_ref="main"
 
   command -v python3 >/dev/null 2>&1 || {
     warn "python3 is unavailable; the advanced Xfwm4 panel was not installed."
@@ -5765,7 +5767,7 @@ install_kali_xfwm_control_panel() {
     warn "Could not create an Xfwm4 panel download workspace."
     return 0
   }
-  if ! download_flash_repo_file "apps/flash_dwm.py" "main" "$downloaded"; then
+  if ! download_flash_repo_file "apps/flash_dwm.py" "$tools_ref" "$downloaded"; then
     rm -f -- "$downloaded"
     warn "Could not download the Xfwm4 control panel; basic Xfwm4 OLED tuning remains active."
     return 0
