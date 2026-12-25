@@ -215,7 +215,6 @@ target_files() {
     '.local/share/sounds/FLASH-Windows10' \
     '.local/lib/gtk-3.0/modules/libflash-thunar-sound.so' \
     '.xsessionrc' \
-    '.config/autostart/flash-windows10-startup-sound.desktop' \
     '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
     '.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors' \
     '.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors' \
@@ -282,6 +281,9 @@ target_files() {
     [[ -f "$legacy_whisker_file" && ! -L "$legacy_whisker_file" ]] || continue
     printf '.config/xfce4/panel/%s\n' "${legacy_whisker_file##*/}"
   done
+  if [[ "$WINDOWS10_STARTUP_SOUND_AUTOSTART" == "$HOME/"* ]]; then
+    printf '%s\\n' "${WINDOWS10_STARTUP_SOUND_AUTOSTART#"$HOME"/}"
+  fi
 
 }
 
