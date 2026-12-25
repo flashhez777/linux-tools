@@ -27,12 +27,13 @@ def deadzone_percent(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError("Deadzone must be a number from 0 to 25 percent.")
     number = float(value)
+    # Float JSON values in 0.00..1.00 are fractions (0.12 = 12%).
+    # Integers are already percentages (12 = 12%). This preserves the
+    # established 25% maximum: 0.30 and 0.90 are rejected, not reinterpreted.
+    if isinstance(value, float) and 0.0 <= number <= 1.0:
+        number *= 100.0
     if not 0.0 <= number <= 25.0:
         raise ValueError("Deadzone must be between 0 and 25 percent.")
-    # Fractional JSON values up to 0.25 are the ergonomic 0.00..0.25 form.
-    # Integer JSON values and larger floats are already percentage points.
-    if isinstance(value, float) and number <= 0.25:
-        number *= 100.0
     return int(round(number))
 
 
