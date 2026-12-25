@@ -3,7 +3,15 @@
 set -Eeuo pipefail
 
 RAW_BRANCH="${FLASH_GFN_GAMEPAD_REF:-main}"
-RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/${RAW_BRANCH}"
+case "$RAW_BRANCH" in
+    ""|/*|*/../*|../*|*/..|*[!A-Za-z0-9._/-]*) printf '[FLASH][GAMEPAD-KERNEL][ERROR] Invalid source ref.\\n' >&2; exit 2 ;;
+esac
+RAW_BASE="${FLASH_GFN_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/$RAW_BRANCH}"
+RAW_BASE="${RAW_BASE%/}"
+case "$RAW_BASE" in
+    https://raw.githubusercontent.com/flashhez777/linux-tools/*) ;;
+    *) printf '[FLASH][GAMEPAD-KERNEL][ERROR] Raw base must use this repository over HTTPS.\\n' >&2; exit 2 ;;
+esac
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 MODULE_NAME="flash_gfn_gamepad"
 PACKAGE_NAME="flash-gfn-gamepad"
@@ -16,6 +24,13 @@ PROFILE_CONFIG_DIR="/etc/flash-geforce-now-gamepad"
 PROFILE_CONFIG_FILE="$PROFILE_CONFIG_DIR/profiles.json"
 PROFILE_MANAGER_DIR="/usr/local/lib/flash-geforce-now-gamepad"
 PROFILE_MANAGER_FILE="$PROFILE_MANAGER_DIR/flash_gfn_gamepad_profiles.py"
+HID_MANAGER_DIR="/usr/local/lib/flash-geforce-now-kali"
+HID_MANAGER_FILE="$HID_MANAGER_DIR/flash_hid_kernel_manager.py"
+HID_MANAGER_SERVICE_NAME="flash-hid-kernel-manager.service"
+HID_MANAGER_SERVICE_FILE="/etc/systemd/system/$HID_MANAGER_SERVICE_NAME"
+HID_MANAGER_UDEV_FILE="/etc/udev/rules.d/71-flash-hid-kernel.rules"
+SOURCE_REF_DIR="/etc/flash-geforce-now-kali"
+SOURCE_REF_FILE="$SOURCE_REF_DIR/source-ref"
 TEMP_DIR=""
 
 log() { printf '[FLASH][GAMEPAD-KERNEL][INFO] %s\n' "$*"; }
