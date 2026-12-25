@@ -147,9 +147,16 @@ class DesktopWindowManagerWindow(Gtk.Window):
             self._add_boolean(body, key)
 
         self._section(body, "Window behavior, focus and switcher")
-        for key in ("snap_to_border", "snap_to_windows", "tile_on_move",
-                    "raise_on_click", "mousewheel_rollup", "cycle_draw_frame",
-                    "cycle_hidden", "cycle_minimum", "cycle_workspaces"):
+        for key in (
+            "borderless_maximize", "show_app_icon", "full_width_title",
+            "click_to_focus", "focus_new", "focus_hint",
+            "prevent_focus_stealing", "raise_on_click", "raise_on_focus",
+            "snap_to_border", "snap_to_windows", "tile_on_move",
+            "mousewheel_rollup", "cycle_draw_frame", "cycle_hidden",
+            "cycle_minimized", "cycle_preview", "cycle_apps_only",
+            "cycle_workspaces", "wrap_cycle", "wrap_windows",
+            "wrap_workspaces", "scroll_workspaces",
+        ):
             self._add_boolean(body, key)
 
         self._section(body, "Opacity and focus timing")
