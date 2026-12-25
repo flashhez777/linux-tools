@@ -116,7 +116,7 @@ static u64 flash_hash_string(u64 hash, const char *text)
  */
 static u64 flash_profile_hash(struct input_dev *dev)
 {
-	u64 hash = 1469598103934665603ULL;
+	u64 hash = 14695981039346656037ULL;
 	char ids[40];
 
 	snprintf(ids, sizeof(ids), "%04x:%04x:%04x:%04x",
@@ -953,11 +953,17 @@ static int flash_gfn_connect(struct input_handler *handler,
 	input_set_drvdata(virtual, state);
 	flash_setup_virtual_capabilities(virtual);
 
-	error = input_register_device(virtual);
-	if (error)
-		goto err_free_virtual;
-
+	/*
+	 * Publish the pointer before input_register_device() creates sysfs
+	 * attributes. The profile daemon can observe the device immediately
+	 * after registration and must never see a NULL virtual-device pointer.
+	 */
 	state->virtual = virtual;
+	error = input_register_device(virtual);
+	if (error) {
+		state->virtual = NULL;
+		goto err_free_virtual;
+	}
 	state->handle.dev = source;
 	state->handle.handler = handler;
 	state->handle.name = "flash-gfn-input";
