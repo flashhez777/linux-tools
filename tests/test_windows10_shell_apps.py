@@ -545,10 +545,10 @@ class Windows10ShellAppsTests(unittest.TestCase):
         start = self.profile.index("apply_xfce_windows10_taskbar() {")
         end = self.profile.index("\n}\n", start)
         panel = self.profile[start:end]
-        self.assertIn("Windows 10 taskbar applied", panel)
-        self.assertIn("xfce_panel_ids", panel)
-        self.assertIn("xfconf_set xfce4-panel", panel)
+        self.assertIn("write_windows10_tint2_taskbar", panel)
+        self.assertNotIn("xfconf_set xfce4-panel", panel)
         self.assertNotIn("xfconf_array_set xfce4-panel", panel)
+        self.assertNotIn("plugin-ids", panel)
         self.assertNotIn("xfce4-panel --restart", panel)
 
 
