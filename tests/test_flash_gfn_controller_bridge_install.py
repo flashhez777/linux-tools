@@ -45,6 +45,29 @@ class ControllerBridgeInstallerTests(unittest.TestCase):
         self.assertIn("systemctl disable --now flash-geforce-now-controller-bridge.service", source)
         self.assertIn("rm -f --", source)
 
+
+    def test_installer_deploys_scoped_uaccess_rule_for_flash_virtual_gamepads(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        rule = (ROOT / "udev/72-flash-geforce-now-controller-bridge.rules").read_text(encoding="utf-8")
+        self.assertIn("udevadm", source)
+        self.assertIn("72-flash-geforce-now-controller-bridge.rules", source)
+        self.assertIn('TAG+="uaccess"', rule)
+        self.assertIn('ATTRS{name}=="FLASH GeForce NOW Gamepad Bridge*"', rule)
+        self.assertNotIn('GROUP="input"', rule)
+
+    def test_installer_preserves_per_controller_profiles_during_upgrade_and_uninstall(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        template = ROOT / "config/flash-gfn-controller-profiles.json"
+        self.assertTrue(template.is_file())
+        self.assertIn('PROFILE_CONFIG_FILE="/etc/flash-geforce-now-controller-bridge/profiles.json"', source)
+        self.assertIn('if ! sudo test -e "$PROFILE_CONFIG_FILE"; then', source)
+        self.assertIn('Preserving existing per-controller profile overrides', source)
+        self.assertIn("Per-controller profiles were preserved", source)
+
+    def test_service_loads_the_root_managed_per_controller_profile_file(self):
+        source = SERVICE.read_text(encoding="utf-8")
+        self.assertIn("--config /etc/flash-geforce-now-controller-bridge/profiles.json", source)
+
     def test_service_is_root_scoped_without_broad_input_group_changes(self):
         source = SERVICE.read_text(encoding="utf-8")
         self.assertIn("User=root", source)
