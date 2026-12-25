@@ -6218,7 +6218,9 @@ status() {
   fi
   printf '\n'
   performance_status
-}install_self() {
+}
+
+install_self() {
   local source="${BASH_SOURCE[0]}" source_real install_real
   if [[ -f "$source" ]]; then
     source_real="$(readlink -f "$source")"
