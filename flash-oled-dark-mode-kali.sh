@@ -5486,7 +5486,7 @@ style "flash-arch-kali-mint-oled" {
 gtk-font-name = "Inter 10"
 class "*" style "flash-arch-kali-mint-oled"
 OLEDGTK2
-  sed -i "s/^gtk-font-name = .*/gtk-font-name = \\\"$UI_FONT 10\\\"/" "$style_tmp"
+  sed -i "s|^gtk-font-name = .*|gtk-font-name = \"$UI_FONT 10\"|" "$style_tmp"
   merge_managed_block "$target" "$style_tmp" "# FLASH_ARCH_KALI_MINT_OLED_GTK2_BEGIN" "# FLASH_ARCH_KALI_MINT_OLED_GTK2_END"
 }
 
@@ -6152,24 +6152,46 @@ repair_theme() {
 }
 
 performance_status() {
-  local active=unavailable enabled=unavailable
-  if command -v systemctl >/dev/null 2>&1; then
-    active="$(systemctl is-active flash-performance-tuner.service 2>/dev/null || printf unknown)"
-    enabled="$(systemctl is-enabled flash-performance-tuner.service 2>/dev/null || printf unknown)"
-  fi
-  printf 'FLASH Adaptive Performance Tuner\n'
-  printf '  Service active: %s\n' "$active"
-  printf '  Service enabled: %s\n' "$enabled"
-  if [[ "$active" == active ]] && command -v flash-performance-tuner >/dev/null 2>&1; then
-    printf '\n'
-    flash-performance-tuner status || warn "Could not read the adaptive tuner status."
-  elif [[ "$active" == active ]]; then
-    info "Service is active; run 'sudo flash-performance-tuner status' for detailed telemetry."
-  else
-    info "Performance tuning is not currently active. Use 'performance enable' or install --performance."
-  fi
-}
+  local session selected gtk_theme="$NATIVE_GTK_THEME" icon_theme="$NATIVE_ICON_THEME"
+  local terminal="$HOME/.config/xfce4/terminal/terminalrc"
+  local gtk3="$HOME/.config/gtk-3.0/gtk.css"
+  local mousepad="$HOME/.local/share/gtksourceview-3.0/styles/flash-arch-kali-mint-oled.xml"
+  local wallpaper="$ARCH_KALI_MINT_WALLPAPER"
 
+  session="\${XDG_CURRENT_DESKTOP:-} \${XDG_SESSION_DESKTOP:-} \${DESKTOP_SESSION:-}"
+  [[ -n "\${session// /}" ]] || session=unknown
+  selected="$(detect_desktop)"
+
+  if command -v xfconf-query >/dev/null 2>&1; then
+    gtk_theme="$(xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || printf '%s' "$NATIVE_GTK_THEME")"
+    icon_theme="$(xfconf-query -c xsettings -p /Net/IconThemeName 2>/dev/null || printf '%s' "$NATIVE_ICON_THEME")"
+  elif command -v gsettings >/dev/null 2>&1; then
+    if gsettings list-schemas 2>/dev/null | grep -Fxq org.gnome.desktop.interface; then
+      gtk_theme="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null | tr -d "'" || printf '%s' "$NATIVE_GTK_THEME")"
+      icon_theme="$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null | tr -d "'" || printf '%s' "$NATIVE_ICON_THEME")"
+    fi
+  fi
+
+  printf 'FLASH Arch × Kali × Linux Mint true OLED profile v%s\n' "$ARCH_KALI_MINT_OLED_VERSION"
+  printf '  User: %s\n' "$(id -un)"
+  printf '  Session: %s (%s)\n' "$session" "$selected"
+  printf '  Profile marker: %s\n' "$([[ -f "$ARCH_KALI_MINT_PROFILE_MARKER_FILE" ]] && echo active || echo not-applied)"
+  printf '  GTK theme: %s\n' "$gtk_theme"
+  printf '  Icon theme: %s\n' "$icon_theme"
+  printf '  OLED GTK3 canvas: %s\n' "$([[ -s "$gtk3" ]] && grep -Fq '#000000' "$gtk3" && echo verified || echo not-verified)"
+  printf '  OLED Terminal: %s\n' "$([[ -s "$terminal" ]] && grep -Fqx 'ColorBackground=#000000' "$terminal" && echo verified || echo not-verified)"
+  printf '  OLED Mousepad: %s\n' "$([[ -s "$mousepad" ]] && grep -Fq 'id="flash-arch-kali-mint-oled"' "$mousepad" && echo verified || echo not-verified)"
+  printf '  OLED wallpaper: %s\n' "$([[ -s "$wallpaper" ]] && grep -Fq 'stop-color="#000000"' "$wallpaper" && echo verified || echo not-verified)"
+  printf '  Xfwm4 control panel: %s\n' "$([[ -x "$HOME/.local/bin/flash-dwm" ]] && echo installed || echo not-installed)"
+  printf '  First-run backup: %s\n' "$([[ -f "$MANIFEST" ]] && echo available || echo not-created)"
+  printf '  Motion profile: %s\n' "$MOTION_PROFILE"
+  if command -v xfconf-query >/dev/null 2>&1 && [[ "$selected" == xfce ]]; then
+    printf '  Xfwm4 compositor: %s\n' "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || echo unavailable)"
+    printf '  Xfwm4 VBlank: %s\n' "$(xfconf-query -c xfwm4 -p /general/vblank_mode 2>/dev/null || echo unavailable)"
+  fi
+  printf '\n'
+  performance_status
+}
 status() {
   local session="$XDG_CURRENT_DESKTOP"
   [[ -n "$session" ]] || session="$XDG_SESSION_DESKTOP"
