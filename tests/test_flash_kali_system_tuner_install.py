@@ -40,6 +40,14 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn('"$DISPLAY_DPI_COMMAND_PATH" restore', self.source)
         self.assertIn("flash-kali-display-dpi status", self.source)
 
+    def test_display_dpi_launcher_printf_uses_one_shell_continuation(self):
+        line = next(
+            item for item in self.source.splitlines()
+            if "printf '#!/usr/bin/env bash" in item and "%s" in item
+        )
+        self.assertTrue(line.endswith("\\"))
+        self.assertFalse(line.endswith("\\\\"))
+
 
     def test_xfce_uses_static_wallpaper_and_skips_video_overlay_dependencies(self):
         self.assertIn("is_xfce_session()", self.source)
