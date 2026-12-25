@@ -231,6 +231,9 @@ uninstall_app() {
     if [[ -L "$COMMAND_PATH" ]]; then
         fail "DPI command is a symbolic link; preserving it: $COMMAND_PATH"
     fi
+    if [[ -L "$controller" ]]; then
+        fail "DPI controller is a symbolic link; preserving it: $controller"
+    fi
     if [[ -f "$COMMAND_PATH" ]] && grep -Fqx "$COMMAND_MARKER" "$COMMAND_PATH"; then
         "$COMMAND_PATH" restore ||
             fail "DPI restore failed; command and controller were preserved."
@@ -239,9 +242,6 @@ uninstall_app() {
             fail "DPI restore failed; controller was preserved."
     fi
 
-    if [[ -L "$controller" ]]; then
-        fail "DPI controller is a symbolic link; preserving it: $controller"
-    fi
     if [[ -f "$controller" ]] &&
        grep -Fqx 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$controller"; then
         rm -f -- "$controller"
