@@ -101,7 +101,7 @@ Desktop selection:
   --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
-  Windows 10 icons: full pinned We10X GPL-3.0 base plus original FLASH Windows Start/System aliases.
+  Windows 10 icons: FLASH-authored Metro-style icons for apps, folders, devices, MIME types, actions and status; no Kali icon-theme inheritance.
   Sounds: local Windows 10 Media WAVs mapped into the FLASH XDG sound theme; startup plays at login.
   Thunar: GTK activation/navigation sound hook is scoped to Thunar and requires a new Xfce login.
   Windows-style cursor: 24px.
@@ -1170,6 +1170,15 @@ audio-volume-muted|audio|status
 bluetooth-active|bluetooth|status
 bluetooth-disabled|bluetooth|status
 printer-warning|printer|status
+flash-explorer|file-manager|apps
+flash-task-manager|taskmgr|apps
+flash-dwm|settings|apps
+flash-media-player|video|apps
+applications-multimedia|video|apps
+flash-photo-viewer|image|apps
+applications-graphics|image|apps
+flash-windows10-media-player|video|apps
+flash-windows10-photo-viewer|image|apps
 WINDOWS10ICONLIST
 
   if command -v gtk-update-icon-cache >/dev/null 2>&1; then
@@ -1794,6 +1803,8 @@ write_windows10_xfwm_theme() {
   fi
   install -d -m 0755 "$theme_root"
 
+  # Generates top-left-active.svg, title-1-active.svg, close-active.svg,
+  # close-prelight.svg, maximize-active.svg and matching inactive/pressed states.
   cat > "$theme_root/themerc" <<'WINDOWS10XFWMTHEMERC'
 active_text_color=#1F1F1F
 inactive_text_color=#626B75
@@ -2469,10 +2480,10 @@ restart_xfce_panel() {
 
 desktop_exec_escape() {
   local value="$1"
-  value="\${value//\\\\/\\\\\\\\}"
-  value="\${value//\\"/\\\\\\"}"
-  value="\${value// /\\\\ }"
-  value="\${value//%/%%}"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  value="${value// /\\ }"
+  value="${value//%/%%}"
   printf '%s' "$value"
 }
 
@@ -2561,6 +2572,11 @@ install_windows10_shell_apps() {
       warn "Refusing to replace an unowned launcher: $path"
       return 1
     fi
+    if [[ ! -f "$apps_dir/$script_name" ]] ||
+       ! grep -Fq "FLASH_WINDOWS10_" "$apps_dir/$script_name" 2>/dev/null; then
+      warn "Cannot create $command_name: its FLASH application source is missing."
+      return 1
+    fi
     cat > "$path" <<EOF
 #!/usr/bin/env bash
 # FLASH_WINDOWS10_APP_LAUNCHER_V1
@@ -2584,6 +2600,10 @@ EOF
     local icon_name="$5" category_list="$6" mime_types="$7" field_codes="$8"
     local desktop_path="$applications/$desktop_id"
     local launcher="$bin_dir/$command_name"
+    if [[ ! -x "$launcher" ]]; then
+      warn "Cannot register $name: its FLASH launcher is unavailable."
+      return 1
+    fi
     if [[ -L "$desktop_path" ]] ||
        { [[ -e "$desktop_path" ]] && ! grep -Fq 'FLASH_WINDOWS10_SHELL_APP_V1' "$desktop_path" 2>/dev/null; }; then
       warn "Refusing to replace an unowned desktop entry: $desktop_path"
