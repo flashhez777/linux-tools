@@ -50,7 +50,9 @@ ABS_RX, ABS_RY, ABS_RZ = 3, 4, 5
 ABS_THROTTLE, ABS_RUDDER, ABS_WHEEL = 6, 7, 8
 ABS_GAS, ABS_BRAKE = 9, 10
 ABS_HAT0X, ABS_HAT0Y = 16, 17
-ABS_HAT_PAIRS = ((16, 17), (18, 19), (20, 21), (22, 23))
+ABS_HAT1X, ABS_HAT1Y = 18, 19
+ABS_HAT2X, ABS_HAT2Y = 20, 21
+ABS_HAT3X, ABS_HAT3Y = 22, 23
 ABS_CODES = (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y)
 ABS_COUNT = 0x40
 BTN_0, BTN_9 = 0x100, 0x109
@@ -275,20 +277,20 @@ def _default_axis_map(abs_info: dict[int, tuple[int, int, int]]) -> dict[int, in
 
     # Trigger and pedal-style controls. A target is assigned only once.
     for target, candidates in (
-        (ABS_Z, (ABS_Z, ABS_BRAKE, ABS_GAS, ABS_THROTTLE, ABS_RUDDER, ABS_WHEEL)),
-        (ABS_RZ, (ABS_RZ, ABS_GAS, ABS_BRAKE, ABS_THROTTLE, ABS_RUDDER, ABS_WHEEL)),
+        # Linux gamepad convention: HAT1Y/HAT2Y are left trigger axes;
+        # HAT1X/HAT2X are right trigger axes.
+        (ABS_Z, (ABS_Z, ABS_BRAKE, ABS_HAT1Y, ABS_HAT2Y, ABS_GAS, ABS_THROTTLE, ABS_RUDDER, ABS_WHEEL)),
+        (ABS_RZ, (ABS_RZ, ABS_GAS, ABS_HAT1X, ABS_HAT2X, ABS_BRAKE, ABS_THROTTLE, ABS_RUDDER, ABS_WHEEL)),
     ):
         if target not in mapped.values():
             for source in candidates:
                 if assign(source, target):
                     break
 
-    # Use the first available physical hat pair, including HAT1..HAT3.
-    for source_x, source_y in ABS_HAT_PAIRS:
-        if source_x in abs_info or source_y in abs_info:
-            assign(source_x, ABS_HAT0X)
-            assign(source_y, ABS_HAT0Y)
-            break
+    # Only HAT0 is the D-pad in the Linux gamepad convention. HAT1/HAT2
+    # are already considered above as analog trigger controls.
+    assign(ABS_HAT0X, ABS_HAT0X)
+    assign(ABS_HAT0Y, ABS_HAT0Y)
     return mapped
 
 
@@ -296,8 +298,9 @@ def _is_supported_source_button(code: int) -> bool:
     return (
         code in BUTTON_INDEX
         or code in DPAD_CODES
-        or BTN_0 <= code <= BTN_9
+        or BTN_0 <= code <= 0x10F
         or BTN_JOYSTICK <= code <= BTN_DEAD
+        or 0x140 <= code <= 0x15F
         or BTN_TRIGGER_HAPPY1 <= code <= BTN_TRIGGER_HAPPY1 + 39
     )
 
@@ -313,7 +316,7 @@ def _has_gamepad_capabilities(key_bits: bytes | bytearray,
     )
     has_axes = any(_has_bit(abs_bits, code) for code in (
         ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_THROTTLE,
-        ABS_RUDDER, ABS_WHEEL, ABS_GAS, ABS_BRAKE, *range(ABS_HAT0X, 24)
+        ABS_RUDDER, ABS_WHEEL, ABS_GAS, ABS_BRAKE, *range(ABS_HAT0X, ABS_HAT3Y + 1)
     ))
     return button_count >= 4 and has_axes
 
