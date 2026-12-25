@@ -188,6 +188,10 @@ jobs:
       - name: Run FLASH VAIN Viewer regression tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
       - name: Run FLASH VAIN Viewer modern hardware explorer tests
+        run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_startup.py -v
+      - name: Run FLASH VAIN Viewer kernel driver inventory tests
+        run: python3 -m unittest discover -s tests -p test_flash_vain_driver_inventory.py -v
+      - name: Run FLASH VAIN Viewer modern hardware explorer tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_modern.py -v
       - name: Run FLASH VAIN Viewer expanded USB and HID inventory tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_inventory_expansion.py -v
