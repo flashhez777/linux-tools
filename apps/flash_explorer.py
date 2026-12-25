@@ -30,6 +30,19 @@ window { background: #ffffff; color: #1f1f1f; font-family: 'Segoe UI', 'Noto San
 .explorer-primary { background: #0078d7; color: #ffffff; border: 1px solid #006cc1; border-radius: 2px; padding: 6px 12px; }
 .explorer-primary:hover { background: #1687df; }
 .explorer-status { background: #f3f3f3; border-top: 1px solid #d9dce0; padding: 5px 10px; color: #515c66; }
+menu.windows10-context-menu {
+  background: #ffffff;
+  color: #1f1f1f;
+  border: 1px solid #c8cdd2;
+  padding: 4px 0;
+}
+menu.windows10-context-menu menuitem { padding: 6px 30px 6px 12px; min-height: 20px; }
+menu.windows10-context-menu menuitem:hover,
+menu.windows10-context-menu menuitem:selected {
+  background: #e5f3fb;
+  color: #1f1f1f;
+}
+menu.windows10-context-menu separator { background: #e2e5e9; margin: 4px 8px; }
 treeview { -GtkTreeView-horizontal-separator: 8; -GtkTreeView-vertical-separator: 5; }
 treeview.view:selected { background: #cde8ff; color: #1f1f1f; }
 treeview.view:hover { background: #edf7ff; }
@@ -123,6 +136,8 @@ class FileExplorerWindow(Gtk.Window):
         self.clipboard_paths: list[str] = []
         self.clipboard_mode = "copy"
         self.entries: list[dict] = []
+        self.sort_key = "name"
+        self.sort_reverse = False
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(root)
@@ -343,6 +358,7 @@ class FileExplorerWindow(Gtk.Window):
                             "date": self._format_date(info.st_mtime),
                             "type": "File folder" if is_directory else file_kind(entry.path, False),
                             "size": "" if is_directory else human_size(size),
+                            "size_bytes": size,
                         })
                     except OSError:
                         continue
@@ -356,7 +372,18 @@ class FileExplorerWindow(Gtk.Window):
         query = self.search_entry.get_text().strip().casefold()
         self.model.clear()
         visible = 0
-        for item in sorted(self.entries, key=lambda x: (not x["directory"], x["name"].casefold())):
+        sort_functions = {
+            "name": lambda item: item["name"].casefold(),
+            "modified": lambda item: item["date"],
+            "type": lambda item: item["type"].casefold(),
+            "size": lambda item: item["size_bytes"],
+        }
+        sort_function = sort_functions.get(self.sort_key, sort_functions["name"])
+        for item in sorted(
+            self.entries,
+            key=lambda entry: (not entry["directory"], sort_function(entry)),
+            reverse=self.sort_reverse,
+        ):
             if query and query not in item["name"].casefold():
                 continue
             self.model.append((
@@ -587,23 +614,204 @@ class FileExplorerWindow(Gtk.Window):
         except OSError as error:
             self._show_error("Properties unavailable", str(error))
 
-    def show_context_menu(self, event) -> None:
-        menu = Gtk.Menu()
-        actions = (
-            ("Open", self._open_current_selection),
-            ("Cut", self.cut_selected),
-            ("Copy", self.copy_selected),
-            ("Paste", self.paste_clipboard),
-            ("Rename", self.rename_selected),
-            ("Move to Recycle Bin", self.trash_selected),
-            ("Properties", self.show_properties),
+    @staticmethod
+    def _menu_item(menu: Gtk.Menu, label: str, callback, sensitive: bool = True) -> Gtk.MenuItem:
+        item = Gtk.MenuItem.new_with_label(label)
+        item.set_sensitive(sensitive)
+        item.connect("activate", lambda _item, fn=callback: fn())
+        menu.append(item)
+        return item
+
+    @staticmethod
+    def _menu_separator(menu: Gtk.Menu) -> None:
+        menu.append(Gtk.SeparatorMenuItem())
+
+    def _open_in_new_window(self) -> None:
+        paths = self._selected_paths()
+        if len(paths) != 1:
+            return
+        destination = paths[0] if os.path.isdir(paths[0]) else os.path.dirname(paths[0])
+        try:
+            subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve()), destination],
+                close_fds=True,
+                start_new_session=True,
+            )
+        except OSError as error:
+            self._show_error("Cannot open a new Explorer window", str(error))
+
+    def _open_with_application(self, application: str) -> None:
+        paths = [path for path in self._selected_paths() if os.path.isfile(path)]
+        if not paths:
+            return
+        executable = shutil.which(application)
+        if not executable:
+            executable = str(Path.home() / ".local" / "bin" / application)
+        if not os.path.isfile(executable) or not os.access(executable, os.X_OK):
+            self._show_error(
+                "Application unavailable",
+                f"{application} is not installed. Re-run the FLASH Windows 10 desktop installer.",
+            )
+            return
+        try:
+            subprocess.Popen(
+                [executable, *paths],
+                close_fds=True,
+                start_new_session=True,
+            )
+        except OSError as error:
+            self._show_error("Cannot start application", str(error))
+
+    def _open_with_photos(self) -> None:
+        paths = self._selected_paths()
+        if paths:
+            self._open_with_application("flash-photo-viewer")
+
+    def _open_with_media_player(self) -> None:
+        paths = self._selected_paths()
+        if paths:
+            self._open_with_application("flash-media-player")
+
+    def _open_terminal_here(self) -> None:
+        terminal = shutil.which("xfce4-terminal") or shutil.which("x-terminal-emulator")
+        if not terminal:
+            self._show_error("Terminal unavailable", "No Xfce Terminal or x-terminal-emulator was found.")
+            return
+        try:
+            if Path(terminal).name == "xfce4-terminal":
+                subprocess.Popen([terminal, "--working-directory", self.current_path], close_fds=True)
+            else:
+                subprocess.Popen([terminal], cwd=self.current_path, close_fds=True)
+        except OSError as error:
+            self._show_error("Cannot open Terminal", str(error))
+
+    def set_sort_order(self, key: str, reverse: bool = False) -> None:
+        if key not in {"name", "modified", "type", "size"}:
+            return
+        self.sort_key = key
+        self.sort_reverse = reverse
+        self._render_entries()
+        label = {
+            "name": "Name",
+            "modified": "Date modified",
+            "type": "Type",
+            "size": "Size",
+        }[key]
+        direction = "descending" if reverse else "ascending"
+        self.status.set_text(f"Sorted by {label} ({direction})")
+
+    def _build_sort_submenu(self) -> Gtk.Menu:
+        submenu = Gtk.Menu()
+        submenu.get_style_context().add_class("windows10-context-menu")
+        for label, key in (
+            ("Name", "name"),
+            ("Date modified", "modified"),
+            ("Type", "type"),
+            ("Size", "size"),
+        ):
+            self._menu_item(
+                submenu,
+                label,
+                lambda selected=key: self.set_sort_order(selected),
+            )
+        self._menu_separator(submenu)
+        self._menu_item(
+            submenu,
+            "Descending",
+            lambda: self.set_sort_order(self.sort_key, True),
         )
-        for label, callback in actions:
-            item = Gtk.MenuItem(label=label)
-            item.connect("activate", lambda _item, fn=callback: fn())
-            menu.append(item)
+        return submenu
+
+    def _build_open_with_submenu(self, paths: list[str]) -> Gtk.Menu:
+        submenu = Gtk.Menu()
+        submenu.get_style_context().add_class("windows10-context-menu")
+        files = [Path(path) for path in paths if os.path.isfile(path)]
+        has_images = any(path.suffix.lower() in {
+            ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff",
+            ".webp", ".svg", ".avif", ".heic", ".ico",
+        } for path in files)
+        has_media = any(path.suffix.lower() in {
+            ".mp4", ".m4v", ".mkv", ".mov", ".avi", ".wmv", ".webm",
+            ".mpg", ".mpeg", ".mp3", ".m4a", ".aac", ".flac", ".wav",
+            ".ogg", ".oga", ".opus", ".wma",
+        } for path in files)
+        if has_media:
+            self._menu_item(
+                submenu, "Windows Media Player", self._open_with_media_player
+            )
+        if has_images:
+            self._menu_item(submenu, "Photos", self._open_with_photos)
+        self._menu_item(submenu, "Default application", self._open_current_selection)
+        return submenu
+
+    def _build_new_submenu(self) -> Gtk.Menu:
+        submenu = Gtk.Menu()
+        submenu.get_style_context().add_class("windows10-context-menu")
+        self._menu_item(submenu, "Folder", self.create_folder)
+        return submenu
+
+    def show_context_menu(self, event=None, background: bool = False) -> None:
+        paths = self._selected_paths()
+        if not paths:
+            background = True
+
+        menu = Gtk.Menu()
+        menu.get_style_context().add_class("windows10-context-menu")
+
+        if not background and paths:
+            self._menu_item(menu, "Open", self._open_current_selection)
+            if len(paths) == 1:
+                selected = paths[0]
+                self._menu_item(
+                    menu,
+                    "Open in new window",
+                    self._open_in_new_window,
+                    os.path.isdir(selected),
+                )
+            open_with = Gtk.MenuItem.new_with_label("Open with")
+            open_with.set_submenu(self._build_open_with_submenu(paths))
+            menu.append(open_with)
+            self._menu_separator(menu)
+
+            self._menu_item(menu, "Cut", self.cut_selected)
+            self._menu_item(menu, "Copy", self.copy_selected)
+            self._menu_item(menu, "Paste", self.paste_clipboard, bool(self.clipboard_paths))
+            self._menu_separator(menu)
+
+            if len(paths) == 1:
+                self._menu_item(menu, "Rename", self.rename_selected)
+            self._menu_item(menu, "Move to Recycle Bin", self.trash_selected)
+            self._menu_separator(menu)
+            self._menu_item(menu, "Properties", self.show_properties)
+        else:
+            view = Gtk.MenuItem.new_with_label("View")
+            view_submenu = Gtk.Menu()
+            view_submenu.get_style_context().add_class("windows10-context-menu")
+            self._menu_item(view_submenu, "Details", lambda: None, False)
+            view.set_submenu(view_submenu)
+            menu.append(view)
+
+            sort = Gtk.MenuItem.new_with_label("Sort by")
+            sort.set_submenu(self._build_sort_submenu())
+            menu.append(sort)
+            self._menu_separator(menu)
+
+            self._menu_item(menu, "Refresh", self.refresh_directory)
+            self._menu_item(menu, "Paste", self.paste_clipboard, bool(self.clipboard_paths))
+            new_item = Gtk.MenuItem.new_with_label("New")
+            new_item.set_submenu(self._build_new_submenu())
+            menu.append(new_item)
+            self._menu_separator(menu)
+            self._menu_item(menu, "Open in Terminal", self._open_terminal_here)
+            self._menu_item(menu, "Properties", self.show_properties)
+
         menu.show_all()
-        menu.popup_at_pointer(event)
+        if event is not None:
+            menu.popup_at_pointer(event)
+        else:
+            menu.popup(
+                None, None, None, None, 0, Gtk.get_current_event_time()
+            )
 
     def _open_current_selection(self) -> None:
         path = self._selected_path()
@@ -620,11 +828,19 @@ class FileExplorerWindow(Gtk.Window):
         if event.button == 3:
             try:
                 result = tree.get_path_at_pos(int(event.x), int(event.y))
-                if result:
-                    tree.get_selection().select_path(result[0])
             except (TypeError, ValueError):
-                pass
-            self.show_context_menu(event)
+                result = None
+            if result:
+                clicked_path = result[0]
+                model, selected_rows = tree.get_selection().get_selected_rows()
+                selected_paths = set(selected_rows)
+                if clicked_path not in selected_paths:
+                    tree.get_selection().unselect_all()
+                    tree.get_selection().select_path(clicked_path)
+                self.show_context_menu(event, background=False)
+            else:
+                tree.get_selection().unselect_all()
+                self.show_context_menu(event, background=True)
             return True
         return False
 
@@ -672,6 +888,9 @@ class FileExplorerWindow(Gtk.Window):
             return True
         if key == "BackSpace":
             self.go_up()
+            return True
+        if key in ("Menu", "Context_Menu") or (key == "F10" and shift):
+            self.show_context_menu(None, background=not bool(self._selected_paths()))
             return True
         if key == "F2":
             self.rename_selected()
