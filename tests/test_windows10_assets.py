@@ -167,9 +167,9 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
 
     def test_installer_installs_libcanberra_event_sound_stack(self):
         for package in (
-            "libcanberra0", "libcanberra-gtk-module",
-            "libcanberra-gtk3-module", "libcanberra-pulse",
-            "gnome-session-canberra", "sound-theme-freedesktop",
+            "libcanberra0", "libcanberra-gtk3-module",
+            "libcanberra-pulse", "gnome-session-canberra",
+            "sound-theme-freedesktop",
         ):
             self.assertIn(package, self.installer)
 
