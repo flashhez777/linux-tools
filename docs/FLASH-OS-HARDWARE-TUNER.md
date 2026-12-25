@@ -57,7 +57,7 @@ These are workload hints, not performance guarantees. The actual best scheduler 
 
 ## Privileged and kernel access model
 
-The installed controller executes its fixed write actions as root through sudo; the systemd reconciliation unit runs as root at boot with ReadWritePaths limited to /sys/block and /var/lib/flash-os-hardware-tuner. Root access is an authorization boundary, not permission to bypass Linux's driver ownership model.
+The installed controller executes its fixed write actions as root through sudo; the systemd reconciliation unit runs as root at boot with ReadWritePaths limited to /sys/block, /sys/devices and /var/lib/flash-os-hardware-tuner. Root access is an authorization boundary, not permission to bypass Linux's driver ownership model.
 
 Writes are restricted to two documented block queue attributes:
 
