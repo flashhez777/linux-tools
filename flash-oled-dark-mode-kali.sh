@@ -3615,9 +3615,13 @@ log_file="${state_dir}/tint2.log"
 lock_dir="${pid_file}.lock"
 
 valid_owned_pid() {
-  local candidate="${1:-}"
+  local candidate="${1:-}" stat_line process_state
   [[ "$candidate" =~ ^[0-9]+$ && -r "/proc/$candidate/cmdline" ]] || return 1
   kill -0 "$candidate" 2>/dev/null || return 1
+  stat_line="$(cat "/proc/$candidate/stat" 2>/dev/null || true)"
+  stat_line="${stat_line##*) }"
+  process_state="${stat_line%% *}"
+  [[ -n "$process_state" && "$process_state" != Z ]] || return 1
   tr '\0' ' ' < "/proc/$candidate/cmdline" | grep -Fq -- "$config"
 }
 
