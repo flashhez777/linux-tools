@@ -94,6 +94,16 @@ H: Handlers=event9 js1
         self.assertIn("gamepadconnected", html)
         self.assertNotIn("https://", html)
 
+    def test_gamepad_test_page_reports_standard_mapping_and_controller_family_buttons(self):
+        html = app.gamepad_tester_html()
+        self.assertIn("p.mapping==='standard'", html)
+        self.assertIn("A / Cross (bottom)", html)
+        self.assertIn("B / Circle (right)", html)
+        self.assertIn("X / Square (left)", html)
+        self.assertIn("Y / Triangle (top)", html)
+        self.assertIn("Left stick X", html)
+        self.assertIn("Right stick Y", html)
+
 
 class SafeTuningTests(unittest.TestCase):
     def test_wifi_tuning_refuses_ethernet_without_privileged_write(self):
