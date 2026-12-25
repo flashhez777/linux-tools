@@ -667,6 +667,100 @@ def forward_event(virtual: Any, event: Any, mapping: ControllerMapping | None = 
     return True
 
 
+class DeviceEventForwarder:
+    """Track one evdev node, prime its state, and recover after SYN_DROPPED."""
+
+    def __init__(self, source: Any, virtual: Any, mapping: ControllerMapping):
+        self.source = source
+        self.virtual = virtual
+        self.mapping = mapping
+        self.source_capabilities = _device_capabilities(source)
+        self.source_axes = set(self.source_capabilities.get(EV_ABS, []))
+        self.pressed_keys: set[int] = set()
+        self.axis_values: dict[int, int] = {}
+        self.dropping = False
+
+    def _active_keys(self) -> set[int]:
+        getter = getattr(self.source, "active_keys", None)
+        if not callable(getter):
+            return set()
+        try:
+            return {int(code) for code in getter() if int(code) in self.mapping.button_map}
+        except (OSError, TypeError, ValueError):
+            return set()
+
+    def _current_axis_value(self, code: int) -> int:
+        return _read_absinfo(self.source, code)[0]
+
+    def _send_axis_snapshot(self) -> None:
+        for code in sorted(self.source_axes):
+            mapped = self.mapping.map_event(EV_ABS, code, self._current_axis_value(code))
+            if mapped is not None:
+                self.virtual.write(*mapped)
+                self.axis_values[code] = self._current_axis_value(code)
+
+    def prime(self) -> None:
+        """Publish already-held keys and current axis positions after virtual creation."""
+        self.pressed_keys = self._active_keys()
+        for code in sorted(self.pressed_keys):
+            mapped = self.mapping.map_event(EV_KEY, code, 1)
+            if mapped is not None:
+                self.virtual.write(*mapped)
+        self._send_axis_snapshot()
+        self.virtual.syn()
+
+    def _resynchronize(self) -> None:
+        """Reconcile the virtual device with the kernel's current post-overflow state."""
+        current_keys = self._active_keys()
+        for code in sorted(self.pressed_keys | current_keys):
+            mapped = self.mapping.map_event(EV_KEY, code, int(code in current_keys))
+            if mapped is not None:
+                self.virtual.write(*mapped)
+        self.pressed_keys = current_keys
+        self._send_axis_snapshot()
+        self.virtual.syn()
+
+    def process(self, event: Any) -> bool:
+        if isinstance(event, tuple):
+            event_type, code, value = event
+        else:
+            event_type, code, value = event.type, event.code, event.value
+        event_type, code, value = int(event_type), int(code), int(value)
+
+        if event_type == EV_SYN and code == SYN_DROPPED:
+            self.dropping = True
+            return True
+
+        if self.dropping:
+            if event_type == EV_SYN and code == SYN_REPORT:
+                self._resynchronize()
+                self.dropping = False
+            # All events between SYN_DROPPED and its following SYN_REPORT are stale.
+            return True
+
+        if event_type == EV_SYN and code == SYN_REPORT:
+            self.virtual.syn()
+            return True
+        if event_type == EV_KEY:
+            mapped = self.mapping.map_event(event_type, code, value)
+            if mapped is None:
+                return False
+            self.virtual.write(*mapped)
+            if value:
+                self.pressed_keys.add(code)
+            else:
+                self.pressed_keys.discard(code)
+            return True
+        if event_type == EV_ABS:
+            mapped = self.mapping.map_event(event_type, code, value)
+            if mapped is None:
+                return False
+            self.virtual.write(*mapped)
+            self.axis_values[code] = value
+            return True
+        return False
+
+
 def list_gamepads() -> list[dict[str, Any]]:
     """Read-only inventory of gamepad-class event devices."""
     try:
@@ -743,9 +837,12 @@ def _bridge_group(paths: list[str], stop_event: threading.Event) -> None:
 
         poller = poll()
         by_fd = {}
+        forwarders: dict[int, DeviceEventForwarder] = {}
         for source in sources:
             poller.register(source.fd, POLLIN | POLLERR | POLLHUP)
             by_fd[source.fd] = source
+            forwarders[source.fd] = DeviceEventForwarder(source, virtual, mapping)
+            forwarders[source.fd].prime()
 
         LOG.info(
             "Bridging %d event node(s) for %s as %s; %s",
@@ -761,8 +858,11 @@ def _bridge_group(paths: list[str], stop_event: threading.Event) -> None:
                 source = by_fd.get(fd)
                 if source is None or not mask & POLLIN:
                     continue
+                forwarder = forwarders.get(fd)
+                if forwarder is None:
+                    continue
                 for event in source.read():
-                    forward_event(virtual, event, mapping)
+                    forwarder.process(event)
     except (OSError, PermissionError) as exc:
         LOG.info("Controller group %s disconnected or could not be bridged: %s", paths, exc)
     finally:
