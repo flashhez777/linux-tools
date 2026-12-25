@@ -31,11 +31,12 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("dedicated FLASH Chromium app profile", self.source)
 
 
-    def test_installer_adds_gamescope_only_when_the_package_is_available(self):
-        self.assertIn("apt-cache show gamescope", self.source)
-        self.assertIn("add_missing gamescope", self.source)
-        self.assertIn("optional FSR/NIS upscaling runtime", self.source)
-        self.assertIn("Gamescope is not available in the configured APT repositories", self.source)
+    def test_installer_does_not_install_optional_gamescope_by_default(self):
+        self.assertIn("INSTALL_UPSCALING=0", self.source)
+        self.assertIn("--with-upscaling", self.source)
+        self.assertIn('if [ "$INSTALL_UPSCALING" -eq 1 ]', self.source)
+        self.assertIn("direct native-client launch", self.source)
+        self.assertIn("Gamescope FSR/NIS is opt-in", self.source)
 
     def test_installer_describes_the_unified_kernel_uhid_controller_service(self):
         self.assertIn("unified controller service", self.source.lower())
@@ -79,10 +80,10 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED"', self.source)
         self.assertIn('install -m 0644 "$NATIVE_INTEGRATION_DOWNLOADED" "$NATIVE_INTEGRATION_FILE"', self.source)
 
-    def test_installer_integrates_the_official_native_menu_entry_when_flatpak_is_present(self):
+    def test_installer_integrates_the_native_menu_entry_without_forcing_gamescope(self):
         self.assertIn('python3 "$NATIVE_INTEGRATION_FILE" --install --launcher "$BIN_FILE"', self.source)
         self.assertIn('flatpak info "$APP_ID"', self.source)
-        self.assertIn("automatic FLASH network tuning and Gamescope FSR", self.source)
+        self.assertIn("automatic FLASH network tuning and direct native launch", self.source)
 
     def test_uninstaller_restores_native_menu_entry_before_removing_flash_bundle(self):
         self.assertIn('python3 "$NATIVE_INTEGRATION_FILE" --remove', self.source)
