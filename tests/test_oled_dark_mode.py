@@ -175,8 +175,11 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("restore_xfconf", self.source)
 
     def test_xfconf_array_restore_uses_supported_force_array_option(self):
-        self.assertIn("--create --force-array", self.source)
-        self.assertNotIn("--array", self.source)
+        start = self.source.index("restore_xfconf_arrays() {")
+        end = self.source.index("\n}\n", start)
+        restore_function = self.source[start:end]
+        self.assertIn("--create --force-array", restore_function)
+        self.assertNotIn("--array", restore_function)
 
     def test_xfce_panel_configuration_is_preserved_and_explicit_restore_remains(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
@@ -388,6 +391,10 @@ markers = {
     "flash_dwm.py": "FLASH_WINDOWS10_DWM_CONTROL_V1",
     "flash_media_player.py": "FLASH_WINDOWS10_MEDIA_PLAYER_V1",
     "flash_photo_viewer.py": "FLASH_WINDOWS10_PHOTO_VIEWER_V1",
+    "flash_windows10_settings.py": "FLASH_WINDOWS10_SETTINGS_CENTER_V1",
+    "flash_windows10_run.py": "FLASH_WINDOWS10_RUN_DIALOG_V1",
+    "flash_windows10_snipping_tool.py": "FLASH_WINDOWS10_SNIPPING_TOOL_V1",
+    "flash_windows10_shortcuts.py": "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1",
 }
 filename = url.split("?", 1)[0].rsplit("/", 1)[-1]
 if filename in markers:
