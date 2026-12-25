@@ -96,17 +96,26 @@ If Linux sees the controller but the browser tester remains empty, the FLASH con
 flash-geforce-now-kali --install-controller-bridge
 ~~~~
 
-The bridge installer requests administrator authorization and installs `python3-evdev` plus `kmod` if missing, loads the kernel's `uinput` module, persists module loading across boots, and enables `flash-geforce-now-controller-bridge.service`. The bridge requires systemd and a kernel with `CONFIG_INPUT_UINPUT`. It does not add the account to the broad `input` group. Keyboard, mouse and touchpad collections are excluded. The main FLASH installer's `--no-controller-bridge` option skips automatic service installation.
+The bridge installer requests administrator authorization and installs `python3-evdev` plus `kmod` if missing, loads the kernel's `uinput` module, persists module loading across boots, installs a udev rule for the FLASH virtual gamepad, and enables `flash-geforce-now-controller-bridge.service`. The udev rule grants the active desktop seat access to the **FLASH virtual gamepad only** through `TAG+="uaccess"`; it does not add the account to the broad `input` group or relax permissions on physical devices. The bridge requires systemd and a kernel with `CONFIG_INPUT_UINPUT`. Keyboard, mouse, touchpad, motion-sensor and gyro event nodes are excluded. The main FLASH installer's `--no-controller-bridge` option skips automatic service installation.
 
-### Canonical HID / XInput mapping and right-stick correction
+### Controller-family profiles, calibration and browser-standard controls
 
-The bridge no longer copies arbitrary raw axis numbers directly. It classifies common Linux gamepad and legacy joystick event nodes, then builds a canonical virtual gamepad with independent `ABS_X/ABS_Y` and `ABS_RX/ABS_RY` stick pairs, two 0–255 trigger axes, D-pad hat axes, the standard face/shoulder/menu/thumb buttons, and additional legacy joystick buttons.
+FLASH identifies common physical controller families before mapping inputs:
 
-Each physical axis is normalized using its own Linux `AbsInfo` minimum/maximum. This fixes controllers with ranges such as 0–255 or 0–1023, keeps stick centers at zero, and ensures the right stick remains mapped to RX/RY instead of being mistaken for triggers. A centered legacy Z/RZ pair is recognized as a possible second stick; non-centered Z/RZ and the Linux HAT1/GAS/BRAKE trigger layouts are treated as analog triggers. D-pad digital buttons and HAT0 axes are both retained when present. Input event frames are forwarded immediately and synchronized at the source `SYN_REPORT`; the worker waits on file-descriptor readiness rather than sleeping between events. The hot-plug scan interval is 0.5 seconds, but that interval does not delay an already-connected controller's input.
+| Physical device | Kernel input convention | FLASH browser profile |
+|---|---|---|
+| Xbox 360 / Xbox-compatible controllers using Linux `xpad` | Legacy `BTN_X`/`BTN_Y` aliases and XInput trigger axes | Xbox 360 canonical face positions, sticks, triggers and D-pad |
+| DualShock 4 | Linux PlayStation button positions and `ABS_Z`/`ABS_RZ` triggers | DS4 profile; Cross/Circle/Square/Triangle retain their spatial positions |
+| DualSense / DualSense Edge | Linux PlayStation button positions and `ABS_Z`/`ABS_RZ` triggers | DualSense profile with the same browser-standard control positions |
+| Other Linux gamepads | Capability- and range-based evdev mapping | Generic profile with per-device override support |
 
-The output follows the Linux gamepad specification and the XInput-shaped controller data model: four signed stick values and two analog triggers. Linux/browser Y polarity is deliberately preserved (negative is up, positive is down); a Linux `uinput` device is not a Windows XInput device, so applying Windows' Y sign convention inside this Linux layer would invert browser input. ViGEm/XOutput were research references only: ViGEmBus is archived/retired, and XOutput documents its ViGEm dependency as deprecated/unsupported. FLASH therefore uses Linux `uinput` rather than attempting to install a Windows kernel driver on Kali.
+The distinction matters: Linux's `xpad` driver reports its legacy Xbox X/Y labels through the `BTN_NORTH`/`BTN_WEST` code aliases, while the Linux PlayStation driver maps Square to `BTN_WEST` and Triangle to `BTN_NORTH`. Passing both families through unchanged can swap the Xbox X/Y positions in browser games. FLASH now corrects the Xbox `xpad` alias and leaves Sony's already-standard positions intact. It keeps the original physical devices separate and exposes one canonical virtual Microsoft Xbox 360-compatible device (`045e:028e`) to Chromium.
 
-Inspect the controller inventory and the exact mapping selected for each event node with:
+Each physical controller receives a hashed 16-character profile ID. The ID is based on its VID/PID/name and a device serial or physical path when available; the serial itself is not printed. Split event nodes are grouped by their physical HID path before a single profile is selected. The service detects hot-plugged devices, primes the virtual gamepad with buttons/axes already held at service start, and re-reads current input state after an evdev `SYN_DROPPED` queue overflow. That prevents stale button states from sticking after input-event loss.
+
+Stick values are normalized from each axis's real `AbsInfo` range, deadzone is applied symmetrically and the full outer range is retained. Trigger axes remain analog 0–255; D-pad hats and digital D-pad buttons are retained; Y-axis polarity follows Linux/browser convention (negative is up, positive is down). Input forwarding remains event-driven; the 0.5-second interval is for hot-plug discovery, not per-frame polling.
+
+Inspect the detected controller family, profile ID and selected mapping with:
 
 ~~~~bash
 sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_controller_bridge.py --list
@@ -114,7 +123,51 @@ systemctl status flash-geforce-now-controller-bridge.service
 journalctl -u flash-geforce-now-controller-bridge.service -b
 ~~~~
 
-Some composite controllers expose buttons and axes as separate Linux event nodes. The service groups recognized nodes by their physical HID path (not by controller name alone), combines their capabilities, and exposes one aggregate virtual gamepad. Nodes without a physical path remain separate rather than risking accidental merging of two controllers with the same model/name. Vendor-specific HID layouts with undocumented controls, force-feedback/rumble, gyro sensors, touch surfaces, or proprietary calibration still need device-specific work. This bridge broadens generic gamepad compatibility but cannot promise every auxiliary feature on every controller without a hardware test.
+#### Per-controller keybind and calibration overrides
+
+Automatic family profiles work without editing any files. For an individual controller, the installer creates `/etc/flash-geforce-now-controller-bridge/profiles.json`. The file is preserved across upgrades and uninstall. Use the profile ID printed by `--list` as the key:
+
+~~~~json
+{
+  "version": 1,
+  "controllers": {
+    "0123456789abcdef": {
+      "deadzone": 0.05,
+      "button_map": {
+        "304": 305,
+        "305": 304
+      },
+      "axis_map": {},
+      "invert_axes": []
+    }
+  }
+}
+~~~~
+
+The example swaps South/East (A/Cross and B/Circle) for just that device. Button and axis codes are decimal Linux evdev codes; mappings target canonical Gamepad buttons/axes. `deadzone` accepts 0.00–0.25, `button_map` changes individual buttons, `axis_map` routes an evdev axis to a canonical axis, and `invert_axes` reverses selected source axes. The default file uses an empty `controllers` object, so no custom remaps are applied.
+
+After editing, validate the controller inventory and restart the bridge:
+
+~~~~bash
+sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_controller_bridge.py --list
+sudo systemctl restart flash-geforce-now-controller-bridge.service
+~~~~
+
+The profile config is root-managed because the bridge service runs as root. Do not edit the file while the service is running; restart the service after changes. Invalid profile JSON or unsupported mappings are rejected instead of partially applied. Removing the bridge leaves this profile file in place for a later reinstall.
+
+#### Browser / GeForce NOW verification
+
+Open **Controller profiles / browser input test** from FLASH, or run:
+
+~~~~bash
+flash-geforce-now-kali --gamepad-test
+~~~~
+
+The tester reads Chromium's actual `navigator.getGamepads()` result. For the expected layout, Chromium should show **Mapping: standard**, 17 standard button positions (including triggers and D-pad), and four stick axes. Test face buttons, L1/R1, both analog triggers, both sticks, stick clicks, Start/Options, Back/Share and every D-pad direction before launching a game. The browser test is local and does not transmit controller data.
+
+The bridge does not turn controller buttons into keyboard presses. GeForce NOW's browser client consumes the standard Gamepad API; keyboard emulation would create duplicate/incorrect controls and is not the compatibility path. If Chromium still reports no controller, check that the bridge service is active, the user-session udev ACL was applied (log out/in once after installation if needed), and the tester sees the virtual Xbox-compatible device. If the physical controller does not appear in the Linux inventory, the kernel/HID driver must be fixed first.
+
+Vendor-specific force feedback/rumble, gyro, touch-surface gestures, adaptive triggers and proprietary calibration telemetry are not represented as browser Gamepad API controls. The bridge maps the standard buttons, sticks, triggers and D-pad; it does not claim support for every auxiliary feature or every third-party clone without a hardware test.
 
 **Input ownership:** while the bridge is active, it takes an exclusive grab on each selected physical event node and forwards its gamepad controls to the virtual Xbox-compatible device. This avoids duplicate physical/virtual input reaching a game, but other local applications will see the virtual device instead of that grabbed physical node. Stop and remove the bridge with:
 
