@@ -3,7 +3,6 @@
 # One-command installer for the FLASH Windows 10 Xfce desktop profile.
 set -Eeuo pipefail
 
-readonly RAW_PROFILE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh"
 readonly API_PROFILE_URL="https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main"
 readonly PROFILE_MARKER="# FLASH_OLED_DARK_MODE_KALI_V1"
 PROFILE_PATH="${HOME}/.local/bin/flash-oled-dark-mode-kali.sh"
@@ -25,31 +24,20 @@ github_auth_token() {
 download_private_profile() {
   local destination="$1" token
   token="$(github_auth_token)"
-  if [[ -n "$token" ]]; then
-    if command -v curl >/dev/null 2>&1; then
-      curl --fail --location --silent --show-error --retry 3 \
-        --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
-        -H "Authorization: Bearer $token" \
-        -H 'Accept: application/vnd.github.raw+json' \
-        -H 'X-GitHub-Api-Version: 2022-11-28' \
-        "$API_PROFILE_URL" -o "$destination"
-    else
-      wget --https-only --tries=3 --timeout=45 \
-        --header="Authorization: Bearer $token" \
-        --header='Accept: application/vnd.github.raw+json' \
-        -O "$destination" "$API_PROFILE_URL"
-    fi
-    return $?
-  fi
+  [[ -n "$token" ]] || return 2
 
-  # Public-repository fallback. Private GitHub repositories intentionally
-  # return HTTP 404 from raw.githubusercontent.com without authentication.
   if command -v curl >/dev/null 2>&1; then
     curl --fail --location --silent --show-error --retry 3 \
       --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
-      -H 'Cache-Control: no-cache' "$RAW_PROFILE_URL" -o "$destination"
+      -H "Authorization: Bearer $token" \
+      -H 'Accept: application/vnd.github.raw+json' \
+      -H 'X-GitHub-Api-Version: 2022-11-28' \
+      "$API_PROFILE_URL" -o "$destination"
   else
-    wget --https-only --tries=3 --timeout=45 -O "$destination" "$RAW_PROFILE_URL"
+    wget --https-only --tries=3 --timeout=45 \
+      --header="Authorization: Bearer $token" \
+      --header='Accept: application/vnd.github.raw+json' \
+      -O "$destination" "$API_PROFILE_URL"
   fi
 }
 
@@ -201,12 +189,12 @@ download_profile() {
     fail "Could not create a temporary download directory."
   local downloaded="$TMP_DIR/flash-oled-dark-mode-kali.sh"
 
-  if ! download_private_profile "$downloaded"; then
-    if [[ -z "$(github_auth_token)" ]]; then
-      fail "Download failed: Windows 10 desktop profile. This private repository requires authentication; run 'gh auth login' first or export GH_TOKEN/GITHUB_TOKEN with Contents: read permission."
-    fi
+  local token
+  token="$(github_auth_token)"
+  [[ -n "$token" ]] ||
+    fail "No GitHub credentials found for this private repository. Run 'gh auth login' or export GH_TOKEN/GITHUB_TOKEN with Contents: read permission."
+  download_private_profile "$downloaded" ||
     fail "Download failed: Windows 10 desktop profile. The GitHub token must have Contents: read access to flashhez777/linux-tools."
-  fi
 
   [[ -s "$downloaded" ]] || fail "Downloaded profile is empty."
   grep -Fqx -- "$PROFILE_MARKER" "$downloaded" ||
