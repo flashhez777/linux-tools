@@ -17,6 +17,7 @@ CURSOR_REL="usr/local/share/icons/FLASH-Windows10-Cursors"
 WALLPAPER_JPG_REL="usr/local/share/backgrounds/flash-windows10-greeter.jpg"
 WALLPAPER_SVG_REL="usr/local/share/backgrounds/flash-windows10-greeter.svg"
 INSTALL_IN_PROGRESS=0
+BACKUP_STAGE=""
 SOURCE_HOME="${FLASH_SOURCE_HOME:-}"
 
 info() { printf '[FLASH][INFO] %s\n' "$*"; }
@@ -163,26 +164,47 @@ managed_targets() {
 }
 
 create_backup() {
-  local relative source backup tmp_manifest
+  local relative source backup tmp_manifest entry_state
   if [[ -f "$MANIFEST" ]]; then
     [[ -d "$BACKUP_DIR" ]] || fail "The LightDM backup manifest exists but its backup directory is missing: $BACKUP_DIR"
+    while IFS='|' read -r entry_state relative; do
+      [[ -n "$relative" ]] || continue
+      is_managed_relative_path "$relative" || fail "Existing backup manifest contains an unexpected path: $relative"
+      case "$entry_state" in
+        PRESENT)
+          [[ -e "$BACKUP_DIR/$relative" || -L "$BACKUP_DIR/$relative" ]] ||
+            fail "A first-run backup item is missing: $BACKUP_DIR/$relative"
+          ;;
+        ABSENT) ;;
+        *) fail "Existing backup manifest is invalid: $entry_state|$relative" ;;
+      esac
+    done < "$MANIFEST"
     info "Preserving the original LightDM snapshot from the first installation."
     return
   fi
-  [[ ! -e "$STATE_DIR" ]] || fail "An incomplete state directory already exists: $STATE_DIR. Inspect it before applying."
+  [[ ! -e "$STATE_DIR" && ! -L "$STATE_DIR" ]] ||
+    fail "An incomplete state directory already exists: $STATE_DIR. Inspect it before applying."
   safe_path_chain "$STATE_REL"
-  install -d -m 0700 "$BACKUP_DIR"
-  tmp_manifest="$STATE_DIR/manifest.tmp"
+
+  # Validate all destinations before creating a snapshot. The snapshot itself is
+  # assembled in a private sibling directory and atomically moved into place.
+  while IFS= read -r relative; do
+    [[ -n "$relative" ]] || continue
+    safe_path_chain "$relative"
+  done < <(managed_targets)
+
+  install -d -m 0755 "$(dirname "$STATE_DIR")"
+  BACKUP_STAGE="$(mktemp -d "$(dirname "$STATE_DIR")/.flash-windows10-lightdm-greeter.XXXXXX")"
+  chmod 0700 "$BACKUP_STAGE"
+  tmp_manifest="$BACKUP_STAGE/manifest.tmp"
   : > "$tmp_manifest"
   chmod 0600 "$tmp_manifest"
 
   while IFS= read -r relative; do
     [[ -n "$relative" ]] || continue
-    safe_path_chain "$relative"
     source="$(target_path "$relative")"
-    backup="$BACKUP_DIR/$relative"
+    backup="$BACKUP_STAGE/original/$relative"
     if [[ -e "$source" || -L "$source" ]]; then
-      [[ ! -L "$source" ]] || fail "Refusing to replace a symbolic-link destination: $source"
       install -d -m 0700 "$(dirname "$backup")"
       cp -a -- "$source" "$backup"
       printf 'PRESENT|%s\n' "$relative" >> "$tmp_manifest"
@@ -191,8 +213,10 @@ create_backup() {
     fi
   done < <(managed_targets)
 
-  mv -- "$tmp_manifest" "$MANIFEST"
-  chmod 0600 "$MANIFEST"
+  mv -- "$tmp_manifest" "$BACKUP_STAGE/manifest"
+  chmod 0600 "$BACKUP_STAGE/manifest"
+  mv -- "$BACKUP_STAGE" "$STATE_DIR"
+  BACKUP_STAGE=""
   info "Saved the original LightDM configuration and asset paths in $STATE_DIR."
 }
 
@@ -279,8 +303,12 @@ write_greeter_config() {
   background="$1"
   font="$(choose_system_font)"
   install -d -m 0755 "$(dirname "$config")"
-  [[ ! -L "$config" ]] || fail "Refusing to write through a symbolic-link LightDM greeter config: $config"
-  [[ -f "$config" ]] || : > "$config"
+  if [[ -e "$config" || -L "$config" ]]; then
+    [[ -f "$config" && ! -L "$config" ]] || fail "The LightDM greeter config is not a regular file: $config"
+  else
+    : > "$config"
+    chmod 0644 "$config"
+  fi
 
   python3 - "$config" "$background" "$font" <<'PY'
 import re
@@ -356,7 +384,6 @@ if not greeter_seen:
 
 path.write_text("".join(out), encoding="utf-8")
 PY
-  chmod 0644 "$config"
 }
 
 install_profile() {
@@ -409,6 +436,9 @@ install_profile() {
 on_exit() {
   local result=$?
   trap - EXIT
+  if [[ -n "$BACKUP_STAGE" && -d "$BACKUP_STAGE" ]]; then
+    rm -rf -- "$BACKUP_STAGE"
+  fi
   if (( result != 0 && INSTALL_IN_PROGRESS == 1 )) && [[ -f "$MANIFEST" ]]; then
     warn "Install failed; restoring the saved first-run LightDM state."
     restore_saved_state || warn "Automatic rollback did not finish. Run this script with 'restore' to retry."
@@ -418,7 +448,7 @@ on_exit() {
 trap on_exit EXIT
 
 status() {
-  local config theme icons cursors wallpaper
+  local config theme icons cursors wallpaper backup_status
   config="$(target_path "$CONFIG_REL")"
   theme="$(target_path "$THEME_REL")"
   icons="$(target_path "$ICON_REL")"
@@ -426,13 +456,20 @@ status() {
   wallpaper=""
   [[ -f "$(target_path "$WALLPAPER_JPG_REL")" ]] && wallpaper="$(target_path "$WALLPAPER_JPG_REL")"
   [[ -n "$wallpaper" || ! -f "$(target_path "$WALLPAPER_SVG_REL")" ]] || wallpaper="$(target_path "$WALLPAPER_SVG_REL")"
+  if [[ -f "$MANIFEST" ]]; then
+    backup_status="present"
+  elif (( EUID == 0 )); then
+    backup_status="absent"
+  else
+    backup_status="inaccessible (run status with sudo)"
+  fi
   printf 'FLASH Windows 10 LightDM GTK greeter\n'
   printf '  LightDM config: %s\n' "$([[ -f "$config" ]] && echo present || echo missing)"
   printf '  GTK theme: %s\n' "$([[ -d "$theme" ]] && echo present || echo missing)"
   printf '  Icon theme: %s\n' "$([[ -d "$icons" ]] && echo present || echo missing)"
   printf '  Cursor theme: %s\n' "$([[ -d "$cursors" ]] && echo present || echo missing)"
   printf '  Wallpaper: %s\n' "${wallpaper:-missing}"
-  printf '  First-run backup: %s\n' "$([[ -f "$MANIFEST" ]] && echo present || echo absent)"
+  printf '  First-run backup: %s\n' "$backup_status"
 }
 
 main() {
