@@ -47,6 +47,8 @@ BRIDGE_NAME_PREFIX = "FLASH GeForce NOW Gamepad Bridge"
 BRIDGE_PHYS_PREFIX = "flash-gfn-gamepad-bridge"
 XBOX_COMPAT_VENDOR = 0x045E
 XBOX_COMPAT_PRODUCT = 0x028E
+STEAM_INPUT_VENDOR = 0x28DE
+STEAM_INPUT_PRODUCT = 0x11FF
 PROFILE_CONFIG_PATH = Path("/etc/flash-geforce-now-controller-bridge/profiles.json")
 PROFILE_CONFIG_VERSION = 1
 XBOX_360_PRODUCTS = {0x028E, 0x0719, 0x02A1}
@@ -350,6 +352,39 @@ def is_gamepad_device(device: Any) -> bool:
     return (has_buttons and (has_stick_or_hat_pair or bool(axes))) or (
         known_name and (bool(gamepad_keys) or bool(axes))
     )
+
+
+def is_steam_input_device(device: Any) -> bool:
+    """Identify Valve's Steam Input virtual Xbox pad (USB VID:PID 28de:11ff)."""
+    info = getattr(device, "info", None)
+    vendor = int(getattr(info, "vendor", 0) or 0)
+    product = int(getattr(info, "product", 0) or 0)
+    if vendor == STEAM_INPUT_VENDOR and product == STEAM_INPUT_PRODUCT:
+        return True
+    # Some injected/test devices do not expose input_id, so require both the
+    # explicit virtual-device name and the Valve vendor/product text.
+    name = str(getattr(device, "name", "") or "").lower()
+    return (
+        "steam input virtual" in name
+        and "28de" in name
+        and "11ff" in name
+    )
+
+
+def select_bridge_groups(
+    groups: dict[str, list[str]],
+    *,
+    steam_input_present: bool,
+) -> dict[str, list[str]]:
+    """Do not grab/re-wrap physical pads while Steam supplies its virtual gamepad.
+
+    Steam's 28de:11ff virtual pad is already the canonical remapped controller
+    delivered to the active Steam-launched browser. Re-bridging the source device
+    would compete with Steam Input and create duplicate/incorrect browser pads.
+    """
+    if steam_input_present:
+        return {}
+    return dict(groups)
 
 
 def is_bridge_device(device: Any) -> bool:
@@ -781,7 +816,19 @@ def list_gamepads(config_path: str | Path = PROFILE_CONFIG_PATH) -> list[dict[st
         for path in evdev_list_devices():
             try:
                 device = InputDevice(path)
-                if is_gamepad_device(device) and not is_bridge_device(device):
+                if is_steam_input_device(device):
+                    open_devices.append(device)
+                    info = getattr(device, "info", None)
+                    found.append({
+                        "path": str(path),
+                        "name": str(device.name),
+                        "vendor": f"{int(getattr(info, 'vendor', 0) or 0):04x}",
+                        "product": f"{int(getattr(info, 'product', 0) or 0):04x}",
+                        "profile": "steam-input",
+                        "profile_id": controller_fingerprint(device),
+                        "mapping": "Valve Steam Input virtual Xbox gamepad; passed through without re-bridging",
+                    })
+                elif is_gamepad_device(device) and not is_bridge_device(device):
                     open_devices.append(device)
                     key = controller_group_key(device, str(path))
                     grouped.setdefault(key, []).append(device)
@@ -830,6 +877,7 @@ def _bridge_group(
     paths: list[str],
     stop_event: threading.Event,
     profile_config: dict[str, Any] | None = None,
+    group_stop_event: threading.Event | None = None,
 ) -> None:
     """Bridge every recognized event node for one physical controller as one pad."""
     try:
@@ -877,7 +925,7 @@ def _bridge_group(
             "Bridging %d event node(s) for %s as %s; %s",
             len(sources), composite.name, virtual.name, mapping.summary(),
         )
-        while not stop_event.is_set():
+        while not stop_event.is_set() and not (group_stop_event and group_stop_event.is_set()):
             # A ready file descriptor wakes this worker immediately. This timeout
             # is only for service shutdown; there is no per-frame sleep/debounce.
             ready = poller.poll(1000)
@@ -928,7 +976,8 @@ def run_service(
 
     profile_config = load_profile_config(config_path)
     stop_event = threading.Event()
-    workers: dict[str, threading.Thread] = {}
+    workers: dict[str, tuple[threading.Thread, threading.Event]] = {}
+    last_steam_input_state: bool | None = None
 
     def stop_handler(_signum: int, _frame: Any) -> None:
         stop_event.set()
@@ -939,13 +988,15 @@ def run_service(
 
     while not stop_event.is_set():
         groups: dict[str, list[str]] = {}
+        steam_input_present = False
         for path in evdev_list_devices():
             path = str(path)
             try:
                 probe = InputDevice(path)
                 try:
-                    eligible = is_gamepad_device(probe) and not is_bridge_device(probe)
-                    if eligible:
+                    if is_steam_input_device(probe):
+                        steam_input_present = True
+                    elif is_gamepad_device(probe) and not is_bridge_device(probe):
                         key = controller_group_key(probe, path)
                         groups.setdefault(key, []).append(path)
                 finally:
@@ -953,22 +1004,47 @@ def run_service(
             except (OSError, AttributeError, TypeError, ValueError):
                 continue
 
-        for key, paths in groups.items():
-            worker = workers.get(key)
-            if worker is not None and worker.is_alive():
+        if steam_input_present != last_steam_input_state:
+            if steam_input_present:
+                LOG.info(
+                    "Steam Input virtual gamepad 28de:11ff detected; bypassing the physical bridge to avoid duplicate input."
+                )
+            elif last_steam_input_state:
+                LOG.info("Steam Input virtual gamepad disappeared; resuming direct Xbox/PlayStation bridge mode.")
+            last_steam_input_state = steam_input_present
+
+        desired_groups = select_bridge_groups(groups, steam_input_present=steam_input_present)
+
+        # Stop any direct-input workers as soon as Steam Input's virtual pad
+        # appears. Each worker releases its evdev grabs before Steam proceeds.
+        for key in list(workers):
+            if key not in desired_groups:
+                thread, group_stop = workers[key]
+                group_stop.set()
+                thread.join(timeout=1.5)
+                if not thread.is_alive():
+                    del workers[key]
+
+        for key, paths in desired_groups.items():
+            existing = workers.get(key)
+            if existing is not None and existing[0].is_alive():
                 continue
+            if existing is not None:
+                del workers[key]
+            group_stop = threading.Event()
             thread = threading.Thread(
                 target=_bridge_group,
-                args=(paths, stop_event, profile_config),
+                args=(paths, stop_event, profile_config, group_stop),
                 name=f"flash-gfn-pad-{len(workers) + 1}",
                 daemon=True,
             )
-            workers[key] = thread
+            workers[key] = (thread, group_stop)
             thread.start()
         stop_event.wait(max(0.10, min(float(poll_seconds), 5.0)))
 
     LOG.info("Stopping controller bridges.")
-    for worker in workers.values():
+    for worker, group_stop in workers.values():
+        group_stop.set()
         worker.join(timeout=1.5)
 
 
