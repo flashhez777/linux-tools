@@ -60,7 +60,8 @@ class Win10AndroidLauncherTests(unittest.TestCase):
         self.assertIn('minSdk 26', self.build)
         self.assertIn('versionCode 1', self.build)
         self.assertIn('assembleDebug', self.workflow)
-        self.assertIn('apksigner verify', self.workflow)
+        self.assertIn('apksigner', self.workflow)
+        self.assertIn('verify --verbose', self.workflow)
 
     def test_build_workflow_publishes_apk_and_sha256_for_host_installers(self):
         self.assertIn('FLASH-Windows10-AndroidLauncher.apk', self.workflow)
