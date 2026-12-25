@@ -94,8 +94,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_audio_control_center.py</code> | User-session panel, six tuned EasyEffects profiles, intensity, login persistence, PipeWire latency selection, recovery watchdog, HRTF surround and Dolby capability reporting | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, NVIDIA/AMD/Intel and iGPU inventory, CPU SDK installation, and NVIDIA CUDA-gated optional GPU PhysX | Available |
-| <code>flash-intel-color.sh</code> | Headless CLI for persistent display color, connector profiles, MPV video presets and a root-owned Intel i915/Xe boot Auto-Tune service | Available |
-| <code>flash_intel_autotune_service.py</code> / <code>systemd/flash-intel-autotune@.service</code> | Root-owned, per-user boot service for capability-bounded Intel graphics Auto-Tune and persistent MPV user-profile management | Available |
+| <code>flash-intel-color.sh</code> | Headless CLI for persistent display color, connector profiles, MPV video presets, and root-owned Intel i915/Xe Auto-Tune including fixed-RP0 maximum performance | Available |
+| <code>flash_intel_autotune_service.py</code> / <code>systemd/flash-intel-autotune@.service</code> | Root-owned, per-user boot service for Intel graphics Auto-Tune, PCI runtime-PM hold, writable i915 RC6 disable, and reversible baseline restoration | Available |
+| <code>docs/FLASH-INTEL-MAX-PERFORMANCE.md</code> | Maximum-performance profile, automated install, runtime power controls, i915/Xe differences, rollback and hardware limits | Available |
 | <code>flash_vain_viewer.py</code> | VAIN-inspired hardware telemetry GUI for CPU, GPU, DIMM/SPD, BIOS/board, sensors, PCI/USB, NIC offload/queue state, plus a per-user process/thread Governor and CPU-profile rule editor | Available |
 | <code>flash_vain_viewer_core.py</code> | Portable CPU/SMBIOS/SPD parsers with serial-number redaction and explicit unknown-value handling | Available |
 | <code>flash_vain_viewer_advanced.py</code> | Expanded CPU-Z/CPUID, GPU-Z NVIDIA/DRM, PCIe/VBIOS/VRAM, HWiNFO-style sensor hierarchy, SMART health and live kernel-access capability inventory | Available |
