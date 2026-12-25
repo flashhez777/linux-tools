@@ -3608,100 +3608,100 @@ EOF
 # FLASH_WINDOWS10_TINT2_SESSION_V1
 set -Eeuo pipefail
 
-config="\${HOME}/.config/tint2/flash-windows10.tint2rc"
-state_dir="\${XDG_RUNTIME_DIR:-\${HOME}/.local/state/flash-oled-dark-mode}"
-pid_file="\${state_dir}/flash-windows10-tint2.pid"
-log_file="\${state_dir}/tint2.log"
-lock_dir="\${pid_file}.lock"
+config="${HOME}/.config/tint2/flash-windows10.tint2rc"
+state_dir="${XDG_RUNTIME_DIR:-${HOME}/.local/state/flash-oled-dark-mode}"
+pid_file="${state_dir}/flash-windows10-tint2.pid"
+log_file="${state_dir}/tint2.log"
+lock_dir="${pid_file}.lock"
 
 valid_owned_pid() {
-  local candidate="\${1:-}"
-  [[ "\$candidate" =~ ^[0-9]+$ && -r "/proc/\$candidate/cmdline" ]] || return 1
-  kill -0 "\$candidate" 2>/dev/null || return 1
-  tr '\0' ' ' < "/proc/\$candidate/cmdline" | grep -Fq -- "\$config"
+  local candidate="${1:-}"
+  [[ "$candidate" =~ ^[0-9]+$ && -r "/proc/$candidate/cmdline" ]] || return 1
+  kill -0 "$candidate" 2>/dev/null || return 1
+  tr '\0' ' ' < "/proc/$candidate/cmdline" | grep -Fq -- "$config"
 }
 
 stop_owned_taskbar() {
   local old_pid="" attempt
-  if [[ -r "\$pid_file" ]]; then
-    read -r old_pid < "\$pid_file" || true
+  if [[ -r "$pid_file" ]]; then
+    read -r old_pid < "$pid_file" || true
   fi
-  if valid_owned_pid "\$old_pid"; then
-    kill -TERM "\$old_pid" 2>/dev/null || return 1
+  if valid_owned_pid "$old_pid"; then
+    kill -TERM "$old_pid" 2>/dev/null || return 1
     for attempt in {1..30}; do
-      valid_owned_pid "\$old_pid" || break
+      valid_owned_pid "$old_pid" || break
       sleep 0.1
     done
-    if valid_owned_pid "\$old_pid"; then
-      printf 'Tint2 process %s did not exit after SIGTERM; keeping its PID record.\n' "\$old_pid" >&2
+    if valid_owned_pid "$old_pid"; then
+      printf 'Tint2 process %s did not exit after SIGTERM; keeping its PID record.\n' "$old_pid" >&2
       return 1
     fi
   fi
-  rm -f -- "\$pid_file"
+  rm -f -- "$pid_file"
 }
 
-case "\${1:-start}" in
+case "${1:-start}" in
   stop)
-    mkdir -p -- "\$state_dir"
+    mkdir -p -- "$state_dir"
     acquired=0
     for attempt in {1..30}; do
-      if mkdir -m 0700 -- "\$lock_dir" 2>/dev/null; then
+      if mkdir -m 0700 -- "$lock_dir" 2>/dev/null; then
         acquired=1
         break
       fi
       sleep 0.1
     done
     (( acquired == 1 )) || exit 1
-    trap 'rmdir -- "\$lock_dir" 2>/dev/null || true' EXIT
+    trap 'rmdir -- "$lock_dir" 2>/dev/null || true' EXIT
     stop_owned_taskbar
     ;;
   start)
-    mkdir -p -- "\$state_dir"
-    if ! mkdir -m 0700 -- "\$lock_dir" 2>/dev/null; then
+    mkdir -p -- "$state_dir"
+    if ! mkdir -m 0700 -- "$lock_dir" 2>/dev/null; then
       exit 0
     fi
-    trap 'rmdir -- "\$lock_dir" 2>/dev/null || true' EXIT
-    [[ -r "\$config" ]] || exit 1
+    trap 'rmdir -- "$lock_dir" 2>/dev/null || true' EXIT
+    [[ -r "$config" ]] || exit 1
     command -v tint2 >/dev/null 2>&1 || exit 127
 
-    if [[ -r "\$pid_file" ]]; then
+    if [[ -r "$pid_file" ]]; then
       existing_pid=""
-      read -r existing_pid < "\$pid_file" || true
-      if valid_owned_pid "\$existing_pid"; then
-        kill -USR1 "\$existing_pid" 2>/dev/null || true
+      read -r existing_pid < "$pid_file" || true
+      if valid_owned_pid "$existing_pid"; then
+        kill -USR1 "$existing_pid" 2>/dev/null || true
         exit 0
       fi
-      rm -f -- "\$pid_file"
+      rm -f -- "$pid_file"
     fi
 
-    : > "\$log_file"
-    chmod 0600 "\$log_file"
-    nohup tint2 -c "\$config" >> "\$log_file" 2>&1 </dev/null &
-    taskbar_pid=\$!
+    : > "$log_file"
+    chmod 0600 "$log_file"
+    nohup tint2 -c "$config" >> "$log_file" 2>&1 </dev/null &
+    taskbar_pid=$!
     started=0
     for attempt in {1..30}; do
-      if valid_owned_pid "\$taskbar_pid"; then
+      if valid_owned_pid "$taskbar_pid"; then
         started=1
         break
       fi
-      if ! kill -0 "\$taskbar_pid" 2>/dev/null; then
+      if ! kill -0 "$taskbar_pid" 2>/dev/null; then
         break
       fi
       sleep 0.1
     done
     if (( started == 0 )); then
-      kill "\$taskbar_pid" 2>/dev/null || true
-      wait "\$taskbar_pid" 2>/dev/null || true
-      printf 'Tint2 failed to start with configuration: %s\n' "\$config" >&2
+      kill "$taskbar_pid" 2>/dev/null || true
+      wait "$taskbar_pid" 2>/dev/null || true
+      printf 'Tint2 failed to start with configuration: %s\n' "$config" >&2
       exit 1
     fi
 
-    pid_tmp="\${pid_file}.tmp.\$\$"
-    if ! printf '%s\n' "\$taskbar_pid" > "\$pid_tmp" ||
-       ! chmod 0600 "\$pid_tmp" ||
-       ! mv -f -- "\$pid_tmp" "\$pid_file"; then
-      rm -f -- "\$pid_tmp"
-      kill -TERM "\$taskbar_pid" 2>/dev/null || true
+    pid_tmp="${pid_file}.tmp.$$"
+    if ! printf '%s\n' "$taskbar_pid" > "$pid_tmp" ||
+       ! chmod 0600 "$pid_tmp" ||
+       ! mv -f -- "$pid_tmp" "$pid_file"; then
+      rm -f -- "$pid_tmp"
+      kill -TERM "$taskbar_pid" 2>/dev/null || true
       printf 'Could not record the Tint2 process ID safely.\n' >&2
       exit 1
     fi
@@ -3716,7 +3716,7 @@ case "\${1:-start}" in
     fi
     ;;
   *)
-    printf 'Usage: %s [start|stop]\n' "\$0" >&2
+    printf 'Usage: %s [start|stop]\n' "$0" >&2
     exit 2
     ;;
 esac
