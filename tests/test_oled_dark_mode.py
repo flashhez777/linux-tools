@@ -468,6 +468,19 @@ else:
             installed = subprocess.run([ "bash", str(SCRIPT), "install", "--motion", "full"], env=env,
                                        capture_output=True, text=True)
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+            installed_apps = home / ".local/lib/flash-windows10/apps"
+            installed_launchers = home / ".local/bin"
+            for filename, marker, launcher in (
+                ("flash_photo_viewer.py", "FLASH_WINDOWS10_PHOTO_VIEWER_V1", "flash-photo-viewer"),
+                ("flash_windows10_settings.py", "FLASH_WINDOWS10_SETTINGS_CENTER_V1", "flash-settings"),
+                ("flash_windows10_run.py", "FLASH_WINDOWS10_RUN_DIALOG_V1", "flash-run"),
+                ("flash_windows10_snipping_tool.py", "FLASH_WINDOWS10_SNIPPING_TOOL_V1", "flash-snipping-tool"),
+                ("flash_windows10_shortcuts.py", "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1", "flash-windows10-experience"),
+            ):
+                source_file = installed_apps / filename
+                self.assertTrue(source_file.is_file(), f"missing installed app source: {filename}")
+                self.assertIn(marker, source_file.read_text(encoding="utf-8"))
+                self.assertTrue((installed_launchers / launcher).is_file(), f"missing launcher: {launcher}")
             self.assertIn("#FFFFFF", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
             self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/cinnamon/cinnamon.css").exists())
             gtk3_theme_css = home / ".themes/FLASH-Windows10-Light-OLED/gtk-3.0/gtk.css"
@@ -614,6 +627,8 @@ else:
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
                                       capture_output=True, text=True)
             self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+            self.assertNotIn("Unknown option --array", restored.stderr)
+            self.assertNotIn("Could not restore Xfconf array", restored.stderr)
             self.assertEqual((home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"), original_css)
             self.assertEqual((home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8"), original_settings)
             self.assertEqual((home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8"), original_terminal)
