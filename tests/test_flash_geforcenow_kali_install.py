@@ -42,6 +42,10 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("DKMS", self.source)
         self.assertIn("--no-controller-bridge", self.source)
 
+    def test_installer_propagates_selected_release_to_nested_kernel_driver_downloads(self):
+        self.assertIn('RAW_BASE="${FLASH_GFN_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
+        self.assertIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE"', self.source)
+
     def test_installer_enables_controller_bridge_and_dependencies_by_default(self):
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.source)
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', self.source)
