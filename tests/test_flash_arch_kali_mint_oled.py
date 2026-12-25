@@ -181,6 +181,13 @@ class ArchKaliMintOledTests(unittest.TestCase):
         self.assertIn("FLASH Windows 10 Light OLED", legacy)
         self.assertIn("write_windows10_tint2_taskbar", legacy)
 
+    def test_xfwm_control_panel_uses_the_same_true_oled_accent_palette(self):
+        app = (ROOT / "apps/flash_dwm.py").read_text(encoding="utf-8")
+        for token in ("background: #000000", "#080D12", "#1793D1", "#38BDF8", "#87CF3E", "#E6EDF3"):
+            self.assertIn(token, app)
+        for legacy in ("background: #ffffff", "Windows 10 window, compositor", "Apply Windows 10 preset"):
+            self.assertNotIn(legacy, app)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
