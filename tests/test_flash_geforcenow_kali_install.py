@@ -78,6 +78,8 @@ class InstallerContractTests(unittest.TestCase):
     def test_uninstaller_restores_native_menu_entry_before_removing_flash_bundle(self):
         self.assertIn('python3 "$NATIVE_INTEGRATION_FILE" --remove', self.source)
         self.assertIn("Restoring the original NVIDIA GeForce NOW application-menu entry", self.source)
+        self.assertIn('command -v python3 >/dev/null 2>&1 || fail "python3 is required to restore the NVIDIA menu entry safely."', self.source)
+        self.assertIn('python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."', self.source)
 
     def test_installer_rejects_root_and_exposes_safe_uninstall_flags(self):
         self.assertTrue('[[ $EUID -ne 0 ]]' in self.source or '$(id -u)" -ne 0' in self.source)
