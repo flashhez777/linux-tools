@@ -112,7 +112,7 @@ class Win10AndroidLauncherTests(unittest.TestCase):
     def test_build_workflow_publishes_apk_and_sha256_for_host_installers(self):
         self.assertIn('FLASH-Windows10-AndroidLauncher.apk', self.workflow)
         self.assertIn('sha256sum', self.workflow)
-        self.assertIn('win10-android-launcher-v1', self.workflow)
+        self.assertIn('HOST_TAG="win10-android-launcher-v1"', self.workflow)
         self.assertIn('win10-android-termux-v1', self.workflow)
         self.assertIn('FLASH-Windows10-TermuxLauncher.apk', self.workflow)
         self.assertIn('gh release upload', self.workflow)
