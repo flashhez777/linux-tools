@@ -132,6 +132,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
       - name: Run Windows 10 native desktop shell regression tests
         run: python3 -m unittest discover -s tests -p test_windows10_desktop_shell.py -v
+      - name: Run Windows 10 native desktop application and context-menu tests
+        run: python3 -m unittest discover -s tests -p test_windows10_shell_apps.py -v
       - name: Run Windows 10 visual identity regression tests
         run: python3 -m unittest discover -s tests -p test_windows10_visual_identity.py -v
       - name: Run Windows 10 Xfce automated installer tests
