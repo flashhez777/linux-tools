@@ -436,7 +436,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
             "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good",
             "gstreamer1.0-plugins-bad", "gstreamer1.0-plugins-ugly",
             "gstreamer1.0-libav", "gstreamer1.0-gtk3",
-            "xfce4-screenshooter", "xfce4-clipman",
+            "xfce4-screenshooter", "xfce4-clipman", "tint2", "wmctrl",
         ):
             self.assertIn(package, self.installer)
 
