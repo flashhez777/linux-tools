@@ -1109,13 +1109,61 @@ def launch_native_optimized(upscaler_filter: str = "fsr") -> str:
 
 def gamepad_tester_html() -> str:
     return r'''<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FLASH Gamepad Test</title>
-<style>body{background:#090d12;color:#e8eef5;font:16px system-ui;margin:2rem auto;max-width:900px;padding:0 1rem}h1{color:#76b900}section{border:1px solid #293744;border-radius:12px;padding:1rem;margin:1rem 0;background:#111923}.muted{color:#9baaba}.pad{font-family:monospace;white-space:pre-wrap;overflow-wrap:anywhere}.bar{height:8px;background:#263444;border-radius:10px;overflow:hidden}.fill{height:100%;background:#76b900;width:0}</style></head>
-<body><h1>FLASH // GAMEPAD DIAGNOSTICS</h1><p class="muted">Connect or wake your controller, then press any button. This page reads the browser Gamepad API only; it does not transmit controller data.</p><div id="status">Waiting for a controller…</div><div id="pads"></div>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FLASH Controller Profiles</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{background:#090d12;color:#e8eef5;font:15px system-ui;margin:1.5rem auto;max-width:1100px;padding:0 1rem}
+h1{color:#76b900;margin-bottom:.3rem}.muted{color:#9baaba}.pad{border:1px solid #293744;border-radius:12px;padding:1rem;margin:1rem 0;background:#111923}
+.meta{display:flex;gap:.5rem;flex-wrap:wrap}.pill{border:1px solid #425365;border-radius:999px;padding:.2rem .65rem;font-size:.85rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.5rem}.control{background:#0b131d;border:1px solid #263747;border-radius:8px;padding:.5rem}.control strong{display:block;font-size:.9rem}.track{height:8px;background:#263444;border-radius:10px;overflow:hidden;margin-top:.35rem}.fill{height:100%;width:0;background:#76b900}
+.axis{font-family:monospace;font-size:.9rem}.warning{color:#ffd27a}.good{color:#9ad47c}
+</style></head>
+<body><h1>FLASH // CONTROLLER PROFILE TEST</h1>
+<p class="muted">Test each controller through Chromium's real Gamepad API. FLASH normalizes Xbox 360, DualShock 4 and DualSense controls to one browser-standard Xbox-compatible layout. Nothing is sent to a remote server by this page.</p>
+<div id="status">Waiting for a browser-visible controller. Connect it, wake it, then press any button.</div>
+<div id="pads"></div>
 <script>
 const statusNode=document.getElementById('status'), padsNode=document.getElementById('pads');
-function render(){const pads=Array.from(navigator.getGamepads?navigator.getGamepads():[]).filter(Boolean);padsNode.replaceChildren();if(!pads.length){statusNode.textContent='No browser-visible gamepad yet. Press a button or reconnect the controller.';return;}statusNode.textContent=pads.length+' controller(s) visible to this browser.';for(const p of pads){const box=document.createElement('section');const title=document.createElement('h2');title.textContent=p.id||('Gamepad '+p.index);box.append(title);const meta=document.createElement('p');meta.className='muted';meta.textContent='Index '+p.index+' · '+p.buttons.length+' buttons · '+p.axes.length+' axes · '+(p.mapping||'standard mapping unavailable');box.append(meta);const detail=document.createElement('div');detail.className='pad';detail.textContent='Buttons: '+p.buttons.map((b,i)=>i+':'+(b.pressed?'DOWN':b.value.toFixed(2))).join(' | ')+'\\nAxes: '+p.axes.map((a,i)=>i+':'+a.toFixed(2)).join(' | ');box.append(detail);padsNode.append(box);}}
-window.addEventListener('gamepadconnected',e=>{statusNode.textContent='Connected: '+e.gamepad.id;render();});window.addEventListener('gamepaddisconnected',()=>render());setInterval(render,100);
+const buttonNames=['A / Cross (bottom)','B / Circle (right)','X / Square (left)','Y / Triangle (top)','LB / L1','RB / R1','LT / L2','RT / R2','Back / Share','Start / Options','Left stick click','Right stick click','D-pad up','D-pad down','D-pad left','D-pad right','Guide / PS'];
+const axisNames=['Left stick X','Left stick Y','Right stick X','Right stick Y'];
+function render(){
+ const pads=Array.from(navigator.getGamepads?navigator.getGamepads():[]).filter(Boolean);
+ padsNode.replaceChildren();
+ if(!pads.length){statusNode.textContent='No browser-visible gamepad yet. If Linux sees the controller but it is missing here, check the FLASH bridge service and udev permissions.';requestAnimationFrame(render);return;}
+ statusNode.textContent=pads.length+' controller(s) visible to Chromium.';
+ for(const p of pads){
+  const box=document.createElement('section');box.className='pad';
+  const title=document.createElement('h2');title.textContent=p.id||('Gamepad '+p.index);box.append(title);
+  const meta=document.createElement('div');meta.className='meta';
+  for(const item of ['Index '+p.index,p.buttons.length+' buttons',p.axes.length+' axes','Mapping: '+(p.mapping||'non-standard')]){
+   const pill=document.createElement('span');pill.className='pill';pill.textContent=item;meta.append(pill);
+  }
+  box.append(meta);
+  const mappingNote=document.createElement('p');
+  mappingNote.className=p.mapping==='standard'?'good':'warning';
+  mappingNote.textContent=p.mapping==='standard'
+   ?'Standard mapping confirmed: GeForce NOW can read the usual Xbox-style button positions.'
+   :'Chromium did not mark this device as standard. Check the bridge identity, browser permissions and mapping before launching a game.';
+  box.append(mappingNote);
+  const buttons=document.createElement('h3');buttons.textContent='Buttons';box.append(buttons);
+  const buttonGrid=document.createElement('div');buttonGrid.className='grid';
+  p.buttons.forEach((b,i)=>{
+   const cell=document.createElement('div');cell.className='control';
+   const label=document.createElement('strong');label.textContent=(buttonNames[i]||('Button '+i))+' · '+(b.pressed?'PRESSED':Number(b.value).toFixed(2));cell.append(label);
+   const track=document.createElement('div');track.className='track';const fill=document.createElement('div');fill.className='fill';fill.style.width=(Math.max(0,Math.min(1,b.value))*100).toFixed(1)+'%';track.append(fill);cell.append(track);buttonGrid.append(cell);
+  });
+  box.append(buttonGrid);
+  const axesTitle=document.createElement('h3');axesTitle.textContent='Sticks / axes';box.append(axesTitle);
+  const axes=document.createElement('div');axes.className='grid';
+  p.axes.forEach((v,i)=>{
+   const cell=document.createElement('div');cell.className='control axis';cell.textContent=(axisNames[i]||('Axis '+i))+': '+Number(v).toFixed(3);axes.append(cell);
+  });
+  box.append(axes);padsNode.append(box);
+ }
+ requestAnimationFrame(render);
+}
+window.addEventListener('gamepadconnected',e=>{statusNode.textContent='Connected: '+e.gamepad.id;});
+window.addEventListener('gamepaddisconnected',()=>{statusNode.textContent='Controller disconnected.';});
+requestAnimationFrame(render);
 </script></body></html>'''
 
 
@@ -1248,7 +1296,7 @@ class FlashApp:
             ("Restore original NVIDIA app-menu entry", lambda: self._background(remove_native_desktop_integration, "Restore native app menu")),
             ("Network diagnostics", lambda: self._background(lambda: format_network_report(network_diagnostics()), "Network test")),
             ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
-            ("Gamepad tester", self._launch_gamepad_test),
+            ("Controller profiles / browser input test", self._launch_gamepad_test),
             ("Ultimate streaming profiles", self._show_ultimate_profiles),
             ("Linux Ultimate feature matrix", lambda: self._write(format_ultimate_features())),
             ("Controller bridge setup", self._show_controller_bridge_instructions),
