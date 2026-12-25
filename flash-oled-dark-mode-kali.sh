@@ -617,6 +617,7 @@ gsettings_appearance_targets() {
     'org.cinnamon.desktop.interface|cursor-size' \
     'org.cinnamon.desktop.interface|font-name' \
     'org.cinnamon.desktop.interface|monospace-font-name' \
+    'org.cinnamon.desktop.interface|color-scheme' \
     'org.cinnamon.desktop.interface|enable-animations' \
     'org.cinnamon.theme|name' \
     'org.cinnamon.desktop.background|picture-uri' \
@@ -4996,30 +4997,28 @@ apply_gnome_light_preference() {
 }
 
 apply_motion_profile() {
-  local schema key
-  if command -v gsettings >/dev/null 2>&1; then
-    for schema in org.gnome.desktop.interface org.mate.interface org.cinnamon.desktop.interface; do
-      if ! gsettings list-schemas 2>/dev/null | grep -Fxq "$schema"; then
-        continue
-      fi
-      for key in enable-animations gtk-enable-animations; do
-        if gsettings list-keys "$schema" 2>/dev/null | grep -Fxq "$key"; then
-          gsettings set "$schema" "$key" "$GTK_ANIMATIONS_BOOL" ||
-            warn "Could not set animation preference via $schema:$key."
-        fi
-      done
-    done
-  fi
-  if [[ "${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}" == *[Xx][Ff][Cc][Ee]* ]] ||
-     [[ "$DESKTOP_OVERRIDE" == "xfce" ]] || pgrep -x xfce4-panel >/dev/null 2>&1 || pgrep -x xfdesktop >/dev/null 2>&1; then
-    xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool ||
-      warn "Could not set Xfce GTK animation preference."
-    xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool ||
-      warn "Could not set Xfce cursor blink preference."
-  fi
+  case "$SELECTED_DESKTOP" in
+    gnome)
+      gsettings_set_if_available org.gnome.desktop.interface enable-animations "$GTK_ANIMATIONS_BOOL"
+      ;;
+    cinnamon)
+      gsettings_set_if_available org.cinnamon.desktop.interface enable-animations "$GTK_ANIMATIONS_BOOL"
+      ;;
+    mate)
+      gsettings_set_if_available org.mate.interface gtk-enable-animations "$GTK_ANIMATIONS_BOOL"
+      ;;
+    xfce)
+      xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool ||
+        warn "Could not set Xfce GTK animation preference."
+      xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool ||
+        warn "Could not set Xfce cursor blink preference."
+      ;;
+    plasma)
+      # Plasma owns its own compositor animation policy; leave it untouched.
+      ;;
+  esac
   info "Motion profile applied: $MOTION_PROFILE (GTK animations=$GTK_ANIMATIONS_BOOL, transitions=$CSS_TRANSITION_DURATION)."
 }
-
 
 apply_desktop_specific() {
   # Windows 10 Light OLED hierarchy: quiet navigation groups, visible state cues,
@@ -5905,36 +5904,11 @@ apply_arch_kali_mint_desktop() {
   local selected="$DESKTOP_OVERRIDE" uri property
   if [[ "$selected" == "auto" ]]; then selected="$(detect_desktop)"; fi
   SELECTED_DESKTOP="$selected"
-
-  gsettings_set_if_available org.gnome.desktop.interface gtk-theme "'$NATIVE_GTK_THEME'"
-  gsettings_set_if_available org.gnome.desktop.interface icon-theme "'$NATIVE_ICON_THEME'"
-  gsettings_set_if_available org.gnome.desktop.interface cursor-theme "'$NATIVE_CURSOR_THEME'"
-  gsettings_set_if_available org.gnome.desktop.interface font-name "'$UI_FONT 10'"
-  gsettings_set_if_available org.gnome.desktop.interface monospace-font-name "'$MONO_FONT 10'"
-  gsettings_set_if_available org.gnome.desktop.interface color-scheme "'prefer-dark'"
-  gsettings_set_if_available org.gnome.desktop.interface accent-color "'blue'"
-
-  gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'$NATIVE_GTK_THEME'"
-  gsettings_set_if_available org.cinnamon.desktop.interface icon-theme "'$NATIVE_ICON_THEME'"
-  gsettings_set_if_available org.cinnamon.desktop.interface cursor-theme "'$NATIVE_CURSOR_THEME'"
-  gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
-  gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
-  gsettings_set_if_available org.cinnamon.desktop.interface color-scheme "'prefer-dark'"
-  gsettings_set_if_available org.cinnamon.theme name "'$NATIVE_GTK_THEME'"
-
-  gsettings_set_if_available org.mate.interface gtk-theme "'$NATIVE_GTK_THEME'"
-  gsettings_set_if_available org.mate.interface icon-theme "'$NATIVE_ICON_THEME'"
-  gsettings_set_if_available org.mate.interface cursor-theme "'$NATIVE_CURSOR_THEME'"
-  gsettings_set_if_available org.mate.interface font-name "'$UI_FONT 10'"
-  gsettings_set_if_available org.mate.interface monospace-font-name "'$MONO_FONT 10'"
-
   uri="file://$ARCH_KALI_MINT_WALLPAPER"
-  gsettings_set_if_available org.gnome.desktop.background picture-uri "'$uri'"
-  gsettings_set_if_available org.gnome.desktop.background picture-uri-dark "'$uri'"
-  gsettings_set_if_available org.gnome.desktop.background picture-options "'zoom'"
-  gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
-  gsettings_set_if_available org.mate.background picture-filename "'$ARCH_KALI_MINT_WALLPAPER'"
 
+  # Only mutate the active desktop's own settings. The machine may have
+  # GNOME/Cinnamon/MATE schemas installed alongside Xfce; those dormant
+  # preferences must not be changed by a Kali Xfce theme application.
   case "$selected" in
     xfce)
       if command -v xfconf-query >/dev/null 2>&1; then
@@ -5944,7 +5918,7 @@ apply_arch_kali_mint_desktop() {
         xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" string || warn "Could not set the selected monospace font."
         xfconf_set xsettings /Gtk/CursorThemeName "$NATIVE_CURSOR_THEME" string || warn "Could not set the selected cursor theme."
 
-        # Native Xfwm4 only; this setting does not launch a second compositor.
+        # Native Xfwm4 only; this does not launch a second compositor.
         xfconf_set xfwm4 /general/theme "$NATIVE_XFWM_THEME" string || warn "Could not select the installed dark Xfwm4 theme."
         xfconf_set xfwm4 /general/use_compositing true bool || warn "Could not enable Xfwm4 composition."
         xfconf_set xfwm4 /general/vblank_mode auto string || warn "Could not set Xfwm4 VBlank to auto."
@@ -5975,16 +5949,47 @@ apply_arch_kali_mint_desktop() {
         plasma-apply-wallpaperimage "$ARCH_KALI_MINT_WALLPAPER" >/dev/null 2>&1 || warn "Could not set the Plasma OLED wallpaper."
       fi
       ;;
-    cinnamon|gnome|mate) ;;
+    gnome)
+      gsettings_set_if_available org.gnome.desktop.interface gtk-theme "'$NATIVE_GTK_THEME'"
+      gsettings_set_if_available org.gnome.desktop.interface icon-theme "'$NATIVE_ICON_THEME'"
+      gsettings_set_if_available org.gnome.desktop.interface cursor-theme "'$NATIVE_CURSOR_THEME'"
+      gsettings_set_if_available org.gnome.desktop.interface font-name "'$UI_FONT 10'"
+      gsettings_set_if_available org.gnome.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+      gsettings_set_if_available org.gnome.desktop.interface color-scheme "'prefer-dark'"
+      gsettings_set_if_available org.gnome.desktop.interface accent-color "'blue'"
+      gsettings_set_if_available org.gnome.desktop.background picture-uri "'$uri'"
+      gsettings_set_if_available org.gnome.desktop.background picture-uri-dark "'$uri'"
+      gsettings_set_if_available org.gnome.desktop.background picture-options "'zoom'"
+      gsettings_set_if_available org.gnome.shell.extensions.user-theme name "'$NATIVE_GTK_THEME'"
+      ;;
+    cinnamon)
+      gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'$NATIVE_GTK_THEME'"
+      gsettings_set_if_available org.cinnamon.desktop.interface icon-theme "'$NATIVE_ICON_THEME'"
+      gsettings_set_if_available org.cinnamon.desktop.interface cursor-theme "'$NATIVE_CURSOR_THEME'"
+      gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
+      gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+      gsettings_set_if_available org.cinnamon.desktop.interface color-scheme "'prefer-dark'"
+      gsettings_set_if_available org.cinnamon.theme name "'$NATIVE_GTK_THEME'"
+      gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
+      gsettings_set_if_available org.cinnamon.desktop.background picture-options "'zoom'"
+      ;;
+    mate)
+      gsettings_set_if_available org.mate.interface gtk-theme "'$NATIVE_GTK_THEME'"
+      gsettings_set_if_available org.mate.interface icon-theme "'$NATIVE_ICON_THEME'"
+      gsettings_set_if_available org.mate.interface cursor-theme "'$NATIVE_CURSOR_THEME'"
+      gsettings_set_if_available org.mate.interface font-name "'$UI_FONT 10'"
+      gsettings_set_if_available org.mate.interface monospace-font-name "'$MONO_FONT 10'"
+      gsettings_set_if_available org.mate.background picture-filename "'$ARCH_KALI_MINT_WALLPAPER'"
+      gsettings_set_if_available org.mate.background picture-options "'zoom'"
+      ;;
     *)
       fail "Unsupported desktop '$selected'. Choose auto, xfce, plasma, gnome, cinnamon or mate."
       ;;
   esac
 
   info "Native $selected desktop configured with true OLED black and Arch/Kali/Mint accents."
-  info "This profile does not replace Kali's panel, menu, icon pack, sound theme or desktop workflow."
+  info "Kali's active panel, menu, icon pack, sound theme and desktop workflow remain intact."
 }
-
 
 apply_theme() {
   # First migrate a legacy Windows-shell installation back to the user's
