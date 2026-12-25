@@ -221,7 +221,12 @@ install_launcher() {
   adb_cmd install -r "$apk"
   adb_cmd shell pm path "$PACKAGE" | grep -q '^package:' || die "Android Package Manager did not report $PACKAGE installed."
 
-  home_result="$(adb_cmd shell cmd package set-home-activity "$PACKAGE" 2>&1 | tr -d '\r')"
+  local home_component
+  home_component="$(adb_cmd shell cmd package resolve-activity --brief \
+    -a android.intent.action.MAIN -c android.intent.category.HOME -p "$PACKAGE" 2>/dev/null \
+    | tr -d '\r' | grep -E '^[A-Za-z0-9._]+/[A-Za-z0-9.$_]+' | tail -n 1 || true)"
+  [[ -n "$home_component" ]] || die "Android did not expose a HOME activity for $PACKAGE."
+  home_result="$(adb_cmd shell cmd package set-home-activity "$home_component" 2>&1 | tr -d '\r')"
   grep -qi 'success' <<< "$home_result" || die "Android did not set the launcher as default Home: $home_result"
 
   resolved="$(get_home_activity)"
