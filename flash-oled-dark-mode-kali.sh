@@ -3409,7 +3409,7 @@ write_windows10_tint2_taskbar() {
   local start_tmp wrapper_tmp escaped_wrapper
   local marker="$WINDOWS10_TINT2_MARKER"
 
-  for required in tint2 wmctrl xfce4-appfinder; do
+  for required in tint2 wmctrl; do
     command -v "$required" >/dev/null 2>&1 || {
       warn "The Windows 10 shell requires '$required'; the existing Xfce panel was not replaced."
       return 0
@@ -3455,7 +3455,7 @@ Version=1.0
 Type=Application
 Name=Search
 Comment=Search applications and files
-Exec=xfce4-appfinder --collapsed
+Exec=flash-start-menu --search
 Icon=system-search
 Terminal=false
 Categories=System;
