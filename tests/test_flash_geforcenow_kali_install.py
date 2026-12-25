@@ -98,6 +98,21 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."', self.source)
 
 
+    def test_installer_streams_internal_downloads_and_keeps_a_private_log(self):
+        self.assertIn("download_file()", self.source)
+        self.assertIn("--progress-bar", self.source)
+        self.assertIn("--connect-timeout 15", self.source)
+        self.assertIn("--proto '=https'", self.source)
+        self.assertIn('INSTALL_LOG_FILE="$INSTALL_LOG_DIR/installer.log"', self.source)
+        self.assertIn("Installer log:", self.source)
+        self.assertIn("chmod 0600", self.source)
+
+    def test_installer_exit_trap_preserves_terminal_on_unhandled_failure(self):
+        self.assertIn("trap cleanup EXIT", self.source)
+        self.assertIn("FAILURE_PROMPTED", self.source)
+        self.assertIn("Installer exited unexpectedly with status", self.source)
+        self.assertIn("pause_on_failure", self.source)
+
     def test_installer_rejects_root_and_exposes_safe_uninstall_flags(self):
         self.assertTrue('[[ $EUID -ne 0 ]]' in self.source or '$(id -u)" -ne 0' in self.source)
         self.assertIn("--uninstall", self.source)
