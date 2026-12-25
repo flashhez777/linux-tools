@@ -484,7 +484,7 @@ install_app() {
     install -m 0755 "$TMP_DIR/flash-kali-desktop-tuner" "$DESKTOP_COMMAND_PATH.new"
     mv -f -- "$DESKTOP_COMMAND_PATH.new" "$DESKTOP_COMMAND_PATH"
 
-    printf '#!/usr/bin/env bash\n%s\nset -Eeuo pipefail\nexec python3 %q "$@"\n' \\
+    printf '#!/usr/bin/env bash\n%s\nset -Eeuo pipefail\nexec python3 %q "$@"\n' \
         "$DISPLAY_DPI_COMMAND_MARKER" "$APP_DIR/flash-kali-display-dpi.py" > "$TMP_DIR/flash-kali-display-dpi"
     install -m 0755 "$TMP_DIR/flash-kali-display-dpi" "$DISPLAY_DPI_COMMAND_PATH.new"
     mv -f -- "$DISPLAY_DPI_COMMAND_PATH.new" "$DISPLAY_DPI_COMMAND_PATH"
