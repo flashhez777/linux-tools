@@ -751,6 +751,7 @@ write_windows10_svg_icon() {
       artwork='<circle cx="32" cy="32" r="25" fill="#0078D7"/><path d="M32 17v30M17 32h30" stroke="#FFFFFF" stroke-width="5"/>'
       ;;
   esac
+  [[ ! -L "$target" ]] || { warn "Skipping symbolic-link icon asset: $target"; return 0; }
   cat > "$target" <<EOF
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
   $artwork
@@ -761,6 +762,16 @@ EOF
 write_windows10_icon_theme() {
   local root="$HOME/.local/share/icons/$WINDOWS10_ICON_THEME"
   local name kind group target
+  if [[ -L "$root" || -L "$root/index.theme" ]]; then
+    warn "Refusing to overwrite a symbolic-link Windows 10 icon theme path: $root"
+    return 0
+  fi
+  for group in actions apps categories devices mimetypes places status; do
+    if [[ -L "$root/scalable/$group" ]]; then
+      warn "Refusing to write icons through a symbolic-link directory: $root/scalable/$group"
+      return 0
+    fi
+  done
   install -d -m 0700 "$root"
   for group in actions apps categories devices mimetypes places status; do
     install -d -m 0755 "$root/scalable/$group"
@@ -884,12 +895,20 @@ Name=FLASH Windows 10 Cursors
 Comment=Windows-style white pointer with dark outline, using installed DMZ/Adwaita cursor assets
 Inherits=DMZ-White,Adwaita
 WINDOWS10CURSORS
+  [[ ! -L "$root" && ! -L "$root/index.theme" ]] || { warn "Refusing to overwrite a symbolic-link Windows 10 cursor theme path: $root"; return 0; }
+  [[ ! -L "$env_file" ]] || { warn "Refusing to overwrite symbolic-link cursor environment settings: $env_file"; return 0; }
   chmod 0644 "$root/index.theme"
   cat > "$env_file" <<EOF
 XCURSOR_THEME=$WINDOWS10_CURSOR_THEME
 XCURSOR_SIZE=$WINDOWS10_CURSOR_SIZE
 EOF
   chmod 0644 "$env_file"
+  if [[ -L "$HOME/.Xresources" ]]; then
+    warn "The existing .Xresources is a symbolic link; cursor settings remain in environment.d and Xfconf."
+    export XCURSOR_THEME="$WINDOWS10_CURSOR_THEME"
+    export XCURSOR_SIZE="$WINDOWS10_CURSOR_SIZE"
+    return 0
+  fi
   if [[ -L "$HOME/.Xresources" ]]; then
     warn "The existing .Xresources is a symbolic link; cursor settings remain in environment.d and Xfconf."
     export XCURSOR_THEME="$WINDOWS10_CURSOR_THEME"
@@ -970,6 +989,8 @@ apply_xfce_appearance() {
   xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK animations through Xfconf."
   xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
   xfconf_set xsettings /Gtk/CursorThemeSize "$WINDOWS10_CURSOR_SIZE" int || warn "Could not set the Windows 10 pointer size."
+  # These are desktop application entries and a keyboard shortcut, not panel items.
+  write_windows10_xfce_launchers
   apply_xfce_desktop_icons
   [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set light GTK theme $gtk_theme."
   [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set light icon theme $icon_theme."
