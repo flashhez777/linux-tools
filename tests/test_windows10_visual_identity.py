@@ -147,7 +147,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         for value in ("panel_position = bottom center horizontal",
                       "panel_size = 100% 40", "Exec=flash-start-menu"):
             self.assertIn(value, tint2_config_builder)
-        wrapper_end = self.source.index("\\nFLASH_TASKBAR_WRAPPER", wrapper_start)
+        wrapper_end = self.source.index("\nFLASH_TASKBAR_WRAPPER", wrapper_start)
         wrapper = self.source[wrapper_start:wrapper_end]
         self.assertIn("nohup tint2 -c", wrapper)
         self.assertIn("xfce4-panel --quit", wrapper)
