@@ -47,7 +47,13 @@ def make_controller(family: str = "xbox"):
 
 def unpack_report(report: bytes):
     assert report[0] == 1
-    return struct.unpack("<HBhhBhhB", report[1:])
+    _buttons, _dpad, hat, lx, ly, lt, rx, ry, rt = struct.unpack("<HBBhhBhhB", report[1:])
+    return _buttons, hat, lx, ly, lt, rx, ry, rt
+
+
+def unpack_dpad_buttons(report: bytes) -> int:
+    assert report[0] == 1
+    return report[3]
 
 
 class UnifiedHidDescriptorTests(unittest.TestCase):
@@ -69,6 +75,7 @@ class UnifiedHidDescriptorTests(unittest.TestCase):
         for forbidden_usage in (3, 6, 9, 10, 16):
             self.assertNotIn(bytes((0x09, forbidden_usage)), button_page)
         self.assertNotIn(0x132, hid.HID_BUTTON_CODES)  # BTN_C must not shift joydev indices.
+        self.assertTrue(all(bytes((0x09, usage)) in descriptor for usage in (0x90, 0x91, 0x92, 0x93)))
 
     def test_create2_event_contains_virtual_bus_identity_and_descriptor(self):
         writes = []
@@ -121,6 +128,29 @@ class UnifiedHidDescriptorTests(unittest.TestCase):
         profile = hid._valid_profile({"button_map": {"500": hid.BTN_SOUTH}})
         with self.assertRaisesRegex(ValueError, "not exposed"):
             controller._validate_profile_for_controller(profile)
+
+class PhysicalDeviceResyncTests(unittest.TestCase):
+    def test_resync_rebuilds_pressed_keys_and_current_axis_values(self):
+        controller = hid.Controller.__new__(hid.Controller)
+        controller.fd = 17
+        controller.keys = set()
+        controller.axes = {hid.ABS_X: 0}
+        controller.abs_info = {hid.ABS_X: (-32768, 32767, 0)}
+        pressed = {hid.BTN_SOUTH, hid.BTN_DPAD_UP}
+        def fake_ioctl(_fd, request, buffer, _mutate=True):
+            if request == hid._ev_iocgkey(len(buffer)):
+                for code in pressed:
+                    buffer[code // 8] |= 1 << (code % 8)
+            elif request == hid._ev_iocgabs(hid.ABS_X):
+                buffer[:] = hid.ABSINFO_STRUCT.pack(1234, -32768, 32767, 0, 0, 0)
+            else:
+                raise AssertionError(f"unexpected ioctl request {request}")
+            return 0
+        with patch.object(hid.fcntl, "ioctl", side_effect=fake_ioctl):
+            controller._resync_physical_state()
+        self.assertEqual(controller.keys, pressed)
+        self.assertEqual(controller.axes[hid.ABS_X], 1234)
+
 
 class StandardGamepadMappingTests(unittest.TestCase):
     def test_xbox_face_buttons_follow_standard_gamepad_order(self):
@@ -196,6 +226,27 @@ class StandardGamepadMappingTests(unittest.TestCase):
         controller.keys = {hid.BTN_DPAD_UP, hid.BTN_DPAD_RIGHT}
         self.assertEqual(unpack_report(controller.report_bytes())[1], 1)
 
+    def test_dpad_is_also_exposed_as_four_standard_gamepad_buttons(self):
+        controller = make_controller()
+        controller.keys = {hid.BTN_DPAD_UP, hid.BTN_DPAD_LEFT}
+        self.assertEqual(unpack_dpad_buttons(controller.report_bytes()), 0b1001)
+
+    def test_dpad_hat_axes_are_forwarded_as_standard_buttons_too(self):
+        controller = make_controller()
+        controller.axes[hid.ABS_HAT0X] = 1
+        controller.axes[hid.ABS_HAT0Y] = -1
+        report = controller.report_bytes()
+        self.assertEqual(unpack_report(report)[1], 1)
+        self.assertEqual(unpack_dpad_buttons(report), 0b0101)
+
+
+    def test_unusual_button_codes_are_auto_assigned_to_unused_gamepad_slots(self):
+        controller = make_controller()
+        extra = 0x100  # BTN_0, used by some generic HID controllers.
+        controller.key_bits[extra // 8] |= 1 << (extra % 8)
+        controller.keys = {extra}
+        self.assertEqual(unpack_report(controller.report_bytes())[0], 1 << 11)
+
     def test_full_range_normalization_has_correct_endpoints_and_center(self):
         self.assertEqual(hid._normalise_stick(-32768, -32768, 32767, 0), -32768)
         self.assertEqual(hid._normalise_stick(0, -32768, 32767, 0), 0)
@@ -217,6 +268,15 @@ class StandardGamepadMappingTests(unittest.TestCase):
             hid._valid_profile({"button_map": {"304": 1}})
         with self.assertRaisesRegex(ValueError, "supported gamepad axes"):
             hid._valid_profile({"axis_map": {"0": 99}})
+
+    def test_profile_accepts_hardware_presets_and_input_compatibility_modes(self):
+        profile = hid._valid_profile({"preset": "ps5", "mode": "directinput"})
+        self.assertEqual(profile["preset"], "ps5")
+        self.assertEqual(profile["mode"], "directinput")
+        with self.assertRaisesRegex(ValueError, "preset"):
+            hid._valid_profile({"preset": "nonsense"})
+        with self.assertRaisesRegex(ValueError, "mode"):
+            hid._valid_profile({"mode": "raw"})
 
     def test_profile_supports_existing_integer_and_fraction_deadzone_formats(self):
         self.assertEqual(hid._valid_profile({"deadzone": 12})["deadzone"], 12)
