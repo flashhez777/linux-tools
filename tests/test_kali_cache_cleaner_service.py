@@ -140,7 +140,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("MemoryHigh=64M", self.system_service)
         self.assertIn("Root background monitor", self.installer)
         self.assertIn("300-second cooldown", self.installer)
-        self.assertIn("systemd watchdog 45-second heartbeat", self.installer)
+        self.assertIn("1-second watchdog heartbeat", self.installer)
         self.assertIn("64 MiB soft memory.high threshold", self.installer)
 
     def test_root_service_is_the_single_automatic_cleaner_without_user_lingering(self):
