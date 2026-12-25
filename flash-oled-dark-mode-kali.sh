@@ -144,15 +144,15 @@ Theme profile:
   graphical-login startup audio and a Thunar-only folder/navigation click module are configured.
   Original Microsoft WAV files are imported from a local Windows\\Media directory and are never
   bundled or downloaded by FLASH.
-  On Xfce, the panel containing the existing Whisker/Applications Menu becomes a bottom, full-width
-  40px Windows 10 taskbar; additional panels auto-hide. Existing panel IDs, plug-ins, launchers,
-  tray, clock and plug-in order are retained. The existing menu receives the Windows Start icon,
-  or the installed Whisker plug-in is added when no supported menu exists. FLASH creates This PC
-  and Recycle Bin desktop shortcuts and hides only the Kali Undercover theme toggle. Xfwm4 remains
-  the Linux-native window manager/compositor; FLASH Explorer becomes the preferred user File Manager.
-  Thunar remains installed as a system package and fallback. Panel geometry and extra-panel
-  visibility are included in the original backup for explicit rollback. Other desktops keep their
-  native shell structure and receive supported light styling; no Windows binaries are installed.
+  On Xfce, a dedicated Tint2 taskbar replaces the visible Xfce panel after the new taskbar has
+  started successfully. It supplies Start, Search, Task View, pinned apps, running-window buttons,
+  the notification area and clock in a bottom full-width 40px bar. FLASH Start is its own GTK app
+  with pinned tiles, app search and an All apps catalogue. Win opens Start; Win+Tab opens FLASH
+  Task View. Existing Xfce panel plug-ins, arrays, geometry and order are snapshotted and left
+  untouched; the panel is stopped for the active session and restarted on explicit rollback.
+  This PC and Recycle Bin desktop shortcuts replace the Linux-named labels. The Kali Undercover
+  appearance toggle is hidden through a reversible per-user override. Xfwm4 remains the native
+  Linux window manager; no kernel, boot or protected system settings are bypassed.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -167,7 +167,7 @@ Desktop selection:
   --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
   --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
   --desktop gnome      GNOME light preference and blue accent when supported.
-  --desktop xfce       Full Windows 10 Xfce desktop/taskbar; existing panel plug-ins remain in place.
+  --desktop xfce       Windows 10 Tint2 taskbar, FLASH Start menu and Task View over Xfce.
   --desktop mate       MATE appearance profile.
   --motion full        Enable GTK/shell animations and cursor blink (default).
   --motion balanced    Keep native animations with shorter UI transitions.
@@ -182,14 +182,13 @@ Design language:
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
   Desktop icons: This PC, Recycle Bin and attached drives; the Linux Home/File System/Trash labels are hidden.
   Kali Undercover's desktop appearance toggle is hidden through a reversible per-user menu override.
-  Native shell apps: File Explorer, Task Manager, Settings, Run, Snipping Tool, winver,
-  DWM controls, Windows Media Player and Photos.
-  Windows-key shortcuts: Win+E Explorer, Win+R Run, Win+I Settings, Win+S Search,
+  Native shell apps: Start, File Explorer, Task View, Task Manager, Settings, Run, Snipping Tool,
+  winver, DWM controls, Windows Media Player and Photos.
+  Windows-key shortcuts: Win Start menu, Win+E Explorer, Win+R Run, Win+I Settings, Win+S Search,
   Win+Shift+S Snipping Tool, Win+V clipboard history when xfce4-clipman is installed,
-  Win+L lock, Win+Tab task switcher,
-  Win+Left/Right snap, Win+Up maximize and Win+D show desktop.
+  Win+L lock, Win+Tab Task View, Win+Left/Right snap, Win+Up maximize and Win+D show desktop.
   File Explorer includes Windows 10-style right-click menus and media/photo Open With entries.
-  Existing panel plug-ins are never deleted or reordered; a Start plug-in is added only if missing.
+  Existing Xfce panel plug-ins/arrays are preserved and restored by the explicit rollback command.
   Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
   dark text (#1F1F1F), classic blue (#0078D7), pale-blue selection (#CDE8FF) and square controls.
 
@@ -3745,7 +3744,7 @@ stop_windows10_tint2_taskbar() {
   if [[ -x "$WINDOWS10_TINT2_WRAPPER" ]] &&
      grep -Fq 'FLASH_WINDOWS10_TINT2_SESSION_V1' "$WINDOWS10_TINT2_WRAPPER" 2>/dev/null; then
     "$WINDOWS10_TINT2_WRAPPER" stop ||
-      warn "Could not stop the managed Windows 10 Tint2 taskbar cleanly."
+      die "Could not stop the managed Windows 10 Tint2 taskbar. Refusing rollback to prevent two desktop panels from overlapping."
   fi
 }
 
@@ -5198,11 +5197,25 @@ status() {
   printf '  Motion profile: %s\n' "$MOTION_PROFILE"
   if [[ "$(detect_desktop)" == "xfce" || "$DESKTOP_OVERRIDE" == "xfce" ]] &&
      command -v xfconf-query >/dev/null 2>&1; then
-    local active_gtk_theme active_xfwm_theme
+    local active_gtk_theme active_xfwm_theme taskbar_pid_file taskbar_pid taskbar_status
     active_gtk_theme="$(xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || printf 'unavailable')"
     active_xfwm_theme="$(xfconf-query -c xfwm4 -p /general/theme 2>/dev/null || printf 'unavailable')"
     printf '  Active GTK theme: %s\n' "$active_gtk_theme"
     printf '  Active Xfwm4 theme: %s\n' "$active_xfwm_theme"
+    taskbar_pid_file="${XDG_RUNTIME_DIR:-$HOME/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
+    taskbar_status="not running"
+    if [[ -r "$taskbar_pid_file" ]]; then
+      read -r taskbar_pid < "$taskbar_pid_file" || taskbar_pid=""
+      if [[ "$taskbar_pid" =~ ^[0-9]+$ && -r "/proc/$taskbar_pid/cmdline" ]] &&
+         kill -0 "$taskbar_pid" 2>/dev/null &&
+         tr '\0' ' ' < "/proc/$taskbar_pid/cmdline" | grep -Fq -- "$WINDOWS10_TINT2_CONFIG"; then
+        taskbar_status="running"
+      fi
+    fi
+    printf '  Windows 10 Tint2 taskbar: %s (100%% width, 40px target)\n' "$taskbar_status"
+    printf '  FLASH Start menu: %s\n' "$( [[ -x "$HOME/.local/bin/flash-start-menu" ]] && echo installed || echo missing )"
+    printf '  FLASH Task View: %s\n' "$( [[ -x "$HOME/.local/bin/flash-task-view" ]] && echo installed || echo missing )"
+    printf '  Original Xfce panel state: snapshotted; plug-in arrays and geometry preserved\n'
   fi
   if [[ -f "$MANIFEST" ]]; then
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
