@@ -777,7 +777,7 @@ The former Tkinter graphics control center is no longer installed or launched by
 | Design element | Active treatment |
 |---|---|
 | OLED surfaces | Pure black #000000 for application canvases, terminal/editor backgrounds, menus/popovers and desktop background |
-| Raised chrome | Near-black graphite #080D12 and #111923; subtle borders #263747 |
+| Raised chrome | Near-black graphite #080D13 and #101923; subtle borders #263544 |
 | Arch influence | Restrained blue #1793D1, clean spacing and minimal chrome |
 | Kali identity | Cyan #38BDF8, dark technical appearance and native Kali desktop/session behavior |
 | Mint influence | Green #87CF3E for positive/focus details, legible typography and practical controls |
@@ -787,7 +787,7 @@ The former Tkinter graphics control center is no longer installed or launched by
 
 On Kali/Xfce the profile keeps Kali's **native panel and existing Xfce panel plug-in order, Kali application menu, Whisker/Applications menu, keyboard shortcuts, desktop icons, file associations, installed Kali icon theme and active sound theme**. The CSS recolors the existing panel; it does not replace it with Tint2, install a Windows-style Start menu, hide Kali Undercover, or rename the desktop.
 
-The appearance layer covers GTK 2/3/4, Xfce Terminal and Mousepad. It selects a Kali, Mint, Arc or Adwaita dark GTK theme only when that theme is already installed. Icon and cursor themes are similarly chosen from installed options; FLASH does not install a competing icon pack or replace Kali's icon identity. KDE Plasma receives a matching color scheme, and GNOME/Cinnamon/MATE dark preferences are applied only when their native settings schemas are available.
+The appearance layer covers GTK 3/4, Xfce Terminal and Mousepad. It selects a Kali, Mint, Arc or Adwaita dark GTK theme only when that theme is already installed. Icon and cursor themes are similarly chosen from installed options; FLASH does not install a competing icon pack or replace Kali's icon identity. KDE Plasma receives a matching color scheme, and GNOME/Cinnamon/MATE dark preferences are applied only when their native settings schemas are available.
 
 Xfce continues to use **Xfwm4 and its built-in compositor**. The profile enables the native compositor, uses automatic VBlank selection, and applies conservative window shadows, focus and snapping settings. It does not start Picom/Compton or a second compositor. The advanced **Xfwm4 Compositor Tuning** panel is installed as `flash-dwm` when the GTK3/PyGObject runtime is available; it exposes the supported compositor, VBlank, opacity, focus, window placement and Alt+Tab controls from Kali's application menu. A subtle 3840 × 2160 OLED-black hybrid wallpaper completes the look.
 
@@ -809,7 +809,7 @@ bash -n "$tmp"
 bash "$tmp" --desktop xfce --motion balanced
 ~~~~
 
-The installer downloads flash-oled-dark-mode-kali.sh from linux-tools/main, checks its identity and Bash syntax, safely installs it under ~/.local/bin, applies the theme and verifies the black wallpaper, GTK surface, Xfce Terminal and Mousepad color scheme. It checks prerequisites first and installs **only missing** Xfce packages; it never runs apt upgrade, dist-upgrade or autoremove. Run as your normal desktop user, not with sudo; administrator authentication is requested only if APT must add missing packages.
+The installer downloads flash-oled-dark-mode-kali.sh from linux-tools/main by default, checks its identity and Bash syntax, safely installs it under ~/.local/bin, applies the theme and verifies the black wallpaper, GTK surface, Xfce Terminal and Mousepad color scheme. It checks prerequisites first and installs **only missing** packages with APT on Kali/Debian/Ubuntu/Mint or pacman on Arch-family systems. It never runs a full system upgrade, dist-upgrade or autoremove. Run as your normal desktop user, not with sudo; administrator authentication is requested only when the package manager must add missing prerequisites.
 
 Use --skip-dependencies when all Xfce prerequisites are already installed. --desktop auto detects the active session; supported explicit selections are xfce, plasma, gnome, cinnamon and mate. The default motion profile is balanced; --motion full and --motion reduced are also available. Set FLASH_LINUX_TOOLS_REF to a branch name when testing an unmerged version.
 
@@ -821,7 +821,7 @@ Use --skip-dependencies when all Xfce prerequisites are already installed. --des
 ~/.local/bin/flash-oled-dark-mode-kali.sh uninstall
 ~~~~
 
-The first-run backup is retained across repeated applications. restore returns the backed-up GTK/GSettings/Xfconf files and preferences; uninstall restores that snapshot and removes the profile's per-user login apply entry. The optional --performance argument remains separate from appearance mode and continues to use the existing FLASH Adaptive Performance Tuner with its thermal and power-manager safeguards.
+The first-run backup is retained across repeated applications. restore returns the backed-up GTK/GSettings/Xfconf files and preferences; uninstall restores that snapshot and removes the profile's per-user login apply entry. Performance tuning remains separate from appearance mode; this installer does not enable performance services or change CPU/GPU power policy.
 
 ### Former Windows 10 profile
 
