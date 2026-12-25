@@ -2365,12 +2365,16 @@ if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ]; then
     sleep 1
   done
 fi
-printf '[FLASH][RESTORE] applying display modes, connector properties and gamma profiles\\n'
-if "$INSTALLED_SCRIPT" apply --backend auto --quiet; then
-  printf '[FLASH][RESTORE] display modes, connector properties and gamma restore completed\\n'
+if [ "${XDG_SESSION_TYPE:-x11}" = "wayland" ]; then
+  printf '[FLASH][RESTORE] Wayland compositor/colord owns display color output; skipping direct gamma LUT writes\\n'
 else
-  result=\$?
-  printf '[FLASH][ERROR] display and gamma restore failed with exit code %s\\n' "\$result"
+  printf '[FLASH][RESTORE] applying display modes, connector properties and gamma profiles\\n'
+  if "$INSTALLED_SCRIPT" apply --backend auto --quiet; then
+    printf '[FLASH][RESTORE] display modes, connector properties and gamma restore completed\\n'
+  else
+    result=\$?
+    printf '[FLASH][ERROR] display and gamma restore failed with exit code %s\\n' "\$result"
+  fi
 fi
 if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ] && [ -f "$CTM_RESTORE_FILE" ] && [ -x "$CTM_HELPER" ]; then
   printf '[FLASH][RESTORE] applying saved X11 CTM adjustments\\n'
