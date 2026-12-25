@@ -417,6 +417,53 @@ class NetworkQualityDiagnosticsTests(unittest.TestCase):
         self.assertIn("skipped a redundant reinstall", report)
 
 
+class GameModePerformanceTests(unittest.TestCase):
+    def test_game_mode_wraps_nested_gamescope_command_when_available(self):
+        command = ["/usr/bin/gamescope", "-f", "--", "flatpak", "run", app.APP_ID]
+        with patch.object(app.shutil, "which", side_effect=lambda name: (
+            "/usr/bin/gamemoderun" if name == "gamemoderun" else None
+        )):
+            wrapped, enabled = app.with_game_mode(command)
+        self.assertEqual(wrapped, ["/usr/bin/gamemoderun", *command])
+        self.assertTrue(enabled)
+
+    def test_game_mode_falls_back_without_modifying_command_when_unavailable(self):
+        command = ["flatpak", "run", app.APP_ID]
+        with patch.object(app.shutil, "which", return_value=None):
+            wrapped, enabled = app.with_game_mode(command)
+        self.assertEqual(wrapped, command)
+        self.assertFalse(enabled)
+
+    def test_browser_auto_pipeline_optimizes_network_before_starting_client(self):
+        operations = []
+        def optimize():
+            operations.append("network")
+            return "network optimized"
+        def launch(upscaler_filter=None):
+            operations.append(("launch", upscaler_filter))
+            return "browser started"
+        with patch.object(app, "apply_network_optimizations", side_effect=optimize), \
+             patch.object(app, "launch_flash_browser", side_effect=launch):
+            message = app.launch_flash_browser_optimized("fsr")
+        self.assertEqual(operations, ["network", ("launch", "fsr")])
+        self.assertIn("network optimized", message)
+        self.assertIn("browser started", message)
+
+    def test_browser_auto_pipeline_continues_when_network_tuning_is_unavailable(self):
+        with patch.object(app, "apply_network_optimizations", side_effect=RuntimeError("PolicyKit unavailable")), \
+             patch.object(app, "launch_flash_browser", return_value="browser started") as launch:
+            message = app.launch_flash_browser_optimized()
+        launch.assert_called_once_with(upscaler_filter=None)
+        self.assertIn("PolicyKit unavailable", message)
+        self.assertIn("browser started", message)
+
+    def test_installer_adds_optional_gamemode_only_when_apt_publishes_it(self):
+        installer = (Path(__file__).resolve().parents[1] / "install-flash-geforce-now-kali.sh").read_text(encoding="utf-8")
+        self.assertIn("command -v gamemoderun", installer)
+        self.assertIn("apt-cache show gamemode", installer)
+        self.assertIn("add_missing gamemode", installer)
+
+
 class GamescopeUpscalingTests(unittest.TestCase):
     def test_parses_active_xrandr_resolution(self):
         output = "Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 16384 x 16384"
@@ -483,7 +530,7 @@ class GamescopeUpscalingTests(unittest.TestCase):
 
     def test_native_flatpak_can_launch_inside_gamescope_nis(self):
         with patch.object(app, "flatpak_installed", return_value=True), \
-             patch.object(app.shutil, "which", return_value="/usr/bin/gamescope"), \
+             patch.object(app.shutil, "which", side_effect=lambda name: "/usr/bin/gamescope" if name == "gamescope" else None), \
              patch.object(app, "detect_display_resolution", return_value=(2560, 1440)), \
              patch.object(app.subprocess, "Popen") as popen:
             message = app.launch_native(upscaler_filter="nis")
@@ -496,6 +543,13 @@ class GamescopeUpscalingTests(unittest.TestCase):
 
 
 class AutomaticNativeLaunchTests(unittest.TestCase):
+    def test_browser_cli_uses_automatic_network_and_performance_pipeline(self):
+        with patch.object(app, "launch_flash_browser_optimized", return_value="browser pipeline") as launch, \
+             patch("builtins.print"):
+            result = app.main(["--browser"])
+        self.assertEqual(result, 0)
+        launch.assert_called_once_with()
+
     def test_native_auto_launch_optimizes_network_before_fsr_wrapped_client(self):
         operations = []
 
@@ -540,6 +594,14 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
         self.assertEqual(calls, ["fsr", None])
         self.assertIn("Gamescope is unavailable", message)
         self.assertIn("native client started without Gamescope", message)
+
+    def test_builtin_gui_browser_button_runs_the_automatic_pipeline_in_background(self):
+        instance = object.__new__(app.FlashApp)
+        with patch.object(app.FlashApp, "_background") as background:
+            app.FlashApp._open_flash_browser(instance)
+        self.assertEqual(background.call_count, 1)
+        self.assertIs(background.call_args.args[0], app.launch_flash_browser_optimized)
+        self.assertEqual(background.call_args.args[1], "GeForce NOW browser · Auto network + GameMode")
 
     def test_builtin_gui_native_button_runs_the_automatic_pipeline_in_background(self):
         instance = object.__new__(app.FlashApp)
