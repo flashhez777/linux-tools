@@ -122,6 +122,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-intel-ctm.c</code> | Unprivileged XRandR CTM probe/set helper with read-back verification and cloned-output protection | Available |
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible Windows 10 Light OLED desktop, white canvas, classic blue accent, compositor and Explorer-equivalent file-manager profile | Available |
+| <code>flash-kali-display-dpi.py</code> / <code>flash-kali-display-dpi</code> | Persistent 96-DPI / 100% desktop override; disables supported HiDPI scaling for Xfce, GTK/GNOME/MATE/Cinnamon, KDE and Qt, with login autostart and ownership-safe restore | Available |
 | <code>flash-performance-tuner.py</code> + <code>flash-hardware-scheduler.py</code> + <code>flash-linux-runtime.py</code> | Integrated maximum-frequency CPU policy, hardware-aware workload placement, idle/IRQ telemetry, DWM watcher, session runtime and RAM-based service-host cgroups | Available |
 | <code>flash-hardware-scheduler.py windows11</code> / <code>docs/FLASH-WINDOWS11-SCHEDULER.md</code> | Windows 11-inspired High/Medium/Low/Utility QoS translation using Linux HFI/ITMT/AMD CPPC, P/E placement and per-workload UCLAMP; no Windows scheduler emulation | Available |
 | <code>flash-startup-manager.py</code> + <code>docs/FLASH-STARTUP-MANAGER.md</code> | Reversible XDG autostart profiles, protected desktop/session components, allowlisted optional system-service controls, and read-only per-user process memory inventory | Available |
@@ -1832,6 +1833,24 @@ The Windows 10 profile renders its Start logo as four white panes on a solid Win
 The Windows 10 Light OLED wallpaper is a local 4K SVG. Supported non-Xfce X11/Wayland sessions can render a grayscale 8-second H.264 loop locally; playback pauses under fullscreen/maximized applications when the compositor/backend exposes the required state. Xfce intentionally uses its native static wallpaper because the previous transparent desktop-video overlay could disrupt xfdesktop and desktop icons. Recovery stops the old FLASH layer and restarts xfdesktop only when its environment contains the old LD_PRELOAD shim or the desktop process is missing.
 
 The profile does not edit DWM source or config.h, change panel geometry/plugin layout, replace a user's icon/cursor theme, install a GNOME Shell extension, start Picom outside DWM, alter kernel/boot settings, change GPU clocks, or modify firmware. VBlank is a visual-stability tradeoff, not a guarantee of minimum input latency. The DWM color fragment remains a manual compile-time integration.
+
+
+## FLASH Kali Display DPI Override
+
+The Kali System Tuner installer automatically installs <code>flash-kali-display-dpi</code> and applies **96 DPI / 100% scaling**. It disables supported desktop/toolkit HiDPI scaling while leaving the monitor's native resolution, refresh rate, and pixel output unchanged. An XDG autostart entry reapplies the override after graphical login; no root daemon is created.
+
+~~~~bash
+# Inspect the active configuration
+flash-kali-display-dpi status
+
+# Reapply now and keep the login override
+flash-kali-display-dpi install --dpi 96
+
+# Restore saved settings and remove the login override
+flash-kali-display-dpi restore
+~~~~
+
+The controller manages Xfce Xft/GDK scale, available GNOME/Cinnamon/MATE GSettings keys, KDE KConfig values, X11 <code>xrandr</code>/Xresources DPI, and GTK/Qt environment defaults where supported. Wayland sessions skip XRandR and use their supported native settings. Existing unmanaged startup/configuration files are preserved, and restore changes only values that still match FLASH's applied value. Toolkit environment changes may require a full logout/login.
 
 ---
 
