@@ -740,12 +740,33 @@ xfconf_targets() {
     'xfwm4|/general/vblank_mode' \
     'xfwm4|/general/unredirect_overlays' \
     'xfwm4|/general/mousewheel_rollup' \
-    'xfwm4|/general/focus_mode' \
+    'xfwm4|/general/click_to_focus' \
+    'xfwm4|/general/focus_new' \
+    'xfwm4|/general/focus_hint' \
+    'xfwm4|/general/prevent_focus_stealing' \
     'xfwm4|/general/focus_delay' \
+    'xfwm4|/general/raise_on_focus' \
+    'xfwm4|/general/borderless_maximize' \
+    'xfwm4|/general/show_app_icon' \
+    'xfwm4|/general/full_width_title' \
+    'xfwm4|/general/title_shadow_active' \
+    'xfwm4|/general/title_shadow_inactive' \
     'xfwm4|/general/cycle_draw_frame' \
     'xfwm4|/general/cycle_hidden' \
-    'xfwm4|/general/cycle_minimum' \
+    'xfwm4|/general/cycle_minimized' \
+    'xfwm4|/general/cycle_preview' \
+    'xfwm4|/general/cycle_apps_only' \
     'xfwm4|/general/cycle_workspaces' \
+    'xfwm4|/general/wrap_cycle' \
+    'xfwm4|/general/wrap_windows' \
+    'xfwm4|/general/wrap_workspaces' \
+    'xfwm4|/general/scroll_workspaces' \
+    'xfwm4|/general/snap_width' \
+    'xfwm4|/general/double_click_time' \
+    'xfwm4|/general/double_click_distance' \
+    'xfwm4|/general/move_opacity' \
+    'xfwm4|/general/resize_opacity' \
+    'xfwm4|/general/popup_opacity' \
     'thunar|/last-view' \
     'thunar|/last-location-bar' \
     'thunar|/last-side-pane' \
@@ -2596,12 +2617,33 @@ apply_xfce_appearance() {
   xfconf_set xfwm4 /general/vblank_mode auto string || warn "Could not set Xfwm VBlank mode."
   xfconf_set xfwm4 /general/unredirect_overlays true bool || warn "Could not set full-screen compositor unredirect behavior."
   xfconf_set xfwm4 /general/mousewheel_rollup false bool || warn "Could not disable accidental titlebar roll-up."
-  xfconf_set xfwm4 /general/focus_mode click string || warn "Could not set click-to-focus mode."
+  xfconf_set xfwm4 /general/click_to_focus true bool || warn "Could not enable click-to-focus."
+  xfconf_set xfwm4 /general/focus_new true bool || warn "Could not focus newly created application windows."
+  xfconf_set xfwm4 /general/focus_hint true bool || warn "Could not enable focus hints."
+  xfconf_set xfwm4 /general/prevent_focus_stealing true bool || warn "Could not prevent background applications from stealing focus."
   xfconf_set xfwm4 /general/focus_delay 250 int || warn "Could not set the Xfwm focus delay."
+  xfconf_set xfwm4 /general/raise_on_focus true bool || warn "Could not raise focused windows."
+  xfconf_set xfwm4 /general/borderless_maximize true bool || warn "Could not enable borderless maximization."
+  xfconf_set xfwm4 /general/show_app_icon true bool || warn "Could not show application icons in titlebars."
+  xfconf_set xfwm4 /general/full_width_title true bool || warn "Could not enable full-width titlebars."
+  xfconf_set xfwm4 /general/title_shadow_active false bool || warn "Could not disable active-title text shadow."
+  xfconf_set xfwm4 /general/title_shadow_inactive false bool || warn "Could not disable inactive-title text shadow."
   xfconf_set xfwm4 /general/cycle_draw_frame true bool || warn "Could not enable window-switcher frame drawing."
   xfconf_set xfwm4 /general/cycle_hidden false bool || warn "Could not include hidden windows in the switcher."
-  xfconf_set xfwm4 /general/cycle_minimum false bool || warn "Could not include minimized windows in the switcher."
+  xfconf_set xfwm4 /general/cycle_minimized true bool || warn "Could not include minimized windows in the switcher."
+  xfconf_set xfwm4 /general/cycle_preview true bool || warn "Could not enable window-switcher previews."
+  xfconf_set xfwm4 /general/cycle_apps_only false bool || warn "Could not restrict the switcher to one application."
   xfconf_set xfwm4 /general/cycle_workspaces false bool || warn "Could not cycle through other workspaces by default."
+  xfconf_set xfwm4 /general/wrap_cycle true bool || warn "Could not enable window-cycle wrapping."
+  xfconf_set xfwm4 /general/wrap_windows true bool || warn "Could not enable window wrapping."
+  xfconf_set xfwm4 /general/wrap_workspaces false bool || warn "Could not wrap across workspaces."
+  xfconf_set xfwm4 /general/scroll_workspaces false bool || warn "Could not disable accidental workspace changes while scrolling."
+  xfconf_set xfwm4 /general/snap_width 10 int || warn "Could not set window snap distance."
+  xfconf_set xfwm4 /general/double_click_time 250 int || warn "Could not set titlebar double-click timing."
+  xfconf_set xfwm4 /general/double_click_distance 5 int || warn "Could not set titlebar double-click distance."
+  xfconf_set xfwm4 /general/move_opacity 100 int || warn "Could not set window move opacity."
+  xfconf_set xfwm4 /general/resize_opacity 100 int || warn "Could not set window resize opacity."
+  xfconf_set xfwm4 /general/popup_opacity 100 int || warn "Could not set popup opacity."
 
   # Xfce Terminal 1.1+ stores settings in this Xfconf channel. Older versions
   # continue to read terminalrc, which is also managed below.
