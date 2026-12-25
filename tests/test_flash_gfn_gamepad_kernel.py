@@ -97,5 +97,17 @@ class KernelGamepadMappingTests(unittest.TestCase):
         self.assertIn("userspace", source.lower())
 
 
+    def test_driver_advertises_and_automatically_maps_40_extended_physical_buttons(self):
+        source = (DRIVER_DIR / "flash_gfn_gamepad.c").read_text(encoding="utf-8")
+        self.assertIn("BTN_TRIGGER_HAPPY1", source)
+        self.assertIn("BTN_TRIGGER_HAPPY40", source)
+        self.assertIn("auto_button_map[KEY_CNT]", source)
+        self.assertIn("flash_gfn_is_source_button", source)
+        self.assertIn("flash_gfn_button_target_is_used", source)
+        self.assertIn("input_set_capability(virtual_dev, EV_KEY, code)", source)
+        self.assertIn("flash_gfn_map_button(pad, index)", source)
+        self.assertIn("pad->auto_button_map[index] = FLASH_GFN_MAP_NONE", source)
+
+
 if __name__ == "__main__":
     unittest.main()
