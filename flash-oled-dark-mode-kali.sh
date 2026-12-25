@@ -69,7 +69,7 @@ Usage:
 
 Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
-  Explorer navigation, a full FLASH-authored Windows 10 Metro-style system icon theme with FLASH Start/System aliases,
+  Explorer navigation, a full Windows 10 icon theme built from FLASH-authored Metro-style SVGs with Start/System aliases,
   Windows-style 24px cursor and desktop icons, plus the 4K Hero wallpaper. GTK 2, GTK 3 and GTK 4 plus Qt
   receive supported light surfaces. On Xfce, libcanberra events, a local Windows WAV import,
   graphical-login startup audio and a Thunar-only folder/navigation click module are configured.
@@ -1102,6 +1102,7 @@ modem|network|devices
 bluetooth|bluetooth|devices
 application-pdf|pdf|mimetypes
 application-x-pdf|pdf|mimetypes
+package-x-generic|package|mimetypes
 application-zip|package|mimetypes
 application-x-compressed|package|mimetypes
 application-x-tar|package|mimetypes
