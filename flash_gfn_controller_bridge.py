@@ -330,6 +330,55 @@ class ControllerMapping:
         return f"axes [{mapped_axes}], buttons [{len(self.button_map)} mapped]"
 
 
+class CompositeInputDevice:
+    """Combine the capabilities of event nodes belonging to one physical HID pad."""
+
+    def __init__(self, devices: list[Any]):
+        if not devices:
+            raise ValueError("A composite gamepad requires at least one source event node.")
+        self.devices = devices
+        self.name = str(getattr(devices[0], "name", "") or "FLASH composite gamepad")
+        self.phys = str(getattr(devices[0], "phys", "") or "")
+
+    def capabilities(self, absinfo: bool = False) -> dict[int, list[Any]]:
+        keys: set[int] = set()
+        axes: set[int] = set()
+        for device in self.devices:
+            capabilities = _device_capabilities(device)
+            keys.update(capabilities.get(EV_KEY, []))
+            axes.update(capabilities.get(EV_ABS, []))
+        if not absinfo:
+            return {EV_KEY: sorted(keys), EV_ABS: sorted(axes)}
+        return {
+            EV_KEY: sorted(keys),
+            EV_ABS: [(code, self.absinfo(code)) for code in sorted(axes)],
+        }
+
+    def absinfo(self, code: int) -> Any:
+        for device in self.devices:
+            if code not in _device_capabilities(device).get(EV_ABS, []):
+                continue
+            getter = getattr(device, "absinfo", None)
+            if callable(getter):
+                return getter(code)
+        raise OSError(f"No source event node exposes ABS code {code}.")
+
+
+def controller_group_key(device: Any, path: str) -> str:
+    """Use physical HID path identity to group split event nodes, never names alone."""
+    phys = str(getattr(device, "phys", "") or "").strip()
+    if not phys:
+        return f"path:{path}"
+    normalized_phys = re.sub(r"/input\d+(?:/event\d+)?$", "", phys)
+    if not normalized_phys:
+        return f"path:{path}"
+    info = getattr(device, "info", None)
+    bustype = int(getattr(info, "bustype", 0) or 0)
+    vendor = int(getattr(info, "vendor", 0) or 0)
+    product = int(getattr(info, "product", 0) or 0)
+    return f"hid:{bustype:04x}:{vendor:04x}:{product:04x}:{normalized_phys}"
+
+
 def forward_event(virtual: Any, event: Any, mapping: ControllerMapping | None = None) -> bool:
     """Forward one event; emit a virtual SYN_REPORT for each physical frame."""
     if isinstance(event, tuple):
@@ -391,45 +440,67 @@ def _make_virtual_device(source: Any, path: str, mapping: ControllerMapping) -> 
     )
 
 
-def _bridge_one(path: str, stop_event: threading.Event) -> None:
+def _bridge_group(paths: list[str], stop_event: threading.Event) -> None:
+    """Bridge every recognized event node for one physical controller as one pad."""
     try:
         from evdev import InputDevice
+        from select import POLLERR, POLLHUP, POLLIN, poll
     except ImportError as exc:
         raise RuntimeError("python3-evdev is not installed; run the FLASH controller bridge installer.") from exc
 
-    source = None
+    sources: list[Any] = []
+    grabbed: list[Any] = []
     virtual = None
-    grabbed = False
     try:
-        source = InputDevice(path)
-        if not is_gamepad_device(source) or is_bridge_device(source):
-            return
-        mapping = ControllerMapping(source)
-        virtual = _make_virtual_device(source, path, mapping)
-
-        # Exclusive grab avoids duplicate physical/virtual events. The virtual
-        # device remains a separate, standard XInput-shaped Linux gamepad.
-        source.grab()
-        grabbed = True
-        LOG.info("Bridging %s (%s) as %s; %s", source.name, path, virtual.name, mapping.summary())
-
-        poller = __import__("select").poll()
-        poller.register(source.fd, __import__("select").POLLIN | __import__("select").POLLERR | __import__("select").POLLHUP)
-        while not stop_event.is_set():
-            # poll() blocks until input is ready; this timeout is solely for
-            # orderly shutdown, not a per-event sleep or debounce delay.
-            ready = poller.poll(1000)
-            if not ready:
+        for path in paths:
+            try:
+                source = InputDevice(path)
+            except OSError:
                 continue
-            if any(mask & (__import__("select").POLLERR | __import__("select").POLLHUP) for _fd, mask in ready):
-                break
-            for event in source.read():
-                forward_event(virtual, event, mapping)
+            if is_gamepad_device(source) and not is_bridge_device(source):
+                sources.append(source)
+            else:
+                source.close()
+        if not sources:
+            return
+
+        composite = CompositeInputDevice(sources)
+        mapping = ControllerMapping(composite)
+        virtual = _make_virtual_device(sources[0], paths[0], mapping)
+
+        # Grab every event node only after the combined output device exists.
+        # If any node cannot be grabbed, release the others and skip the group.
+        for source in sources:
+            source.grab()
+            grabbed.append(source)
+
+        poller = poll()
+        by_fd = {}
+        for source in sources:
+            poller.register(source.fd, POLLIN | POLLERR | POLLHUP)
+            by_fd[source.fd] = source
+
+        LOG.info(
+            "Bridging %d event node(s) for %s as %s; %s",
+            len(sources), composite.name, virtual.name, mapping.summary(),
+        )
+        while not stop_event.is_set():
+            # A ready file descriptor wakes this worker immediately. This timeout
+            # is only for service shutdown; there is no per-frame sleep/debounce.
+            ready = poller.poll(1000)
+            for fd, mask in ready:
+                if mask & (POLLERR | POLLHUP):
+                    raise OSError(f"Controller event node {fd} disconnected.")
+                source = by_fd.get(fd)
+                if source is None or not mask & POLLIN:
+                    continue
+                for event in source.read():
+                    forward_event(virtual, event, mapping)
     except (OSError, PermissionError) as exc:
-        LOG.info("Controller %s disconnected or could not be bridged: %s", path, exc)
+        LOG.info("Controller group %s disconnected or could not be bridged: %s", paths, exc)
     finally:
-        if source is not None:
-            if grabbed:
+        for source in sources:
+            if source in grabbed:
                 try:
                     source.ungrab()
                 except OSError:
@@ -446,7 +517,7 @@ def _bridge_one(path: str, stop_event: threading.Event) -> None:
 
 
 def run_service(poll_seconds: float = 0.5) -> None:
-    """Monitor hot-plugged gamepads; input workers block on readiness, not timers."""
+    """Monitor hot-plugged gamepads and bridge all event nodes per physical HID pad."""
     if os.geteuid() != 0:
         raise RuntimeError("The controller bridge service must run as root; use the provided installer.")
     if not Path("/dev/uinput").exists():
@@ -467,28 +538,32 @@ def run_service(poll_seconds: float = 0.5) -> None:
     LOG.info("FLASH controller bridge service started; hot-plug scan interval %.2fs.", poll_seconds)
 
     while not stop_event.is_set():
+        groups: dict[str, list[str]] = {}
         for path in evdev_list_devices():
             path = str(path)
-            worker = workers.get(path)
-            if worker is not None and worker.is_alive():
-                continue
             try:
                 probe = InputDevice(path)
                 try:
                     eligible = is_gamepad_device(probe) and not is_bridge_device(probe)
+                    if eligible:
+                        key = controller_group_key(probe, path)
+                        groups.setdefault(key, []).append(path)
                 finally:
                     probe.close()
             except (OSError, AttributeError, TypeError, ValueError):
                 continue
-            if not eligible:
+
+        for key, paths in groups.items():
+            worker = workers.get(key)
+            if worker is not None and worker.is_alive():
                 continue
             thread = threading.Thread(
-                target=_bridge_one,
-                args=(path, stop_event),
-                name=f"flash-gfn-pad-{Path(path).name}",
+                target=_bridge_group,
+                args=(paths, stop_event),
+                name=f"flash-gfn-pad-{len(workers) + 1}",
                 daemon=True,
             )
-            workers[path] = thread
+            workers[key] = thread
             thread.start()
         stop_event.wait(max(0.10, min(float(poll_seconds), 5.0)))
 
