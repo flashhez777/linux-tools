@@ -231,8 +231,8 @@ class SystemCacheCleanerTests(unittest.TestCase):
         self.assertEqual(message, "WATCHDOG=1")
 
     def test_watchdog_heartbeat_interval_is_bounded_by_watchdog_timeout(self):
-        self.assertEqual(system.watchdog_interval_seconds(45_000_000), 10.0)
-        self.assertEqual(system.watchdog_interval_seconds(15_000_000), 5.0)
+        self.assertEqual(system.watchdog_interval_seconds(45_000_000), 1.0)
+        self.assertEqual(system.watchdog_interval_seconds(15_000_000), 1.0)
         self.assertEqual(system.watchdog_interval_seconds(3_000_000), 1.0)
         with self.assertRaises(ValueError):
             system.watchdog_interval_seconds(0)
@@ -287,7 +287,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
         self.assertIn("ProtectSystem=full", content)
         self.assertIn("ProtectHome=no", content)
         self.assertIn("--watch --watch-interval 1 --watch-cooldown 300 --maintenance-interval 86400", content)
-        self.assertIn("WatchdogSec=45s", content)
+        self.assertIn("WatchdogSec=5s", content)
         self.assertIn("NotifyAccess=main", content)
         self.assertIn("Restart=always", content)
         self.assertIn("CPUWeight=10", content)
@@ -359,7 +359,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
         expected = {
             (target, uid, str(home))
             for uid, home in ((0, root_home), (1000, alice_home))
-            for target in ("ai-apps", "app-caches", "app-logs", "browser")
+            for target in system.USER_CACHE_TARGETS
         }
         self.assertEqual(set(engine.calls), expected)
 

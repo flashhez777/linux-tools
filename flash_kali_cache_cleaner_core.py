@@ -1224,6 +1224,17 @@ def clean_target(
         return {"id": target_id, "status": status, "removed": removed,
                 "errors": errors, "skipped": skipped, "message": message}
 
+    opened_paths = _open_user_fd_paths(proc_root, user_uid=process_uid)
+    if opened_paths is None:
+        return {
+            "id": target_id,
+            "status": "skipped",
+            "removed": 0,
+            "errors": [],
+            "skipped": list(definition["paths"]),
+            "message": "Cache directories were preserved because open-file activity could not be verified.",
+        }
+
     removed = 0
     errors = []
     skipped = []
@@ -1235,6 +1246,9 @@ def clean_target(
         if not path.exists():
             continue
         if not path.is_dir():
+            skipped.append(relative)
+            continue
+        if _has_open_descriptor(path, opened_paths, descendants=True):
             skipped.append(relative)
             continue
         count, path_errors = _empty_directory(path)

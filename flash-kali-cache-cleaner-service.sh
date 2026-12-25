@@ -47,11 +47,12 @@ This is a service-only installation: it removes the legacy FLASH GUI menu entry,
 Desktop shortcut and managed GUI files, and installs no desktop application or
 Tk dependency. The CLI remains available in ~/.local/bin.
 A single persistent root-owned systemd service performs startup, daily and low-space
-maintenance across root and local interactive-user home directories. It uses the
-shared cache allowlist to clean rebuildable XDG, Flatpak, Snap, browser, desktop-app
-and developer/package caches; removes only closed .log and rotated .log files older
-than 30 days; and skips browser cache cleanup while supported browsers are running
-or when process/file-handle checks cannot be verified. system-range UID or nologin/false-shell accounts, symlinked
+maintenance across root and local interactive-user home directories. It visits every
+named cache category in the shared allowlist (XDG, Flatpak, Snap, desktop, graphics,
+browser, developer/package and AI-client caches), while preserving any cache tree with
+open files or unverifiable process state. It removes only closed application .log and
+rotated .log files older than 30 days; browser cache cleanup is skipped while supported
+browsers are running or when process/file-handle checks cannot be verified. system-range UID or nologin/false-shell accounts, symlinked
 homes, application settings, browser profiles, game installs, projects, downloads
 and personal files are not cleanup targets. Low-space passes are throttled to at
 least five minutes. The root service checks system and managed home
@@ -296,8 +297,8 @@ main() {
     printf 'Engine   : Shared Python cache engine (user CLI + root system service)\n'
     printf 'Scope    : Root and interactive account homes; safe cache allowlist only\n'
     printf 'Startup  : All managed home caches/logs; browsers only when closed and verified\n'
-    printf 'Daily    : Full all-user cache/log sweep every 24 hours\n'
-    printf 'Monitor  : Checks system and managed home filesystems every 1 second\n'
+    printf 'Daily    : Full allowlisted cache sweep every 24 hours; age-based log/temp retention\n'
+    printf 'Monitor  : Analyzes system/home filesystem capacity every 1 second\n'
     printf 'Cooldown : At least 300 seconds between low-space cleanup passes\n'
     printf 'Mode     : Automatic daily maintenance plus reactive Storage Sense cleanup\n'
     printf 'GUI      : Removed; no desktop shortcut or menu entry\n'
@@ -305,11 +306,11 @@ main() {
     printf 'Tools    : %s/%s (health, disk, duplicates, startup, updates, apps, browser, cloud, AI)\n' "$BIN_DIR" "$TOOLS_LAUNCHER_NAME"
     printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\n'
     printf 'Escalate : Full safe cache/log sweep after the configured low-space threshold\n'
-    printf 'OS       : Root background monitor; all-user maintenance; 300-second cooldown\n'
-    printf 'Recovery : systemd watchdog 45-second heartbeat; automatic restart on failure\n'
+    printf 'OS       : Root monitor; every cache group; 300-second cleanup cooldown\n'
+    printf 'Recovery : 1-second watchdog heartbeat; restart delay 1 second after failure\n'
     printf 'Resources: low CPU/I/O scheduling weights; 64 MiB soft memory.high threshold\n'
     printf 'OS data  : Age-expired tmpfiles, idle-only APT archives, journal capped at 14 days / 200 MiB\n'
-    printf 'Logs     : App .log files retained 30 days; system journals retained 14 days / 200 MiB\n'
+    printf 'Logs     : App logs retained 30 days; journals retained 14 days / 200 MiB\n'
     printf 'Packages : Installed packages and APT indexes are preserved\n'
     printf 'Accounts : UID 0 and UID >= 1000 with interactive shells; system-range/nologin excluded\n'
     printf 'Kernel   : No custom module, module loading, or kernel security relaxation\n'
