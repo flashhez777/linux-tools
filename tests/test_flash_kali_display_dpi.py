@@ -48,11 +48,13 @@ class ManagedFileTests(unittest.TestCase):
     def test_managed_file_is_created_and_updated_idempotently(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "90-flash.conf"
-            first = MODULE.write_managed_file(path, MODULE.ENV_MARKER, "# FLASH\nA=1\n", 0o600)
-            second = MODULE.write_managed_file(path, MODULE.ENV_MARKER, "# FLASH\nA=2\n", 0o600)
+            first_content = f"# {MODULE.ENV_MARKER}\nA=1\n"
+            second_content = f"# {MODULE.ENV_MARKER}\nA=2\n"
+            first = MODULE.write_managed_file(path, MODULE.ENV_MARKER, first_content, 0o600)
+            second = MODULE.write_managed_file(path, MODULE.ENV_MARKER, second_content, 0o600)
             self.assertTrue(first[0])
             self.assertTrue(second[0])
-            self.assertEqual(path.read_text(encoding="utf-8"), "# FLASH\nA=2\n")
+            self.assertEqual(path.read_text(encoding="utf-8"), second_content)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_unmanaged_file_is_preserved(self):
@@ -147,6 +149,7 @@ class KScreenTests(unittest.TestCase):
             args=["kscreen-doctor"], returncode=0, stdout="", stderr=""
         )
         with (
+            patch.dict(MODULE.os.environ, {"XDG_CURRENT_DESKTOP": "KDE Plasma"}),
             patch.object(MODULE.shutil, "which", return_value="/usr/bin/kscreen-doctor"),
             patch.object(MODULE, "kscreen_outputs", return_value=[{"name": "DP-1", "scale": 2.0}]),
             patch.object(MODULE, "run", return_value=completed) as run_mock,
