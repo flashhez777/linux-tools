@@ -112,7 +112,9 @@ public final class MainActivity extends Activity {
         if (window != null) {
             window.setStatusBarColor(BG);
             window.setNavigationBarColor(BG);
-            window.setNavigationBarDividerColor(Color.rgb(20, 48, 77));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                window.setNavigationBarDividerColor(Color.rgb(20, 48, 77));
+            }
         }
         loadSavedLists();
         handleSpecialAction(getIntent());
@@ -1022,7 +1024,7 @@ public final class MainActivity extends Activity {
         return view;
     }
 
-    private TextView metricLine(String name, String value) {
+    private View metricLine(String name, String value) {
         LinearLayout line = new LinearLayout(this);
         line.setOrientation(LinearLayout.HORIZONTAL);
         line.setGravity(Gravity.CENTER_VERTICAL);
@@ -1033,32 +1035,7 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         line.addView(right);
         line.setPadding(0, dp(5), 0, dp(5));
-        return metricWrapper(line);
-    }
-
-    private TextView metricWrapper(View view) {
-        TextView spacer = new TextView(this);
-        spacer.setVisibility(View.GONE);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        // Keep the metric row as a real view inside the panel.
-        if (view.getParent() == null) {
-            // The caller adds the returned wrapper; use a vertical container to retain both columns.
-            LinearLayout container = new LinearLayout(this);
-            container.setOrientation(LinearLayout.VERTICAL);
-            container.addView(view, params);
-            container.setBackgroundColor(Color.TRANSPARENT);
-            container.setTag(spacer);
-            return containerAsTextView(container);
-        }
-        return spacer;
-    }
-
-    private TextView containerAsTextView(LinearLayout container) {
-        // A non-text return type is not needed for rendering; this method is replaced below.
-        TextView placeholder = new TextView(this);
-        placeholder.setVisibility(View.GONE);
-        return placeholder;
+        return line;
     }
 
     private TextView label(String value, int sizeSp, int color, boolean bold) {
