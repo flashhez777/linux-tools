@@ -87,7 +87,7 @@ class KernelHIDManagerInstallIntegrationTests(unittest.TestCase):
             "FLASH_GFN_RAW_BASE",
             "FLASH_GFN_GAMEPAD_REF",
             "systemctl enable --now",
-            "flash_kernel_gamepad_loaded",
+            "--status",
         ):
             self.assertIn(marker, script)
     
