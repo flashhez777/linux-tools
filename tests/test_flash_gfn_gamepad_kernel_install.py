@@ -30,8 +30,9 @@ class KernelGamepadInstallerTests(unittest.TestCase):
     def test_installer_disables_legacy_userspace_bridge_before_loading_kernel_module(self):
         self.assertIn('LEGACY_BRIDGE_SERVICE="flash-geforce-now-controller-bridge.service"', self.source)
         self.assertIn('LEGACY_UHID_SERVICE="flash-geforce-now-controller.service"', self.source)
-        self.assertIn('systemctl disable --now "$LEGACY_BRIDGE_SERVICE" "$LEGACY_UHID_SERVICE"', self.source)
-        self.assertIn("two competing input owners", self.source)
+        self.assertIn('for legacy_service in "$LEGACY_BRIDGE_SERVICE" "$LEGACY_UHID_SERVICE"; do', self.source)
+        self.assertIn('systemctl disable --now "$legacy_service"', self.source)
+        self.assertIn("competing physical-input owners", self.source)
         self.assertLess(
             self.source.index('systemctl disable --now "$LEGACY_BRIDGE_SERVICE"'),
             self.source.index('modprobe "$MODULE_NAME" ||'),
@@ -43,6 +44,11 @@ class KernelGamepadInstallerTests(unittest.TestCase):
         self.assertIn("dkms install -m", self.source)
         self.assertIn('/lib/modules/$(uname -r)/build', self.source)
         self.assertIn('depmod -a "$(uname -r)"', self.source)
+
+    def test_installer_repairs_missing_kernel_headers_even_when_dkms_is_present(self):
+        self.assertIn('command -v dkms >/dev/null 2>&1 || MISSING_PACKAGES+=(dkms)', self.source)
+        self.assertIn('MISSING_PACKAGES+=("linux-headers-$(uname -r)")', self.source)
+        self.assertIn('apt-get install -y --no-install-recommends "${MISSING_PACKAGES[@]}"', self.source)
 
     def test_installer_does_not_disable_secure_boot_or_signing_policy(self):
         self.assertIn("Secure Boot rejected the unsigned external module", self.source)
