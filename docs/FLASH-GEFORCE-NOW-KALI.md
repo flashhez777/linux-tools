@@ -104,7 +104,7 @@ systemctl status flash-geforce-now-controller-bridge.service
 journalctl -u flash-geforce-now-controller-bridge.service -b
 ~~~~
 
-Some composite controllers expose buttons and axes as separate Linux event nodes. This version recognizes those nodes but does not merge them into one aggregate virtual device; such a device may appear as more than one partial virtual gamepad. Vendor-specific HID layouts with undocumented controls, force-feedback/rumble, gyro sensors, touch surfaces, or proprietary calibration still need device-specific work. This bridge does not claim that every controller or every auxiliary feature can be mapped without a hardware test.
+Some composite controllers expose buttons and axes as separate Linux event nodes. The service groups recognized nodes by their physical HID path (not by controller name alone), combines their capabilities, and exposes one aggregate virtual gamepad. Nodes without a physical path remain separate rather than risking accidental merging of two controllers with the same model/name. Vendor-specific HID layouts with undocumented controls, force-feedback/rumble, gyro sensors, touch surfaces, or proprietary calibration still need device-specific work. This bridge broadens generic gamepad compatibility but cannot promise every auxiliary feature on every controller without a hardware test.
 
 **Input ownership:** while the bridge is active, it takes an exclusive grab on each selected physical event node and forwards its gamepad controls to the virtual Xbox-compatible device. This avoids duplicate physical/virtual input reaching a game, but other local applications will see the virtual device instead of that grabbed physical node. Stop and remove the bridge with:
 
