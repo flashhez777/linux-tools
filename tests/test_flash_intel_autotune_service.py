@@ -219,21 +219,21 @@ class PowerPolicyTests(unittest.TestCase):
     def test_max_performance_profile_applies_runtime_pm_and_rp0_policy(self):
         snapshot = xe_snapshot()
         snapshot["devices"][0]["runtime_power"] = {"control": "auto"}
-        with tempfile.TemporaryDirectory() as tmp, \\
-             mock.patch.object(service, "MAX_PERFORMANCE_STATE_PATH", Path(tmp) / "baseline.json"), \\
-             mock.patch.object(service, "apply_action"), \\
-             mock.patch.object(service, "rollback_action"), \\
-             mock.patch.object(service.kernel, "apply_runtime_power_control") as runtime_pm:
-            result = service.apply_policy_once(
-                "tester",
-                {"version": 1, "profile": "max-performance", "interval_seconds": 30},
-                snapshot_provider=lambda: snapshot,
-                power_source_provider=lambda: "ac",
-                runner=self.runner,
-                conflict_provider=lambda: False,
-                gpu_snapshot_provider=lambda: [],
-            )
-            state = json.loads((Path(tmp) / "baseline.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "baseline.json"
+            with mock.patch.object(service, "MAX_PERFORMANCE_STATE_PATH", state_path):
+                with mock.patch.object(service, "apply_action"), mock.patch.object(service, "rollback_action"):
+                    with mock.patch.object(service.kernel, "apply_runtime_power_control") as runtime_pm:
+                        result = service.apply_policy_once(
+                            "tester",
+                            {"version": 1, "profile": "max-performance", "interval_seconds": 30},
+                            snapshot_provider=lambda: snapshot,
+                            power_source_provider=lambda: "ac",
+                            runner=self.runner,
+                            conflict_provider=lambda: False,
+                            gpu_snapshot_provider=lambda: [],
+                        )
+            state = json.loads(state_path.read_text(encoding="utf-8"))
 
         self.assertIn({"type": "xe-frequency", "card": "card0", "pci_address": "0000:00:02.0",
                        "path": "/sys/class/drm/card0/device/tile0/gt0/freq0",
@@ -248,21 +248,22 @@ class PowerPolicyTests(unittest.TestCase):
         self.assertTrue(any("Xe RC6" in item["category"] for item in result["skipped"]))
 
     def test_max_performance_baseline_restores_first_observed_runtime_pm(self):
-        with tempfile.TemporaryDirectory() as tmp, \\
-             mock.patch.object(service, "MAX_PERFORMANCE_STATE_PATH", Path(tmp) / "baseline.json"), \\
-             mock.patch.object(service.kernel, "apply_runtime_power_control") as runtime_pm:
-            service._write_max_performance_state({
-                "version": 1,
-                "devices": {
-                    "0000:00:02.0": {
-                        "driver": "xe", "runtime_pm": "auto", "rc6_enabled": None,
-                    },
-                },
-            })
-            snapshot = xe_snapshot()
-            snapshot["devices"][0]["runtime_power"] = {"control": "on"}
-            outcome = service.restore_max_performance_controls(snapshot)
-            state_exists = (Path(tmp) / "baseline.json").exists()
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "baseline.json"
+            with mock.patch.object(service, "MAX_PERFORMANCE_STATE_PATH", state_path):
+                with mock.patch.object(service.kernel, "apply_runtime_power_control") as runtime_pm:
+                    service._write_max_performance_state({
+                        "version": 1,
+                        "devices": {
+                            "0000:00:02.0": {
+                                "driver": "xe", "runtime_pm": "auto", "rc6_enabled": None,
+                            },
+                        },
+                    })
+                    snapshot = xe_snapshot()
+                    snapshot["devices"][0]["runtime_power"] = {"control": "on"}
+                    outcome = service.restore_max_performance_controls(snapshot)
+            state_exists = state_path.exists()
 
         runtime_pm.assert_called_once_with("0000:00:02.0", "auto")
         self.assertFalse(state_exists)
@@ -276,13 +277,17 @@ class PowerPolicyTests(unittest.TestCase):
                 "legacy_frequency": {"rc6_enabled": 7, "rc6_write_supported": True},
             }],
         }
-        with tempfile.TemporaryDirectory() as tmp, \\
-             mock.patch.object(service, "MAX_PERFORMANCE_STATE_PATH", Path(tmp) / "baseline.json"), \\
-             mock.patch.object(service.kernel, "apply_runtime_power_control"), \\
-             mock.patch.object(service.kernel, "resolve_i915_card_path", return_value=Path("/sys/class/drm/card1")), \\
-             mock.patch.object(service.kernel, "apply_i915_rc6_enabled") as rc6:
-            outcome = service.apply_max_performance_controls(snapshot)
-            baseline = json.loads((Path(tmp) / "baseline.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "baseline.json"
+            with mock.patch.object(service, "MAX_PERFORMANCE_STATE_PATH", state_path):
+                with mock.patch.object(service.kernel, "apply_runtime_power_control"):
+                    with mock.patch.object(
+                        service.kernel, "resolve_i915_card_path",
+                        return_value=Path("/sys/class/drm/card1"),
+                    ):
+                        with mock.patch.object(service.kernel, "apply_i915_rc6_enabled") as rc6:
+                            outcome = service.apply_max_performance_controls(snapshot)
+            baseline = json.loads(state_path.read_text(encoding="utf-8"))
 
         rc6.assert_called_once_with(Path("/sys/class/drm/card1"), 0)
         self.assertTrue(any(item["type"] == "i915-rc6" and item["target"] == 0
