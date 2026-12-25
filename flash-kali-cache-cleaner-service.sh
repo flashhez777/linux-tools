@@ -306,7 +306,7 @@ main() {
     printf 'Tools    : %s/%s (health, disk, duplicates, startup, updates, apps, browser, cloud, AI)\n' "$BIN_DIR" "$TOOLS_LAUNCHER_NAME"
     printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\n'
     printf 'Escalate : Full safe cache/log sweep after the configured low-space threshold\n'
-    printf 'OS       : Root background monitor; every cache group; 300-second cleanup cooldown\n'
+    printf 'OS       : Root background monitor; all-user maintenance; every cache group; 300-second cooldown\n'
     printf 'Recovery : 1-second watchdog heartbeat; restart delay 1 second after failure\n'
     printf 'Resources: low CPU/I/O scheduling weights; 64 MiB soft memory.high threshold\n'
     printf 'OS data  : Age-expired tmpfiles, idle-only APT archives, journal capped at 14 days / 200 MiB\n'
