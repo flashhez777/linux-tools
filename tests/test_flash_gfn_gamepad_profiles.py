@@ -68,7 +68,7 @@ class KernelGamepadProfilePersistenceTests(unittest.TestCase):
         })
 
         result = profiles.apply_device_profile(
-            self.pad18,
+            self.pad18.parent,
             config_path=self.config,
         )
 
