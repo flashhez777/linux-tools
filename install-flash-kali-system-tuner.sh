@@ -10,6 +10,8 @@ STATE_BASE="$HOME/.local/state"
 if [[ -v XDG_DATA_HOME && -n "$XDG_DATA_HOME" ]]; then APP_BASE="$XDG_DATA_HOME"; fi
 if [[ -v XDG_STATE_HOME && -n "$XDG_STATE_HOME" ]]; then STATE_BASE="$XDG_STATE_HOME"; fi
 APP_DIR="$APP_BASE/flash-kali-system-tuner"
+DPI_APP_DIR="$APP_BASE/flash-kali-display-dpi"
+DPI_MODULE_PATH="$DPI_APP_DIR/flash-kali-display-dpi.py"
 COMMAND_PATH="$BIN_DIR/flash-kali-system-tuner"
 DESKTOP_COMMAND_PATH="$BIN_DIR/flash-kali-desktop-tuner"
 DISPLAY_DPI_COMMAND_PATH="$BIN_DIR/flash-kali-display-dpi"
@@ -509,8 +511,17 @@ install_app() {
     if [[ -d "$APP_DIR" ]] && [[ "$(stat -c '%u' "$APP_DIR")" != "$EUID" ]]; then
         fail "Application directory is not owned by the current user: $APP_DIR"
     fi
+    [[ ! -L "$DPI_APP_DIR" ]] || fail "Refusing a symbolic-link display DPI application directory: $DPI_APP_DIR"
+    [[ ! -e "$DPI_APP_DIR" || -d "$DPI_APP_DIR" ]] || fail "Display DPI application path is not a directory: $DPI_APP_DIR"
+    if [[ -d "$DPI_APP_DIR" ]] && [[ "$(stat -c '%u' "$DPI_APP_DIR")" != "$EUID" ]]; then
+        fail "Display DPI application directory is not owned by the current user: $DPI_APP_DIR"
+    fi
+    if [[ -e "$DPI_MODULE_PATH" || -L "$DPI_MODULE_PATH" ]] &&
+       ! grep -Fq 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$DPI_MODULE_PATH" 2>/dev/null; then
+        fail "A non-FLASH display DPI controller already exists at $DPI_MODULE_PATH; preserving it."
+    fi
 
-    install -d -m 0755 "$APP_DIR" "$BIN_DIR"
+    install -d -m 0755 "$APP_DIR" "$BIN_DIR" "$DPI_APP_DIR"
     if [[ -e "$DISPLAY_DPI_COMMAND_PATH" || -L "$DISPLAY_DPI_COMMAND_PATH" ]] &&
        ! grep -Fq "$DISPLAY_DPI_COMMAND_MARKER" "$DISPLAY_DPI_COMMAND_PATH" 2>/dev/null; then
         fail "A non-FLASH display DPI command already exists at $DISPLAY_DPI_COMMAND_PATH; preserving it."
@@ -525,11 +536,14 @@ install_app() {
         fail "A non-FLASH renderer exists at $APP_DIR/lowpaper; preserving it."
     fi
     local file
-    for file in flash-kali-system-tuner.py flash-kali-desktop-tuner.py flash-kali-display-dpi.py flash-performance-tuner.py; do
+    for file in flash-kali-system-tuner.py flash-kali-desktop-tuner.py flash-performance-tuner.py; do
         install -m 0644 "$TMP_DIR/$file" "$APP_DIR/$file.new"
         chmod 0755 "$APP_DIR/$file.new"
         mv -f -- "$APP_DIR/$file.new" "$APP_DIR/$file"
     done
+    install -m 0755 "$TMP_DIR/flash-kali-display-dpi.py" "$DPI_MODULE_PATH.new"
+    mv -f -- "$DPI_MODULE_PATH.new" "$DPI_MODULE_PATH"
+
     install -m 0755 "$TMP_DIR/flash-oled-dark-mode-kali.sh" "$APP_DIR/flash-oled-dark-mode-kali.sh.new"
     mv -f -- "$APP_DIR/flash-oled-dark-mode-kali.sh.new" "$APP_DIR/flash-oled-dark-mode-kali.sh"
 
@@ -564,7 +578,7 @@ install_app() {
     mv -f -- "$DESKTOP_COMMAND_PATH.new" "$DESKTOP_COMMAND_PATH"
 
     printf '#!/usr/bin/env bash\n%s\nset -Eeuo pipefail\nexec python3 %q "$@"\n' \
-        "$DISPLAY_DPI_COMMAND_MARKER" "$APP_DIR/flash-kali-display-dpi.py" > "$TMP_DIR/flash-kali-display-dpi"
+        "$DISPLAY_DPI_COMMAND_MARKER" "$DPI_MODULE_PATH" > "$TMP_DIR/flash-kali-display-dpi"
     install -m 0755 "$TMP_DIR/flash-kali-display-dpi" "$DISPLAY_DPI_COMMAND_PATH.new"
     mv -f -- "$DISPLAY_DPI_COMMAND_PATH.new" "$DISPLAY_DPI_COMMAND_PATH"
 
@@ -717,7 +731,8 @@ uninstall_app() {
     rm -f -- \
         "$APP_DIR/flash-kali-system-tuner.py" \
         "$APP_DIR/flash-kali-desktop-tuner.py" \
-        "$APP_DIR/flash-kali-display-dpi.py" \
+        "$DPI_MODULE_PATH" \
+        "$DPI_MODULE_PATH.new" \
         "$APP_DIR/flash-oled-dark-mode-kali.sh" \
         "$APP_DIR/flash-kali-animated-wallpaper.sh" \
         "$APP_DIR/lowpaper" \
@@ -734,6 +749,7 @@ uninstall_app() {
         "$OS_HARDWARE_INSTALLER.new" \
         "$COMMAND_PATH" \
         "$COMMAND_PATH.new"
+    rmdir "$DPI_APP_DIR" 2>/dev/null || true
     rmdir "$APP_DIR/third_party/lowpaper" "$APP_DIR/third_party" 2>/dev/null || true
     rmdir "$APP_DIR" 2>/dev/null || warn "Kept $APP_DIR because it contains files not owned by this installer."
     rm -f -- "$CPU_SERVICE_MARKER"
