@@ -478,6 +478,53 @@ class GamescopeUpscalingTests(unittest.TestCase):
         self.assertIn("NIS upscaling", message)
 
 
+class KernelGamepadDriverCliTests(unittest.TestCase):
+    def _invoke(self, *, euid, tools):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            launcher = root / "flash-geforcenow-kali.py"
+            launcher.write_text("# test launcher", encoding="utf-8")
+            installer = root / app.CONTROLLER_BRIDGE_INSTALLER_NAME
+            installer.write_text("# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1\\n", encoding="utf-8")
+            with patch.object(app, "__file__", str(launcher)), \\
+                 patch.object(app.os, "geteuid", return_value=euid), \\
+                 patch.object(app.shutil, "which", side_effect=lambda name: tools.get(name)), \\
+                 patch.object(app.subprocess, "run", return_value=type("R", (), {"returncode": 0})()) as run:
+                result = app.main(["--install-controller-bridge"])
+        return result, run
+
+    def test_driver_cli_uses_pkexec_for_root_owned_dkms_install(self):
+        result, run = self._invoke(euid=1000, tools={"pkexec": "/usr/bin/pkexec", "sudo": "/usr/bin/sudo"})
+        self.assertEqual(result, 0)
+        command = run.call_args.args[0]
+        self.assertEqual(command[0:2], ["/usr/bin/pkexec", "bash"])
+        self.assertTrue(command[-1].endswith("install-flash-gfn-gamepad-kernel.sh"))
+
+    def test_driver_cli_falls_back_to_sudo_when_pkexec_is_missing(self):
+        result, run = self._invoke(euid=1000, tools={"pkexec": None, "sudo": "/usr/bin/sudo"})
+        self.assertEqual(result, 0)
+        self.assertEqual(run.call_args.args[0][0:2], ["/usr/bin/sudo", "bash"])
+
+    def test_driver_cli_runs_directly_when_already_root(self):
+        result, run = self._invoke(euid=0, tools={"pkexec": "/usr/bin/pkexec", "sudo": "/usr/bin/sudo"})
+        self.assertEqual(result, 0)
+        self.assertEqual(run.call_args.args[0][0], "bash")
+
+    def test_driver_cli_refuses_to_run_without_privilege_tool(self):
+        with tempfile.TemporaryDirectory() as temp:
+            launcher = Path(temp) / "flash-geforcenow-kali.py"
+            launcher.write_text("# test launcher", encoding="utf-8")
+            (Path(temp) / app.CONTROLLER_BRIDGE_INSTALLER_NAME).write_text(
+                "# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1\\n", encoding="utf-8"
+            )
+            with patch.object(app, "__file__", str(launcher)), \\
+                 patch.object(app.os, "geteuid", return_value=1000), \\
+                 patch.object(app.shutil, "which", return_value=None), \\
+                 patch("builtins.print"):
+                result = app.main(["--install-controller-bridge"])
+        self.assertEqual(result, 1)
+
+
 class AutomaticNativeLaunchTests(unittest.TestCase):
     def test_native_auto_launch_optimizes_network_before_fsr_wrapped_client(self):
         operations = []
