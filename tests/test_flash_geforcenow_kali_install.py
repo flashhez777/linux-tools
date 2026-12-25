@@ -64,6 +64,21 @@ class InstallerContractTests(unittest.TestCase):
         self.assertNotIn('FREEDESKTOP_RUNTIME="org.freedesktop.Platform//24.08"', self.source)
         self.assertNotIn('flatpak install --user --noninteractive --assumeyes --or-update "$FLATHUB_REMOTE" "$FREEDESKTOP_RUNTIME"', self.source)
 
+    def test_installer_downloads_and_validates_reversible_native_menu_integration(self):
+        self.assertIn('flash_gfn_native_integration.py', self.source)
+        self.assertIn('# FLASH_GFN_NATIVE_INTEGRATION_V1', self.source)
+        self.assertIn('python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED"', self.source)
+        self.assertIn('install -m 0644 "$NATIVE_INTEGRATION_DOWNLOADED" "$NATIVE_INTEGRATION_FILE"', self.source)
+
+    def test_installer_integrates_the_official_native_menu_entry_when_flatpak_is_present(self):
+        self.assertIn('python3 "$NATIVE_INTEGRATION_FILE" --install --launcher "$BIN_FILE"', self.source)
+        self.assertIn('flatpak info "$APP_ID"', self.source)
+        self.assertIn("automatic FLASH network tuning and Gamescope FSR", self.source)
+
+    def test_uninstaller_restores_native_menu_entry_before_removing_flash_bundle(self):
+        self.assertIn('python3 "$NATIVE_INTEGRATION_FILE" --remove', self.source)
+        self.assertIn("Restoring the original NVIDIA GeForce NOW application-menu entry", self.source)
+
     def test_installer_rejects_root_and_exposes_safe_uninstall_flags(self):
         self.assertTrue('[[ $EUID -ne 0 ]]' in self.source or '$(id -u)" -ne 0' in self.source)
         self.assertIn("--uninstall", self.source)
