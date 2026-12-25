@@ -156,7 +156,9 @@ grep -Fq 'FLASH_GFN_UNIFIED_UHID_V1' "$TMP_DIR/72-flash-gfn-hid.rules" || fail "
 # Validate old profile content before changing or stopping the existing input path.
 if [ -e "$PROFILE_CONFIG_FILE" ]; then
     [ ! -L "$PROFILE_CONFIG_FILE" ] || fail "Controller profile file is a symbolic link; refusing to read or replace it."
-    /usr/bin/python3 - "$TMP_DIR/flash_gfn_hid_service.py" "$PROFILE_CONFIG_FILE" <<'PY'
+    # profiles.json is root:root 0640 by design. Validate it as root too;
+    # the installer has already authenticated via sudo -v above.
+    sudo /usr/bin/python3 - "$TMP_DIR/flash_gfn_hid_service.py" "$PROFILE_CONFIG_FILE" <<'PY'
 import importlib.util, pathlib, sys
 spec = importlib.util.spec_from_file_location("flash_gfn_hid_service", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
