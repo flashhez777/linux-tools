@@ -1470,8 +1470,8 @@ class FlashApp:
         self._write("FLASH GeForce NOW for Kali Linux loaded.")
         self._write(controller_bridge_startup_message())
         self._write(
-            "Native launch automatically attempts reversible host network tuning, then Gamescope FSR. "
-            "PolicyKit authorization may be requested; unsupported FSR falls back to a normal native launch."
+            "Native launch uses NVIDIA's direct Flatpak path. Gamescope FSR/NIS is an optional manual mode. "
+            "Network optimization is separate and never wraps the default native client."
         )
         self._write("Native client: " + ("installed" if flatpak_installed() else "not installed"))
         self._write(native_desktop_integration_status())
@@ -1501,7 +1501,7 @@ class FlashApp:
         buttons.pack(fill="x")
         actions = [
             ("Launch FLASH Engine Browser", lambda: self._open_flash_browser()),
-            ("Launch NVIDIA native app · Auto network + FSR", self._launch_native),
+            ("Launch NVIDIA native app · Direct + Auto network", self._launch_native),
             ("Launch browser + FSR upscaling", lambda: self._open_flash_browser(upscaler_filter="fsr")),
             ("Install / repair official app", lambda: self._background(install_official_client, "Install")),
             ("Restore original NVIDIA app-menu entry", lambda: self._background(remove_native_desktop_integration, "Restore native app menu")),
@@ -1630,8 +1630,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--upscaled-native", action="store_true", help="explicitly launch native GeForce NOW inside Gamescope FSR/NIS (optional compositor path)")
     parser.add_argument("--upscaler", choices=("fsr", "nis"), default=None, help="Gamescope spatial upscaler for --upscaled-browser/--upscaled-native (default: fsr)")
     parser.add_argument("--install-native", action="store_true", help="install/update the official NVIDIA Flatpak for this user")
-    parser.add_argument("--remove-native-integration", action="store_true", help="restore the original NVIDIA app-menu entry and remove FLASH auto network/FSR routing")
-    parser.add_argument("--native-integration-status", action="store_true", help="show whether the official NVIDIA app-menu entry uses FLASH auto network/FSR routing")
+    parser.add_argument("--remove-native-integration", action="store_true", help="restore the original NVIDIA app-menu entry and remove FLASH automatic network/direct-launch routing")
+    parser.add_argument("--native-integration-status", action="store_true", help="show whether the official NVIDIA app-menu entry uses FLASH automatic network/direct-launch routing")
     parser.add_argument("--network-test", action="store_true", help="run network diagnostics")
     parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
