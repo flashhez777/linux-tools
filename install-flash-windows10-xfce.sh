@@ -95,17 +95,17 @@ What it does:
   2. Installs only missing prerequisites through apt (never upgrades the system).
   3. Downloads and validates the latest FLASH Windows 10 desktop profile.
   4. Installs the profile under ~/.local/bin and applies it persistently.
-  5. Configures an already-existing Whisker/Applications Menu button with the
-     Windows 10 four-pane Start icon and verifies the result.
+  5. Installs the dedicated Tint2 taskbar and configures the Windows 10 Start,
+     Search, Task View, pinned applications, system tray and clock.
 
-Windows 10 taskbar:
-  The panel containing Start becomes a bottom, full-width, 40px taskbar.
-  Additional Xfce panels auto-hide. Existing panel IDs, plug-ins, launcher
-  entries, tray, clock and plug-in order remain in place. Original panel
-  geometry and visibility are backed up for explicit rollback. When no
-  supported Start menu exists, the profile asks Xfce to add the Whisker plug-in.
-  The desktop gets This PC and Recycle Bin shortcuts; Kali Undercover's
-  appearance toggle is hidden through a reversible per-user menu override.
+Windows 10 shell:
+  Tint2 replaces the visible Xfce panel with a dedicated bottom 40px taskbar:
+  Start, Search, Task View, pinned applications, running windows, system tray
+  and clock. The Whisker Start menu is retained underneath. Existing Xfce panel
+  plug-in IDs/order and geometry are backed up; the panel is stopped for the
+  session and restored on explicit rollback. This PC and Recycle Bin shortcuts
+  replace the Linux-named desktop labels; Kali Undercover's appearance toggle
+  is hidden through a reversible per-user menu override.
 
 Options:
   --skip-dependencies  Do not use apt/sudo; fail when a prerequisite is missing.
@@ -181,7 +181,7 @@ ensure_dependencies() {
     build-essential pkg-config libgtk-3-dev libcanberra-dev libcanberra0 \
     libcanberra-gtk3-module libcanberra-pulse \
     gnome-session-canberra sound-theme-freedesktop \
-    xfce4-screenshooter xfce4-clipman; do
+    xfce4-screenshooter xfce4-clipman tint2 wmctrl xfce4-whiskermenu-plugin; do
     package_installed "$package" || missing+=("$package")
   done
   if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
@@ -193,7 +193,7 @@ ensure_dependencies() {
     install_missing_packages "${missing[@]}"
   fi
 
-  for command_name in xfconf-query xfce4-panel; do
+  for command_name in xfconf-query xfce4-panel tint2 wmctrl xfce4-popup-whiskermenu xfce4-appfinder; do
     command -v "$command_name" >/dev/null 2>&1 ||
       fail "Required command is still missing after dependency installation: $command_name"
   done
