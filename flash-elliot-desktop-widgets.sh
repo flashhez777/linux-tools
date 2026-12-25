@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 APP_NAME='FLASH Elliot Desktop Widgets'
-APP_VERSION='3.2.0'
+APP_VERSION='3.3.0'
 REPOSITORY='https://raw.githubusercontent.com/flashhez777/linux-tools/main'
 DATA_SHA256='893aa13e040bde27048e2c647c207f603ee5d34c770b121005ef37b867f6509b'
 CHAT_SHA256='ad9a5cbe6963e6cd50b9362ed4c4a7190e115c7cd3b84fa207c902a2d65936a3'
@@ -114,6 +114,7 @@ Usage:
   ./flash-elliot-desktop-widgets.sh install
   ~/.local/bin/flash-elliot-desktop-widgets start|stop|restart|status
   ~/.local/bin/flash-elliot-desktop-widgets uninstall [--purge]
+  ~/.local/bin/flash-elliot-desktop-widgets uninstall --all-users --purge
   ~/.local/bin/flash-elliot-mini-chat
 
 One compact panel — Windows 10-style Performance view:
@@ -138,8 +139,10 @@ not toggle or modify it. Unavailable temperature counters remain unavailable.
 The installer stops and retires old panel/packet-capture services. Customized
 legacy panels are moved to disabled backup files rather than deleted.
 ChatGPT sign-in uses an upstream SDK licensed for noncommercial use only.
-Use uninstall --purge to remove configuration, local metadata and saved keyring
-credentials. The installer does not remove system packages or user groups.
+Use uninstall --purge to remove this account's configuration, cache and saved
+keyring credentials. Use uninstall --all-users --purge to remove FLASH Elliot
+widgets from every eligible local login account. This leaves shared APT
+packages, unrelated Conky configs, user groups and other desktop settings alone.
 USAGE
 }
 
@@ -634,10 +637,277 @@ install_widgets() {
   log "Mini-chat command: $CHAT_PROGRAM"
   start_widgets
 }
+run_user_bus_command() {
+  local username="$1" uid="$2" home="$3"
+  shift 3
+  runuser -u "$username" -- env HOME="$home" USER="$username" LOGNAME="$username" \
+    XDG_RUNTIME_DIR="/run/user/$uid" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@"
+}
+
+terminate_managed_user_processes() {
+  local uid="$1" home="$2"
+  python3 - "$uid" "$home" <<'PY'
+import os
+import signal
+import sys
+import time
+
+target_uid = int(sys.argv[1])
+home = os.path.abspath(sys.argv[2])
+local_bin = os.path.join(home, ".local", "bin")
+exact_scripts = {
+    os.path.join(local_bin, "flash-elliot-mini-chat"),
+    os.path.join(local_bin, "flash-elliot-widget-data.py"),
+    os.path.join(local_bin, "flash-elliot-packet-monitor.py"),
+    os.path.join(home, ".local", "lib", "flash-elliot-widgets", "flash-elliot-chatgpt-bridge.mjs"),
+}
+
+def process_uid(pid):
+    try:
+        with open("/proc/" + pid + "/status", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("Uid:"):
+                    return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+def process_argv(pid):
+    try:
+        with open("/proc/" + pid + "/cmdline", "rb") as handle:
+            return [os.fsdecode(part) for part in handle.read().split(b"\0") if part]
+    except OSError:
+        return []
+
+def is_managed(pid):
+    if process_uid(pid) != target_uid:
+        return False
+    argv = process_argv(pid)
+    if not argv:
+        return False
+    if any(os.path.abspath(arg) in exact_scripts for arg in argv):
+        return True
+    if os.path.basename(argv[0]) != "conky":
+        return False
+    config_home = os.path.join(home, ".config")
+    try:
+        with open("/proc/" + pid + "/environ", "rb") as handle:
+            for item in handle.read().split(b"\0"):
+                if item.startswith(b"XDG_CONFIG_HOME="):
+                    config_home = os.fsdecode(item.split(b"=", 1)[1])
+                    break
+    except OSError:
+        pass
+    app_dir = os.path.join(config_home, "flash-elliot-widgets")
+    for index, value in enumerate(argv[:-1]):
+        if value in ("-c", "--config"):
+            config = os.path.abspath(argv[index + 1])
+            if config == os.path.join(app_dir, "conky.conf"):
+                return True
+            panel_dir = os.path.join(app_dir, "panels") + os.sep
+            if config.startswith(panel_dir) and config.endswith(".conf"):
+                return True
+    return False
+
+selected = []
+try:
+    entries = os.listdir("/proc")
+except OSError:
+    entries = []
+for entry in entries:
+    if not entry.isdigit() or not is_managed(entry):
+        continue
+    pid = int(entry)
+    try:
+        os.kill(pid, signal.SIGTERM)
+        selected.append(pid)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+deadline = time.monotonic() + 5.0
+while selected and time.monotonic() < deadline:
+    selected = [pid for pid in selected if is_managed(str(pid))]
+    if selected:
+        time.sleep(0.1)
+for pid in selected:
+    if is_managed(str(pid)):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+PY
+}
+
+remove_user_xfce_shortcut() {
+  local home="$1"
+  python3 - "$home/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml" \
+    "$home/.local/bin/flash-elliot-mini-chat --toggle" <<'PY'
+import os
+import stat
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+path, command = sys.argv[1], sys.argv[2]
+if os.path.islink(path) or not os.path.isfile(path):
+    raise SystemExit(0)
+try:
+    original = os.stat(path, follow_symlinks=False)
+    tree = ET.parse(path)
+except (OSError, ET.ParseError):
+    raise SystemExit(0)
+changed = False
+root = tree.getroot()
+for parent in root.iter():
+    for child in list(parent):
+        if (child.tag == "property"
+                and child.attrib.get("name") == "<Primary><Alt>space"
+                and child.attrib.get("value") == command):
+            parent.remove(child)
+            changed = True
+if not changed:
+    raise SystemExit(0)
+fd, temporary = tempfile.mkstemp(prefix=".flash-elliot-shortcut.", dir=os.path.dirname(path))
+try:
+    with os.fdopen(fd, "wb") as handle:
+        tree.write(handle, encoding="UTF-8", xml_declaration=True)
+        handle.flush()
+        os.fchmod(handle.fileno(), stat.S_IMODE(original.st_mode))
+        os.fchown(handle.fileno(), original.st_uid, original.st_gid)
+    os.replace(temporary, path)
+except Exception:
+    try:
+        os.unlink(temporary)
+    except OSError:
+        pass
+    raise
+PY
+}
+
+safe_remove_user_path() {
+  local home="$1" target="$2" kind="$3" parent
+  [[ "$target" == "$home/"* ]] || { warn "Refusing path outside user home: $target"; return 0; }
+  parent="$(dirname -- "$target")"
+  while [[ "$parent" == "$home/"* ]]; do
+    [[ ! -L "$parent" ]] || { warn "Preserving path below symlinked directory: $parent"; return 0; }
+    parent="$(dirname -- "$parent")"
+  done
+  [[ ! -L "$target" ]] || { warn "Preserving symlink without following it: $target"; return 0; }
+  if [[ "$kind" == directory ]]; then
+    [[ ! -d "$target" ]] || rm -rf -- "$target"
+  elif [[ -e "$target" ]]; then
+    if [[ -d "$target" ]]; then
+      warn "Preserving unexpected directory at managed file path: $target"
+    else
+      rm -f -- "$target"
+    fi
+  fi
+}
+
+uninstall_user_home() {
+  local username="$1" uid="$2" home="$3" bus="/run/user/$2/bus" current_shortcut expected_shortcut
+  [[ -d "$home" && ! -L "$home" ]] || { warn "Skipping unavailable or symlinked home: $home"; return 0; }
+  [[ "$(stat -c '%u' -- "$home" 2>/dev/null || true)" == "$uid" ]] || { warn "Skipping home not owned by UID $uid: $home"; return 0; }
+  expected_shortcut="$home/.local/bin/flash-elliot-mini-chat --toggle"
+  if [[ -S "$bus" ]] && command -v runuser >/dev/null 2>&1; then
+    run_user_bus_command "$username" "$uid" "$home" systemctl --user disable --now \
+      flash-elliot-widget-cache.service flash-elliot-packet-monitor.service >/dev/null 2>&1 || true
+    run_user_bus_command "$username" "$uid" "$home" systemctl --user daemon-reload >/dev/null 2>&1 || true
+    if command -v secret-tool >/dev/null 2>&1; then
+      run_user_bus_command "$username" "$uid" "$home" secret-tool clear service flash-elliot-mini-chat account deepseek-api-key >/dev/null 2>&1 || true
+      run_user_bus_command "$username" "$uid" "$home" secret-tool clear service flash-elliot-mini-chat account gemini-api-key >/dev/null 2>&1 || true
+      run_user_bus_command "$username" "$uid" "$home" secret-tool clear service flash-elliot-mini-chat item oauth-encryption-key >/dev/null 2>&1 || true
+    fi
+    if command -v xfconf-query >/dev/null 2>&1; then
+      current_shortcut="$(run_user_bus_command "$username" "$uid" "$home" xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_SHORTCUT_PROPERTY" 2>/dev/null || true)"
+      if [[ "$current_shortcut" == "$expected_shortcut" ]]; then
+        run_user_bus_command "$username" "$uid" "$home" xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_SHORTCUT_PROPERTY" --reset >/dev/null 2>&1 || true
+      fi
+    fi
+  else
+    warn "No active Secret Service session for $username; locked keyring entries may remain."
+  fi
+  terminate_managed_user_processes "$uid" "$home" || warn "Some managed processes could not be enumerated for $username."
+  remove_user_xfce_shortcut "$home" || warn "Could not remove the FLASH-only Xfce shortcut for $username."
+
+  # Do not remove the user's other Conky configs or unrelated desktop settings.
+  safe_remove_user_path "$home" "$home/.config/flash-elliot-widgets" directory
+  safe_remove_user_path "$home" "$home/.cache/flash-elliot-widgets" directory
+  safe_remove_user_path "$home" "$home/.local/lib/flash-elliot-widgets" directory
+  safe_remove_user_path "$home" "$home/.local/share/flash-elliot-widgets" directory
+  safe_remove_user_path "$home" "$home/.local/bin/flash-elliot-desktop-widgets" file
+  safe_remove_user_path "$home" "$home/.local/bin/flash-elliot-widget-data.py" file
+  safe_remove_user_path "$home" "$home/.local/bin/flash-elliot-packet-monitor.py" file
+  safe_remove_user_path "$home" "$home/.local/bin/flash-elliot-mini-chat" file
+  safe_remove_user_path "$home" "$home/.config/autostart/flash-elliot-desktop-widgets.desktop" file
+  safe_remove_user_path "$home" "$home/.config/autostart/flash-elliot-mini-chat.desktop" file
+  safe_remove_user_path "$home" "$home/.config/systemd/user/flash-elliot-widget-cache.service" file
+  safe_remove_user_path "$home" "$home/.config/systemd/user/flash-elliot-packet-monitor.service" file
+  safe_remove_user_path "$home" "$home/.config/systemd/user/default.target.wants/flash-elliot-widget-cache.service" file
+  safe_remove_user_path "$home" "$home/.config/systemd/user/default.target.wants/flash-elliot-packet-monitor.service" file
+  log "Removed FLASH Elliot widgets and app files for $username ($home)."
+}
+
+remove_system_level_widget_artifacts() {
+  local path
+  for path in \
+      /etc/systemd/system/flash-elliot-widget-cache.service \
+      /etc/systemd/system/flash-elliot-packet-monitor.service \
+      /etc/xdg/autostart/flash-elliot-desktop-widgets.desktop \
+      /etc/xdg/autostart/flash-elliot-mini-chat.desktop; do
+    if [[ -L "$path" ]]; then
+      warn "Preserving symlink at legacy system path: $path"
+    else
+      rm -f -- "$path"
+    fi
+  done
+  command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+uninstall_all_users() {
+  local username password uid gid gecos home shell user_count=0
+  [[ "$(id -u)" -eq 0 ]] || fail 'The all-users cleanup helper must run as root.'
+  [[ -r /etc/passwd ]] || fail 'Cannot enumerate local accounts (/etc/passwd is unreadable).'
+  is_supported_system
+  while IFS=: read -r username password uid gid gecos home shell; do
+    [[ "$uid" =~ ^[0-9]+$ ]] || continue
+    (( uid >= 1000 )) || continue
+    [[ "$shell" != */nologin && "$shell" != */false ]] || continue
+    [[ "$home" == /* && "$home" != "/" && "$home" != "/root" ]] || continue
+    [[ -d "$home" && ! -L "$home" ]] || continue
+    [[ "$(stat -c '%u' -- "$home" 2>/dev/null || true)" == "$uid" ]] || { warn "Skipping home not owned by account $username (UID $uid)."; continue; }
+    uninstall_user_home "$username" "$uid" "$home"
+    user_count=$((user_count + 1))
+  done < /etc/passwd
+  remove_system_level_widget_artifacts
+  log "All-user cleanup completed for $user_count local login account(s)."
+  log 'APT dependencies are left installed; shared Conky, Python and keyring packages are not removed.'
+}
+
 uninstall_widgets() {
-  local purge=0
-  if [[ $# -gt 0 && "$1" == --purge ]]; then purge=1; shift; fi
-  [[ $# -eq 0 ]] || fail 'Usage: uninstall [--purge]'
+  local purge=0 all_users=0 source_path
+  while (( $# > 0 )); do
+    case "$1" in
+      --purge) purge=1 ;;
+      --all-users) all_users=1 ;;
+      *) fail 'Usage: uninstall [--purge] | uninstall --all-users --purge' ;;
+    esac
+    shift
+  done
+  if (( all_users )); then
+    (( purge )) || fail 'uninstall --all-users requires --purge because it removes every eligible local user profile.'
+    if (( EUID != 0 )); then
+      command -v sudo >/dev/null 2>&1 || fail 'sudo is required for all-users cleanup.'
+      source_path="$(readlink -f -- "$0")"
+      [[ -f "$source_path" ]] || fail 'Cannot locate installer source for privileged all-users cleanup.'
+      sudo -v || fail 'Administrator authentication failed; no all-users cleanup was performed.'
+      sudo -- "$source_path" uninstall --all-users --purge
+      return $?
+    fi
+    uninstall_all_users
+    return $?
+  fi
   stop_widgets || fail 'Could not stop all managed panels and services; uninstall was not completed.'
   "$CHAT_PROGRAM" --stop >/dev/null 2>&1 || true
   "$CHAT_PROGRAM" --stop-bridge >/dev/null 2>&1 || true
