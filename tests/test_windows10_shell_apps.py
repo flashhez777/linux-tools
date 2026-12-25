@@ -256,7 +256,9 @@ class Windows10ShellAppsTests(unittest.TestCase):
         self.assertIn('"modified": lambda item: item["modified_timestamp"]', source)
         self.assertIn('self._menu_item(menu, "Open", self._open_context_selection)', source)
         self.assertIn('self._menu_item(menu, "Properties", self.show_properties, len(paths) == 1)', source)
-        self.assertIn('if is_directory:\n                    self._menu_item(menu, "Open in Terminal"', source)
+        self.assertIn('def _open_terminal_here(self, path: str | None = None)', source)
+        self.assertIn('lambda selected_path=selected: self._open_terminal_here(selected_path)', source)
+        self.assertIn('"Default application", self._open_context_selection', source)
 
     def test_explorer_context_menu_sorts_folders_before_files(self):
         source = self.read_app("flash_explorer.py")
