@@ -68,8 +68,12 @@ Usage:
 
 Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
-  Explorer navigation, a Windows 10 icon theme, Windows-style 24px cursor and desktop icons,
-  plus the Windows 10 4K Hero wallpaper (3840x2160). GTK 2, GTK 3 and GTK 4 and Qt receive supported light surfaces.
+  Explorer navigation, a full Windows 10X-style icon theme with FLASH Start/System aliases,
+  Windows-style 24px cursor and desktop icons, plus the 4K Hero wallpaper. GTK 2/3/4 and Qt
+  receive supported light surfaces. On Xfce, libcanberra events, a local Windows WAV import,
+  graphical-login startup audio and a Thunar-only folder/navigation click module are configured.
+  Original Microsoft WAV files are imported from a local Windows\\Media directory and are never
+  bundled or downloaded by FLASH.
   On Xfce, the installer preserves panel geometry, plugin IDs/order and unrelated items. It only
   changes menu-owned settings on an existing Whisker/Applications Menu item to show the Windows 10
   Start icon. It never creates, deletes, moves, reorders or restarts panel items. Xfwm4 remains the
@@ -97,7 +101,10 @@ Desktop selection:
   --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
-  Windows 10 icons: the original FLASH Metro-style SVG theme. Windows-style cursor: 24px.
+  Windows 10 icons: full pinned We10X GPL-3.0 base plus original FLASH Windows Start/System aliases.
+  Sounds: local Windows 10 Media WAVs mapped into the FLASH XDG sound theme; startup plays at login.
+  Thunar: GTK activation/navigation sound hook is scoped to Thunar and requires a new Xfce login.
+  Windows-style cursor: 24px.
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
   Desktop icons: Home, This PC, Recycle Bin and attached drives on supported Xfce sessions.
   File Explorer and Task Manager: native desktop entries; Task Manager uses Ctrl+Shift+Esc.
