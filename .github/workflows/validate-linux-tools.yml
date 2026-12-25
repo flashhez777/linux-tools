@@ -155,6 +155,8 @@ jobs:
           nm -D "$tmpdir/libflash-thunar-sound.so" | grep -Eq '[[:space:]]gtk_module_init$'
           rm -rf "$tmpdir"
       - name: Run OLED performance profile regression tests
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 -m unittest discover -s tests -p test_oled_pitch_black_performance.py -v
       - name: Run Elliot Workstation multi-desktop regression tests
         run: python3 -m unittest discover -s tests -p test_elliot_workstation_multidesktop.py -v
