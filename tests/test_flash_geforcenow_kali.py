@@ -176,6 +176,7 @@ class SafeTuningTests(unittest.TestCase):
         with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
              patch.object(app, "run_command", side_effect=responses) as run:
             message = app.install_official_client(as_of=app.date(2026, 12, 24))
+        self.assertIn("native app-menu integration", message.lower())
         self.assertIn("Native NVIDIA Flatpak skipped", message)
         self.assertIn("24.08", message)
         self.assertIn("2026-10-01", message)
@@ -193,6 +194,14 @@ class SafeTuningTests(unittest.TestCase):
              patch.object(app, "run_command", side_effect=responses) as run:
             message = app.install_official_client(as_of=app.date(2026, 12, 24))
         self.assertIn("Freedesktop 26.08 runtime", message)
+        self.assertIn("native app-menu integration", message.lower())
+        calls = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(calls[0], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATHUB_REMOTE, app.FLATHUB_REMOTE_URL])
+        self.assertEqual(calls[1], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATPAK_REMOTE, app.FLATPAK_REMOTE_URL])
+        self.assertEqual(calls[2], ["flatpak", "remote-info", "--user", "--show-metadata", app.FLATPAK_REMOTE, app.APP_ID])
+        self.assertEqual(calls[3][-2:], [app.FLATHUB_REMOTE, "org.freedesktop.Platform//26.08"])
+        self.assertEqual(calls[4][-2:], [app.FLATPAK_REMOTE, app.APP_ID])
+
         calls = [call.args[0] for call in run.call_args_list]
         self.assertEqual(calls[0], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATHUB_REMOTE, app.FLATHUB_REMOTE_URL])
         self.assertEqual(calls[1], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATPAK_REMOTE, app.FLATPAK_REMOTE_URL])
@@ -529,6 +538,24 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
 
         self.assertEqual(result, 0)
         launch.assert_called_once_with("nis")
+
+    def test_remove_native_integration_cli_restores_original_entry(self):
+        with patch.object(app, "remove_native_desktop_integration", return_value="restored") as remove, \
+             patch("builtins.print") as output:
+            result = app.main(["--remove-native-integration"])
+
+        self.assertEqual(result, 0)
+        remove.assert_called_once_with()
+        output.assert_called_once_with("restored")
+
+    def test_native_integration_status_cli_reports_state(self):
+        with patch.object(app, "native_desktop_integration_status", return_value="active") as status, \
+             patch("builtins.print") as output:
+            result = app.main(["--native-integration-status"])
+
+        self.assertEqual(result, 0)
+        status.assert_called_once_with()
+        output.assert_called_once_with("active")
 
 
 if __name__ == "__main__":
