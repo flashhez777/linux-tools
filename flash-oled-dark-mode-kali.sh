@@ -5961,7 +5961,7 @@ apply_arch_kali_mint_desktop() {
         warn "xfconf-query is unavailable; GTK and application OLED styling is still installed."
       fi
       install_kali_xfwm_control_panel
-      info "Xfce panel and Kali menu layout are preserved; only appearance and native Xfwm4 preferences were tuned."
+      info "Xfce native panel and Kali menu layout are preserved; only appearance and native Xfwm4 preferences were tuned. The profile does not replace the sound theme."
       ;;
     plasma)
       write_arch_kali_mint_kde_colorscheme
