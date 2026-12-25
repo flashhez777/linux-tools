@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """FLASH Arch/Kali/Mint OLED control panel for Xfwm4."""
-# FLASH_WINDOWS10_DWM_CONTROL_V1
 # FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1
 from __future__ import annotations
 
@@ -38,7 +37,7 @@ BOOLEAN_OPTIONS = (
     ("unredirect_overlays", "Allow full-screen compositor bypass", "Let full-screen video and games bypass composition when the client requests it.", True),
     ("show_app_icon", "Show application icons in titlebars", "Keep each application's identity at the left of its titlebar.", True),
     ("full_width_title", "Full-width titlebar text", "Let the window title use the full available titlebar width.", True),
-    ("click_to_focus", "Click to focus", "Use the familiar Windows desktop click-to-focus behavior.", True),
+    ("click_to_focus", "Click to focus", "Use conventional click-to-focus behavior in the native Kali desktop.", True),
     ("focus_new", "Focus new windows", "Focus newly created application windows.", True),
     ("focus_hint", "Honor application focus hints", "Use focus hints sent by applications.", True),
     ("prevent_focus_stealing", "Prevent background focus stealing", "Stop background applications unexpectedly taking keyboard focus.", True),
@@ -51,7 +50,7 @@ BOOLEAN_OPTIONS = (
     ("snap_resist", "Resist edge snapping", "Require a little movement before a window snaps to the screen edge.", True),
     ("cycle_draw_frame", "Show frame in window switcher", "Draw the window frame while cycling through open windows.", True),
     ("cycle_hidden", "Include hidden windows in switcher", "Include hidden windows in Alt+Tab cycling.", False),
-    ("cycle_minimized", "Include minimized windows in switcher", "Include minimized windows in Alt+Tab cycling, like Windows.", True),
+    ("cycle_minimized", "Include minimized windows in switcher", "Include minimized windows in the native Alt+Tab switcher.", True),
     ("cycle_preview", "Show window switcher previews", "Show window previews while cycling through applications.", True),
     ("cycle_apps_only", "Limit switcher to current application", "Restrict the switcher to windows from the current application.", False),
     ("cycle_workspaces", "Cycle across workspaces", "Include windows from other workspaces during Alt+Tab cycling.", False),
