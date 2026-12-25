@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "flash_hid_kernel_manager.py"
@@ -145,7 +145,7 @@ class KernelHidIdentificationTests(unittest.TestCase):
             return SimpleNamespace(returncode=1, stdout="", stderr="module unavailable")
 
         with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(RuntimeError, "CONFIG_UHID"):
+            with self.assertRaisesRegex(RuntimeError, "CONFIG_INPUT_EVDEV"):
                 manager.load_kernel_modules(
                     [],
                     module_root=Path(temporary) / "module",
@@ -180,6 +180,67 @@ class KernelHidIdentificationTests(unittest.TestCase):
     def test_sysfs_capability_bitmap_parser_rejects_malformed_words(self):
         self.assertEqual(manager._parse_hex_bitmap("00000001 invalid"), 0)
         self.assertEqual(manager._parse_hex_bitmap(""), 0)
+
+
+    def test_usb_scan_identifies_devices_before_they_create_input_nodes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            usb_root = Path(temporary) / "sys" / "bus" / "usb" / "devices"
+            device = usb_root / "1-1"
+            write(device / "idVendor", "045e")
+            write(device / "idProduct", "028e")
+            write(device / "manufacturer", "Microsoft")
+            write(device / "product", "Xbox 360 Controller")
+            write(device / "modalias", "usb:v045Ep028Ed0000dc00dsc00dp00icFFiscFFipFFin00")
+
+            found = manager.discover_usb_devices(usb_root)
+
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["vendor_hex"], "045e")
+        self.assertEqual(found[0]["product_hex"], "028e")
+        self.assertEqual(found[0]["bus"], "USB")
+        self.assertIn("modalias", found[0])
+        self.assertNotIn("serial", found[0])
+
+    def test_usb_modalias_resolution_loads_only_allowlisted_gamepad_drivers(self):
+        calls = []
+
+        def fake_runner(command, **_kwargs):
+            calls.append(command)
+            return SimpleNamespace(
+                returncode=0,
+                stdout="xpad\\nhid_microsoft\\nunapproved_module\\n",
+                stderr="",
+            )
+
+        modules = manager.resolve_usb_driver_modules(
+            [{"modalias": "usb:v045Ep028Ed0000dc00dsc00dp00icFFiscFFipFFin00"}],
+            modprobe_path="/sbin/modprobe",
+            runner=fake_runner,
+        )
+
+        self.assertEqual(modules, ("xpad", "hid_microsoft"))
+        self.assertEqual(calls[0][0:2], ["/sbin/modprobe", "--resolve-alias"])
+
+    def test_manager_readiness_does_not_require_uhid_for_the_native_kernel_input_driver(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(manager, "discover_usb_devices", return_value=[]), \\
+                 patch.object(manager, "discover_gamepads", return_value=[]), \\
+                 patch.object(manager, "load_kernel_modules",
+                              return_value={"evdev": "loaded", "joydev": "loaded", "uhid": "unavailable"}), \\
+                 patch.object(manager, "_input_handler_status",
+                              return_value={"evdev": True, "joydev": True}), \\
+                 patch.object(manager.shutil, "which", return_value=None):
+                report = manager.synchronize(
+                    input_root=Path(temporary) / "input",
+                    module_root=Path(temporary) / "module",
+                    handlers_path=Path(temporary) / "handlers",
+                    usb_root=Path(temporary) / "usb",
+                    uhid_path=Path(temporary) / "dev" / "uhid",
+                    run_directory=Path(temporary) / "run",
+                )
+
+        self.assertTrue(report["ready"])
+        self.assertFalse(report["uhid_device"])
 
 
 if __name__ == "__main__":
