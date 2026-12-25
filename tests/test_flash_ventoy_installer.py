@@ -27,7 +27,9 @@ class FlashVentoyInstallerTests(unittest.TestCase):
             "/opt/flash-ventoy",
             "Desktop",
             "Applications menu",
-            "normal desktop user",
+            "normal desktop account",
+            "root terminal",
+            "flash-root-terminal user-shell",
             "does not select, partition, format, or write to any USB drive",
         ):
             self.assertIn(expected.lower(), result.stdout.lower())
@@ -40,6 +42,15 @@ class FlashVentoyInstallerTests(unittest.TestCase):
         )
         for index, block in enumerate(blocks, 1):
             compile(block, f"<ventoy-installer-python-{index}>", "exec")
+
+    def test_root_default_terminal_hands_off_to_originating_desktop_user(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("run_as_desktop_user_if_root", source)
+        self.assertIn('original_uid="${SUDO_UID:-}"', source)
+        self.assertIn('original_user="${SUDO_USER:-}"', source)
+        self.assertIn("getent passwd", source)
+        self.assertIn("runuser --user", source)
+        self.assertIn("flash-root-terminal user-shell", source)
 
     def test_release_source_and_checksum_are_upstream_verified(self):
         source = INSTALLER.read_text(encoding="utf-8")
