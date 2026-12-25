@@ -145,6 +145,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_elliot_desktop_widgets.py -v
       - name: Run Windows 10 Android Termux regression tests
         run: python3 -m unittest discover -s tests -p test_win10_android_termux.py -v
+      - name: Run CUBOT Note 9 native Termux Android installer tests
+        run: python3 -m unittest discover -s tests -p test_win10_android_termux_installer.py -v
       - name: Run Windows 10 Android host installer contract tests
         run: python3 -m unittest discover -s tests -p test_win10_android_adb.py -v
       - name: Run Windows 10 Android launcher contract tests

@@ -1794,3 +1794,8 @@ curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-
 ```
 
 The installer downloads its companion Python engine automatically. Commands include hardware detection, boost permission controls, reversible CPU performance profiles, explicit SMT control, CPU placement previews, per-process thread affinity, and restoration. See [the CPU Engine guide](flash-kali-cpu-engine/README.md) and [CPU technology mapping](flash-kali-cpu-engine/docs/CPU-FEATURE-MAPPING.md). The engine uses documented Linux interfaces; PBO, Curve Optimizer, voltage and other firmware-only controls are not faked or blindly written.
+
+
+## Android 11 Windows 10-style setup from Termux
+
+For the CUBOT Note 9, use [flash-win10-android11-cubot-note9-termux.sh](flash-win10-android11-cubot-note9-termux.sh). It runs on Android inside Termux, downloads and verifies the Termux-specific launcher APK, opens Android Package Installer, and launches the Windows-style Home app. See [the setup guide](docs/FLASH-WIN10-ANDROID-TERMUX.md) for the exact command and Android consent requirements.

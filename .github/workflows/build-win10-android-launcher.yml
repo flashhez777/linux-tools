@@ -44,15 +44,23 @@ jobs:
 
       - name: Build and test launcher APK
         run: |
-          gradle --no-daemon -p android/win10-launcher clean testDebugUnitTest assembleDebug
-          APK="android/win10-launcher/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          gradle --no-daemon -p android/win10-launcher clean \
+            testHostDebugUnitTest testTermuxDebugUnitTest assembleHostDebug assembleTermuxDebug
+          HOST_APK="android/win10-launcher/app/build/outputs/apk/host/debug/app-host-debug.apk"
+          TERMUX_APK="android/win10-launcher/app/build/outputs/apk/termux/debug/app-termux-debug.apk"
+          test -s "$HOST_APK"
+          test -s "$TERMUX_APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$HOST_APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$TERMUX_APK"
           mkdir -p dist
-          cp "$APK" dist/FLASH-Windows10-AndroidLauncher.apk
+          cp "$HOST_APK" dist/FLASH-Windows10-AndroidLauncher.apk
+          cp "$TERMUX_APK" dist/FLASH-Windows10-TermuxLauncher.apk
           sha256sum dist/FLASH-Windows10-AndroidLauncher.apk \
             | awk '{print $1 "  FLASH-Windows10-AndroidLauncher.apk"}' \
             > dist/FLASH-Windows10-AndroidLauncher.apk.sha256
+          sha256sum dist/FLASH-Windows10-TermuxLauncher.apk \
+            | awk '{print $1 "  FLASH-Windows10-TermuxLauncher.apk"}' \
+            > dist/FLASH-Windows10-TermuxLauncher.apk.sha256
 
       - name: Upload launcher APK artifact
         uses: actions/upload-artifact@v4
@@ -61,6 +69,8 @@ jobs:
           path: |
             dist/FLASH-Windows10-AndroidLauncher.apk
             dist/FLASH-Windows10-AndroidLauncher.apk.sha256
+            dist/FLASH-Windows10-TermuxLauncher.apk
+            dist/FLASH-Windows10-TermuxLauncher.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -69,16 +79,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="win10-android-launcher-v1"
-          APK="dist/FLASH-Windows10-AndroidLauncher.apk"
-          SHA="dist/FLASH-Windows10-AndroidLauncher.apk.sha256"
-          NOTES="FLASH Windows 10-style Home launcher for Android 11. Installed and configured over authorized USB ADB; no Termux or root required. The app sets Home and Lock wallpapers using WallpaperManager and provides a Windows tile launcher."
+          # Preserve the historical ADB release and signing identity; do not overwrite its APK.
+          HOST_TAG="win10-android-launcher-v1"
+          test -n "$HOST_TAG"
+          TAG="win10-android-termux-v1"
+          APK="dist/FLASH-Windows10-TermuxLauncher.apk"
+          SHA="dist/FLASH-Windows10-TermuxLauncher.apk.sha256"
+          NOTES="FLASH Windows 10-style Home launcher for Android 11 installed directly from Termux. The launcher requests the Android Home role and wallpaper backup permission through system dialogs, applies Home and Lock wallpapers with WallpaperManager, and provides Windows-style app tiles. Package: com.flashhez777.win10launcher.termux."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" "$SHA" --clobber
-            gh release edit "$TAG" --title "FLASH Windows 10 Android Launcher v1" --notes "$NOTES" --latest
+            gh release edit "$TAG" --title "FLASH Windows 10 Android Termux Launcher v1" --notes "$NOTES"
           else
             gh release create "$TAG" "$APK" "$SHA" \
-              --title "FLASH Windows 10 Android Launcher v1" \
-              --notes "$NOTES" \
-              --latest
+              --title "FLASH Windows 10 Android Termux Launcher v1" \
+              --notes "$NOTES"
           fi
