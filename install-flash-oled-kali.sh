@@ -116,7 +116,7 @@ install_missing_packages() {
 
 ensure_xfce_dependencies() {
   local skip="$1" package missing_text=""
-  for package in xfconf xfce4-terminal mousepad gsettings-desktop-schemas; do
+  for package in xfconf xfce4-terminal mousepad gsettings-desktop-schemas python3-gi gir1.2-gtk-3.0; do
     if ! package_installed "$package"; then
       if [[ -n "$missing_text" ]]; then
         missing_text="$missing_text $package"
@@ -196,6 +196,9 @@ verify_profile() {
     grep -Fqx 'ColorBackground=#000000' "$terminal" || fail "Xfce Terminal background is not true black."
     [[ -s "$mousepad" ]] || fail "Mousepad OLED scheme is missing."
     grep -Fq 'id="flash-arch-kali-mint-oled"' "$mousepad" || fail "Mousepad color-scheme identity mismatch."
+    [[ -x "$HOME/.local/bin/flash-dwm" ]] || fail "The Xfwm4 OLED control-panel launcher is missing."
+    [[ -s "$HOME/.local/lib/flash-arch-kali-mint/apps/flash_dwm.py" ]] || fail "The Xfwm4 OLED control-panel source is missing."
+    grep -Fq 'FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1' "$HOME/.local/lib/flash-arch-kali-mint/apps/flash_dwm.py" || fail "The Xfwm4 control-panel identity check failed."
   fi
   log "OLED profile, black wallpaper and desktop outputs verified."
 }
