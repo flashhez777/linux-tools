@@ -1158,6 +1158,18 @@ write_windows10_thunar_sound_module() {
     warn "Refusing to install the Thunar sound module through a symbolic-link path."
     return 0
   fi
+  if [[ -f "$destination" ]] &&
+     grep -aFq 'FLASH_THUNAR_EVENT_SOUND_MODULE_V1' "$destination" 2>/dev/null &&
+     [[ -f "$HOME/.xsessionrc" ]] &&
+     grep -Fq 'FLASH_WINDOWS10_GTK_PATH' "$HOME/.xsessionrc" 2>/dev/null; then
+    module_list="$(xfconf-query -c xsettings -p /Gtk/Modules 2>/dev/null || true)"
+    case ":$module_list:" in
+      *":flash-thunar-sound:"*)
+        info "Thunar navigation sound module is already installed and registered."
+        return 0
+        ;;
+    esac
+  fi
   if ! command -v cc >/dev/null 2>&1 ||
      ! command -v pkg-config >/dev/null 2>&1 ||
      ! pkg-config --exists gtk+-3.0 libcanberra; then
