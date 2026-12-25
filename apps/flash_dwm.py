@@ -30,7 +30,6 @@ BOOLEAN_OPTIONS = (
     ("show_dock_shadow", "Dock and panel shadows", "Shadows beneath docks and desktop panels.", True),
     ("show_popup_shadow", "Popup shadows", "Shadows on menus, tooltips and popup windows.", True),
     ("unredirect_overlays", "Allow full-screen compositor bypass", "Let full-screen video and games bypass composition when the client requests it.", True),
-    ("borderless_maximize", "Borderless maximized windows", "Remove the outer resize border when a window is maximized.", True),
     ("show_app_icon", "Show application icons in titlebars", "Keep each application's identity at the left of its titlebar.", True),
     ("full_width_title", "Full-width titlebar text", "Let the window title use the full available titlebar width.", True),
     ("click_to_focus", "Click to focus", "Use the familiar Windows desktop click-to-focus behavior.", True),
@@ -150,7 +149,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
 
         self._section(body, "Window behavior, focus and switcher")
         for key in (
-            "borderless_maximize", "show_app_icon", "full_width_title",
+            "show_app_icon", "full_width_title",
             "click_to_focus", "focus_new", "focus_hint",
             "prevent_focus_stealing", "raise_on_click", "raise_on_focus",
             "snap_to_border", "snap_to_windows", "tile_on_move",
