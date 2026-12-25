@@ -59,7 +59,7 @@ class MediaPlayerWindow(Gtk.Window):
     """GTK-integrated GStreamer player with playlist and transport controls."""
 
     def __init__(self, initial_files: list[str] | None = None):
-        super().__init__(title="Movies & TV")
+        super().__init__(title="Windows Media Player")
         self.set_default_size(1200, 760)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_name("applications-multimedia")
@@ -94,7 +94,7 @@ class MediaPlayerWindow(Gtk.Window):
         open_button.set_tooltip_text("Open media")
         open_button.connect("clicked", lambda *_: self.open_dialog())
         toolbar.pack_start(open_button, False, False, 0)
-        self.window_title = Gtk.Label(label="Movies & TV", xalign=0)
+        self.window_title = Gtk.Label(label="Windows Media Player", xalign=0)
         self.window_title.get_style_context().add_class("media-title")
         self.window_title.set_ellipsize(Pango.EllipsizeMode.END)
         self.window_title.set_hexpand(True)
@@ -313,7 +313,7 @@ class MediaPlayerWindow(Gtk.Window):
         self.elapsed_label.set_text("0:00")
         self.total_label.set_text("0:00")
         self.window_title.set_text(path.name)
-        self.set_title(f"{path.name} - Movies & TV")
+        self.set_title(f"{path.name} - Windows Media Player")
         self.status.set_text(f"Loading {path.name}")
         self.pipeline.set_property("uri", path.as_uri())
         try:
