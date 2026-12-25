@@ -302,6 +302,8 @@ class Windows10ShellAppsTests(unittest.TestCase):
             'marker="${entry#*|}"',
             'FLASH_WINDOWS10_UPDATE_APPS:-0',
             'if [[ "${FLASH_WINDOWS10_UPDATE_APPS:-0}" != "1" ]] &&',
+            '[[ -L "$target" ]] ||',
+            '{ [[ -e "$target" ]] && ! grep -Fq "$marker" "$target" 2>/dev/null; }; then',
             '[[ -f "$target" ]] && grep -Fq "$marker" "$target" 2>/dev/null; then',
             'mv -f -- "$staged" "$target"',
         ):
