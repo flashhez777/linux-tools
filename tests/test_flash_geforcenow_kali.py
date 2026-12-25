@@ -51,10 +51,10 @@ class ControllerBridgeInfoTests(unittest.TestCase):
             "Xbox 360, DualShock 4 and DualSense devices as a browser-compatible Xbox gamepad."
         )
         self.assertEqual(app.CONTROLLER_BRIDGE_INFO, expected)
-        with patch.object(app.Path, "is_dir", return_value=False), \\
-             patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \\
+        with patch.object(app.Path, "is_dir", return_value=False), \
+             patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
              patch.object(app, "run_command", return_value=type("R", (), {
-                 "returncode": 3, "stdout": "inactive\\n", "stderr": ""
+                 "returncode": 3, "stdout": "inactive\n", "stderr": ""
              })()):
             self.assertEqual(app.controller_bridge_startup_message(), expected)
         import inspect
@@ -66,10 +66,10 @@ class ControllerBridgeInfoTests(unittest.TestCase):
         self.assertIn("Kernel gamepad driver is loaded", message)
 
     def test_legacy_userspace_bridge_is_detected_as_a_migration_warning(self):
-        with patch.object(app.Path, "is_dir", return_value=False), \\
-             patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \\
+        with patch.object(app.Path, "is_dir", return_value=False), \
+             patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
              patch.object(app, "run_command", return_value=type("R", (), {
-                 "returncode": 0, "stdout": "active\\n", "stderr": ""
+                 "returncode": 0, "stdout": "active\n", "stderr": ""
              })()):
             message = app.controller_bridge_startup_message()
         self.assertIn("Legacy userspace controller bridge is active", message)
@@ -414,7 +414,7 @@ class GamescopeUpscalingTests(unittest.TestCase):
         self.assertEqual(app.parse_display_resolution(output), (1920, 1080))
 
     def test_kscreen_doctor_selects_the_starred_mode_when_multiple_modes_share_a_line(self):
-        output = "Output: 1 DP-1 enabled connected\\nModes: 1280x720@60.00 1920x1080@60.00* 2560x1440@60.00"
+        output = "Output: 1 DP-1 enabled connected\nModes: 1280x720@60.00 1920x1080@60.00* 2560x1440@60.00"
         self.assertEqual(app.parse_display_resolution(output), (1920, 1080))
 
     def test_dynamic_render_resolution_preserves_aspect_ratio_at_two_thirds_scale(self):
@@ -485,10 +485,10 @@ class KernelGamepadDriverCliTests(unittest.TestCase):
             launcher = root / "flash-geforcenow-kali.py"
             launcher.write_text("# test launcher", encoding="utf-8")
             installer = root / app.CONTROLLER_BRIDGE_INSTALLER_NAME
-            installer.write_text("# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1\\n", encoding="utf-8")
-            with patch.object(app, "__file__", str(launcher)), \\
-                 patch.object(app.os, "geteuid", return_value=euid), \\
-                 patch.object(app.shutil, "which", side_effect=lambda name: tools.get(name)), \\
+            installer.write_text("# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1\n", encoding="utf-8")
+            with patch.object(app, "__file__", str(launcher)), \
+                 patch.object(app.os, "geteuid", return_value=euid), \
+                 patch.object(app.shutil, "which", side_effect=lambda name: tools.get(name)), \
                  patch.object(app.subprocess, "run", return_value=type("R", (), {"returncode": 0})()) as run:
                 result = app.main(["--install-controller-bridge"])
         return result, run
@@ -515,11 +515,11 @@ class KernelGamepadDriverCliTests(unittest.TestCase):
             launcher = Path(temp) / "flash-geforcenow-kali.py"
             launcher.write_text("# test launcher", encoding="utf-8")
             (Path(temp) / app.CONTROLLER_BRIDGE_INSTALLER_NAME).write_text(
-                "# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1\\n", encoding="utf-8"
+                "# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1\n", encoding="utf-8"
             )
-            with patch.object(app, "__file__", str(launcher)), \\
-                 patch.object(app.os, "geteuid", return_value=1000), \\
-                 patch.object(app.shutil, "which", return_value=None), \\
+            with patch.object(app, "__file__", str(launcher)), \
+                 patch.object(app.os, "geteuid", return_value=1000), \
+                 patch.object(app.shutil, "which", return_value=None), \
                  patch("builtins.print"):
                 result = app.main(["--install-controller-bridge"])
         self.assertEqual(result, 1)
