@@ -64,6 +64,7 @@ jobs:
           bash -n flash-oled-dark-mode-termux.sh
           bash -n install-nodejs-termux.sh
           bash -n flash-win10-android-termux.sh
+          bash -n flash-win10-android11-cubot-note9-linux.sh
           python3 -m py_compile assets/generate_elliot_android_wallpaper.py
           python3 -m py_compile flash-elliot-widget-data.py
           bash -n flash-performance-tuner-install.sh
@@ -143,6 +144,12 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_elliot_desktop_widgets.py -v
       - name: Run Windows 10 Android Termux regression tests
         run: python3 -m unittest discover -s tests -p test_win10_android_termux.py -v
+      - name: Run Windows 10 Android host installer contract tests
+        run: python3 -m unittest discover -s tests -p test_win10_android_adb.py -v
+      - name: Run Windows 10 Android launcher contract tests
+        run: python3 -m unittest discover -s tests -p test_win10_android_launcher.py -v
+      - name: Run Windows 10 Android ADB installer contract tests
+        run: python3 -m unittest discover -s tests -p test_win10_android_adb.py -v
       - name: Run Android OLED regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode_android.py -v
       - name: Run Termux Android OLED regression tests
@@ -218,3 +225,21 @@ jobs:
           make -C "$KERNEL_HEADERS" M="$GITHUB_WORKSPACE/drivers/flash-vain-ro" modules
           modinfo "$GITHUB_WORKSPACE/drivers/flash-vain-ro/flash_vain_ro.ko"
           ! nm "$GITHUB_WORKSPACE/drivers/flash-vain-ro/flash_vain_ro.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)$'
+
+  validate-android-windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Parse Windows Android PowerShell installer
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          $path = Join-Path $PWD 'flash-win10-android11-cubot-note9.ps1'
+          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | Format-List
+            exit 1
+          }
+          Write-Host 'PowerShell parser accepted the installer.'

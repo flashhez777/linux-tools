@@ -299,6 +299,53 @@ bash "$HOME/flash-android11-termux-tuner.sh" --auto
 
 The tuner performs Termux package maintenance and read-only device diagnostics without root. When root or an authorized Shizuku `rish` shell is already available, it can also apply reversible Android animation-scale settings after saving the original values. It does not exploit the device, self-grant root, bypass ADB pairing, silently unlock the bootloader, change CPU voltage/governors/thermal limits, disable Android packages, or delete user data. Use `--restore` to restore the saved animation values and `--adb-guide` for the supported ADB/Shizuku setup guidance.
 
+### Windows PC ADB edition — no Termux
+
+This edition installs a **purpose-built Windows 10 / Metro-style Android Home launcher** on the **CUBOT Note 9 running Android 11 / API 30**. It uses Google's Android Debug Bridge (ADB); it does not require Termux, Shizuku, Magisk or root for the supported appearance changes.
+
+1. On the phone, enable **Developer options → USB debugging**. Keep the phone unlocked and accept the USB debugging RSA prompt for this PC. This is the only required phone-side authorization.
+2. Connect the phone with a data-capable USB cable.
+3. Download the [single-file Windows launcher](https://github.com/flashhez777/linux-tools/blob/main/flash-win10-android11-cubot-note9.bat).
+4. Double-click it. The launcher downloads its PowerShell installer into `%LOCALAPPDATA%\FLASH\Windows10Android`. The installer downloads Google's official Windows Platform-Tools if ADB is not installed, detects the phone, and stops if the connected model or Android version does not match.
+5. The installer downloads the signed FLASH Windows 10 launcher APK and SHA-256 sidecar from the repository release, verifies the APK, installs it over ADB, configures it as the default Home app, and launches it.
+6. The installer grants and verifies Android 11's `READ_EXTERNAL_STORAGE` permission through the already-authorized ADB shell. This is required by Android 11's `WallpaperManager.getDrawable()` API to read the existing wallpaper for rollback; the app does not request `MANAGE_EXTERNAL_STORAGE` / all-files access. On first launch the APK backs up the current system/Home wallpaper, generates a high-resolution Windows 10 blue-logo wallpaper sized for the phone, and applies it to both Home and Lock screens through Android's `WallpaperManager`. It also displays installed apps as Windows-style tiles. No Square Home download or wallpaper picker confirmation is needed.
+
+The same installer supports:
+
+```powershell
+.lash-win10-android11-cubot-note9.bat
+.lash-win10-android11-cubot-note9.bat -Mode Status
+.lash-win10-android11-cubot-note9.bat -Mode Launcher
+.lash-win10-android11-cubot-note9.bat -Mode Restore
+```
+
+The first-run settings backup is stored at `Documents\FLASH\Android11-Windows10\<serial>\first-run.json`. The launcher keeps its original system/Home wallpaper backup in its private app data. Restore returns the original Home wallpaper to both Home and Lock screens, restores the backed-up Android animation/debug settings, and selects the previous Home activity. A separately configured OEM Lock wallpaper cannot be read independently by this unprivileged backup; it will be replaced by the saved Home image during restore.
+
+### Linux host ADB edition — no Termux
+
+Run this on Kali or another Debian-based Linux host. It installs host-side ADB if missing, downloads and verifies the launcher APK, installs it, applies the supported settings, sets the default Home app, and launches it:
+
+```bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-win10-android11-cubot-note9-linux.sh \
+  -o flash-win10-android11-cubot-note9-linux.sh &&
+chmod 700 flash-win10-android11-cubot-note9-linux.sh &&
+./flash-win10-android11-cubot-note9-linux.sh --apply
+```
+
+Status and restore:
+
+```bash
+./flash-win10-android11-cubot-note9-linux.sh --status
+./flash-win10-android11-cubot-note9-linux.sh --restore
+```
+
+If more than one device is connected, specify the serial with `--serial DEVICE_ID`. Enable USB debugging and accept the RSA prompt on the phone first.
+
+**Scope:** the custom launcher, wallpaper, Android light-mode preference, animation scales and touch/pointer/key debug overlays are configured automatically. The CUBOT/AOSP status bar, notification shade/Quick Settings, Settings app, Recents, system dialogs and lock-screen framework are protected Android components and are not replaced with Windows binaries. A full framework replacement needs a compatible custom ROM/system image, not an ordinary ADB install. The host installer does not root, unlock the bootloader, or flash firmware.
+
+**Troubleshooting:** if ADB reports `unauthorized`, unlock the phone and accept the RSA prompt. If multiple devices are connected, use the Windows `-Serial` option or Linux `--serial` option. If the launcher APK release is not available yet, the build/publish workflow has not completed; run the installer after the release asset appears.
+
 ### Windows 10-style Android appearance
 
 Run this directly from **Termux**. The script generates a Windows 10-inspired PNG at the detected display resolution, then applies it to both the Home screen and Lock screen through Android's `WallpaperManager` using the official `termux-wallpaper` command:
