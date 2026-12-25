@@ -4,6 +4,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PS1 = ROOT / "flash-win10-android11-cubot-note9.ps1"
 BAT = ROOT / "flash-win10-android11-cubot-note9.bat"
+LINUX = ROOT / "flash-win10-android11-cubot-note9-linux.sh"
 
 
 class Win10AndroidAdbTests(unittest.TestCase):
@@ -11,10 +12,12 @@ class Win10AndroidAdbTests(unittest.TestCase):
     def setUpClass(cls):
         cls.script = PS1.read_text(encoding="utf-8") if PS1.exists() else ""
         cls.launcher = BAT.read_text(encoding="utf-8") if BAT.exists() else ""
+        cls.linux = LINUX.read_text(encoding="utf-8") if LINUX.exists() else ""
 
-    def test_windows_installer_files_exist(self):
-        self.assertTrue(PS1.is_file(), "Windows ADB PowerShell installer is missing")
-        self.assertTrue(BAT.is_file(), "double-click BAT launcher is missing")
+    def test_windows_and_linux_host_installers_exist(self):
+        self.assertTrue(PS1.is_file(), "Windows PowerShell installer is missing")
+        self.assertTrue(BAT.is_file(), "Windows double-click bootstrapper is missing")
+        self.assertTrue(LINUX.is_file(), "Linux ADB installer is missing")
 
     def test_bootstraps_official_google_platform_tools_without_termux(self):
         self.assertIn("https://dl.google.com/android/repository/platform-tools-latest-windows.zip", self.script)
@@ -28,15 +31,15 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertIn("ro.product.manufacturer", self.script)
         self.assertIn("ro.product.model", self.script)
         self.assertIn("ro.build.version.sdk", self.script)
-        self.assertIn("Note", self.script)
-        self.assertIn("30", self.script)
         self.assertIn("CUBOT Note 9 / Android 11", self.script)
         self.assertIn("$identity -notmatch '(?i)CUBOT' -or $identity -notmatch", self.script)
+        self.assertIn("$api -ne '30'", self.script)
+        self.assertIn("NOTE[\\s_-]*9", self.script)
 
     def test_requires_single_authorized_adb_device(self):
         self.assertIn("'devices', '-l'", self.script)
         self.assertIn("unauthorized", self.script)
-        self.assertIn("more than one", self.script.lower())
+        self.assertIn("More than one authorized", self.script)
 
     def test_backs_up_settings_before_writing_and_supports_restore(self):
         self.assertIn("ConvertTo-Json", self.script)
@@ -44,6 +47,7 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertIn("function Save-FirstRunBackup", self.script)
         self.assertIn("function Restore-Profile", self.script)
         self.assertIn("'settings', 'delete'", self.script)
+        self.assertIn("RESTORE_WALLPAPER", self.script)
 
     def test_applies_windows_light_mode_and_animation_profile_with_readback(self):
         self.assertIn("'cmd', 'uimode', 'night', 'no'", self.script)
@@ -51,21 +55,15 @@ class Win10AndroidAdbTests(unittest.TestCase):
             self.assertIn(key, self.script)
         self.assertIn("Read-back", self.script)
 
-    def test_generates_device_sized_windows_10_wallpaper_and_hands_to_wallpaper_picker(self):
-        self.assertIn("System.Drawing", self.script)
-        self.assertIn("'wm', 'size'", self.script)
-        self.assertIn("FLASH-Windows10", self.script)
-        self.assertIn("android.intent.action.ATTACH_DATA", self.script)
-        self.assertIn("Wallpaper", self.script)
-
-    def test_offers_official_square_home_and_sets_default_only_when_installed(self):
-        self.assertIn("com.ss.squarehome2", self.script)
-        self.assertIn("market://details?id=com.ss.squarehome2", self.script)
+    def test_downloads_checksum_verifies_and_adb_installs_custom_launcher(self):
+        self.assertIn("win10-android-launcher-v1", self.script)
+        self.assertIn("FLASH-Windows10-AndroidLauncher.apk", self.script)
+        self.assertIn("Get-FileHash", self.script)
+        self.assertIn("'install', '-r'", self.script)
+        self.assertIn("com.flashhez777.win10launcher", self.script)
         self.assertIn("'cmd', 'package', 'set-home-activity'", self.script)
-        self.assertIn("function Test-PackageInstalled", self.script)
-        self.assertIn("function Get-PackageHomeActivity", self.script)
-        self.assertIn("android.intent.category.HOME", self.script)
-        self.assertIn("$homeActivity", self.script)
+        self.assertIn("WALLPAPER_APPLIED_HOME_AND_LOCK", self.script)
+        self.assertNotIn("com.ss.squarehome2", self.script)
 
     def test_does_not_claim_to_reskin_protected_system_ui_or_flash_firmware(self):
         self.assertIn("status bar", self.script.lower())
@@ -75,14 +73,28 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertNotIn("flash boot", self.script.lower())
         self.assertIn("does not replace", self.script.lower())
 
-    def test_batch_launcher_bootstraps_the_powershell_installer_without_termux(self):
+    def test_batch_launcher_bootstraps_powershell_from_main_without_termux(self):
         self.assertIn("powershell.exe", self.launcher.lower())
         self.assertIn("-executionpolicy bypass", self.launcher.lower())
         self.assertIn("flash-win10-android11-cubot-note9.ps1", self.launcher)
-        self.assertIn("raw.githubusercontent.com/flashhez777/linux-tools/", self.launcher)
+        self.assertIn("raw.githubusercontent.com/flashhez777/linux-tools/main/", self.launcher)
         self.assertIn("Invoke-WebRequest", self.launcher)
         self.assertIn("%LOCALAPPDATA%", self.launcher)
         self.assertNotIn("termux", self.launcher.lower())
+
+    def test_linux_installer_downloads_checks_installs_and_sets_home(self):
+        self.assertIn("android-tools", self.linux)
+        self.assertIn("adb install -r", self.linux)
+        self.assertIn("sha256sum", self.linux)
+        self.assertIn("win10-android-launcher-v1", self.linux)
+        self.assertIn("cmd package set-home-activity", self.linux)
+        self.assertIn("WALLPAPER_APPLIED_HOME_AND_LOCK", self.linux)
+        self.assertNotIn("termux", self.linux.lower())
+
+    def test_linux_restore_restores_home_wallpaper_and_original_home_app(self):
+        self.assertIn("RESTORE_WALLPAPER", self.linux)
+        self.assertIn("Original supported settings and Home app restored", self.linux)
+        self.assertIn("set-home-activity", self.linux)
 
 
 if __name__ == "__main__":
