@@ -154,6 +154,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     [ ! -L "$APP_DIR" ] || fail "Application directory is a symbolic link; refusing removal."
     [ ! -L "$BIN_FILE" ] || fail "Launcher is a symbolic link; refusing removal."
     [ ! -L "$NATIVE_INTEGRATION_FILE" ] || fail "Native integration helper is a symbolic link; refusing removal."
+    [ ! -L "$KERNEL_GAMEPAD_INSTALLER_FILE" ] || fail "Kernel gamepad installer is a symbolic link; refusing removal."
     [ ! -L "$MENU_FILE" ] || fail "Application entry is a symbolic link; refusing removal."
     [ ! -L "$DESKTOP_FILE" ] || fail "Desktop shortcut is a symbolic link; refusing removal."
     if [ -f "$MENU_FILE" ] && grep -Fq 'X-FLASH-GFN-Managed=true' "$MENU_FILE"; then rm -f -- "$MENU_FILE"; fi
@@ -162,6 +163,10 @@ if [ "$UNINSTALL" -eq 1 ]; then
         command -v python3 >/dev/null 2>&1 || fail "python3 is required to restore the NVIDIA menu entry safely."
         log "Restoring the original NVIDIA GeForce NOW application-menu entry."
         python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."
+    fi
+    if [ -f "$KERNEL_GAMEPAD_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1' "$KERNEL_GAMEPAD_INSTALLER_FILE"; then
+        command -v sudo >/dev/null 2>&1 || fail "sudo is required to remove the FLASH kernel gamepad driver safely."
+        sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF" FLASH_GFN_RAW_BASE="$RAW_BASE" bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall || fail "Kernel gamepad driver removal failed; refusing to remove the application bundle."
     fi
     if [ -e "$HID_SERVICE_FILE" ] || [ -f "$HID_HELPER_SYSTEM_FILE" ] || [ -d /sys/module/flash_gfn_input ] || [ -e "$PROFILE_SERVICE" ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_input_profiles.py" ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ] || [ -e "$BRIDGE_SERVICE_FILE" ]; then
         if [ -f "$BRIDGE_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_FILE"; then
@@ -225,22 +230,28 @@ fi
 TEMP_DIR="$(mktemp -d)" || fail "Could not create a temporary download directory."
 DOWNLOADED="$TEMP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_DOWNLOADED="$TEMP_DIR/install-flash-geforce-now-controller-bridge.sh"
+KERNEL_GAMEPAD_INSTALLER_DOWNLOADED="$TEMP_DIR/install-flash-gfn-gamepad-kernel.sh"
 NATIVE_INTEGRATION_DOWNLOADED="$TEMP_DIR/flash_gfn_native_integration.py"
 download_file "$RAW_BASE/flash-geforcenow-kali.py" "$DOWNLOADED" 180 "FLASH GeForce NOW application"
-download_file "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" "$BRIDGE_INSTALLER_DOWNLOADED" 120 "FLASH controller service installer"
+download_file "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" "$BRIDGE_INSTALLER_DOWNLOADED" 120 "FLASH legacy UHID service installer"
+download_file "$RAW_BASE/install-flash-gfn-gamepad-kernel.sh" "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" 180 "FLASH kernel gamepad DKMS installer"
 download_file "$RAW_BASE/flash_gfn_native_integration.py" "$NATIVE_INTEGRATION_DOWNLOADED" 120 "NVIDIA desktop integration helper"
 [ -s "$DOWNLOADED" ] || fail "Downloaded Python app is empty."
-[ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded optional controller bridge installer is empty."
+[ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded legacy controller bridge installer is empty."
+[ -s "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" ] || fail "Downloaded kernel gamepad DKMS installer is empty."
 [ -s "$NATIVE_INTEGRATION_DOWNLOADED" ] || fail "Downloaded native GeForce NOW integration helper is empty."
 grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$DOWNLOADED" || fail "Application identity marker missing."
-grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Controller bridge installer identity marker missing."
+grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Legacy controller bridge installer identity marker missing."
+grep -Fq '# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1' "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" || fail "Kernel gamepad installer identity marker missing."
 grep -Fq '# FLASH_GFN_NATIVE_INTEGRATION_V1' "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Native integration helper identity marker missing."
 python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Python syntax validation failed."
-bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Controller bridge installer syntax validation failed."
+bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Legacy controller bridge installer syntax validation failed."
+bash -n "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" || fail "Kernel gamepad installer syntax validation failed."
 install -d -m 0755 "$APP_DIR" "$BIN_DIR" "$APPS_DIR"
 install -m 0755 "$DOWNLOADED" "$APP_FILE"
 install -m 0644 "$NATIVE_INTEGRATION_DOWNLOADED" "$NATIVE_INTEGRATION_FILE"
 install -m 0755 "$BRIDGE_INSTALLER_DOWNLOADED" "$BRIDGE_INSTALLER_FILE"
+install -m 0755 "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" "$KERNEL_GAMEPAD_INSTALLER_FILE"
 printf '#!/usr/bin/env bash\nexec /usr/bin/python3 "%s" "$@"\n' "$APP_FILE" > "$BIN_FILE"
 chmod 0755 "$BIN_FILE"
 
