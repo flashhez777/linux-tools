@@ -25,41 +25,43 @@ class Windows10LightOLEDPerformanceTests(unittest.TestCase):
                        "performance restore", "thermal", "DWM/Picom"):
             self.assertIn(option.lower(), help_result.stdout.lower())
 
-    def test_windows10_light_oled_theme_uses_white_canvas_and_blue_tokens(self):
+    def test_kali_arch_mint_theme_uses_true_oled_black_and_preserves_kali_identity(self):
         source = SCRIPT.read_text(encoding="utf-8")
         for token in (
-            "WINDOWS10_THEME_VERSION=4",
-            'WINDOWS10_RELEASE="22H2"',
-            "#FFFFFF",
-            "#F6F6F6",
-            "#EEEEEE",
-            "#E3E3E3",
-            "#0078D7",
-            "#CDE8FF",
-            "#1F1F1F",
-            "prefer-light",
-            "gtk-application-prefer-dark-theme 0",
-            "FLASH Windows 10 Light OLED",
+            "# FLASH_ARCH_KALI_MINT_OLED_V1",
+            "#000000",
+            "#080D12",
+            "#111923",
+            "#1793D1",
+            "#38BDF8",
+            "#87CF3E",
+            "#E6EDF3",
+            "prefer-dark",
+            "write_arch_kali_mint_gtk3",
+            "write_arch_kali_mint_gtk4",
+            "write_arch_kali_mint_gtk2",
+            "write_kali_terminal",
+            "write_arch_kali_mint_mousepad",
+            "write_kali_oled_wallpaper",
+            "apply_arch_kali_mint_desktop",
         ):
             self.assertIn(token, source)
-        self.assertIn("theme_base_color", source)
-        self.assertIn("write_mousepad_colorscheme", source)
-        self.assertIn("create_windows10_light_oled_wallpaper", source)
+        self.assertIn("theme_base_color #000000", source)
+        self.assertIn("does not replace Kali's panel", source)
+        self.assertIn("does not replace Kali's panel, menu, icon pack, sound theme", source)
         self.assertNotIn("download_angelcore_wallpaper", source)
-        self.assertNotIn("#1E1E1E", source)
-        self.assertNotIn("color-scheme prefer-dark", source)
-        self.assertNotIn("#60CDFF", source)
-        self.assertNotIn("#003E68", source)
-        gtk3_start = source.index("write_gtk3_css() {")
-        gtk4_start = source.index("write_gtk4_css() {", gtk3_start)
+
+        gtk3_start = source.index("write_arch_kali_mint_gtk3() {")
+        gtk4_start = source.index("write_arch_kali_mint_gtk4() {", gtk3_start)
         gtk3_css = source[gtk3_start:gtk4_start]
-        self.assertIn("border-radius: 0;", gtk3_css)
-        self.assertIn("accent_color #0078D7", source)
-        self.assertIn("button.suggested-action", source)
-        self.assertIn("color: #FFFFFF;", source)
-        self.assertIn("switch:checked", source)
-        # Legacy profile filenames remain only in the backup/restore target
-        # list so upgrades can remove or restore old user-owned assets safely.
+        self.assertIn("background-color: #000000;", gtk3_css)
+        self.assertIn("accent_color #1793D1", gtk3_css)
+        self.assertIn("flash_kali_cyan #38BDF8", gtk3_css)
+        self.assertIn("flash_mint_green #87CF3E", gtk3_css)
+
+        apply_body = source[source.index("apply_theme() {"):source.index("\n}\n", source.index("apply_theme() {"))]
+        self.assertNotIn("write_windows10_icon_theme", apply_body)
+        self.assertNotIn("apply_xfce_windows10_taskbar", apply_body)
 
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_performance_enable_and_restore_use_validated_existing_installer(self):
