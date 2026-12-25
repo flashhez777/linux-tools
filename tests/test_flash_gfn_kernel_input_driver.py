@@ -229,6 +229,17 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.source.lower())
 
+    def test_right_stick_and_both_analog_triggers_are_mapped_together(self):
+        start = self.source.index("static void flash_build_default_axes")
+        end = self.source.index("static bool flash_supported_button", start)
+        mapping = self.source[start:end]
+        self.assertIn("flash_has_axis(source, ABS_RX)", mapping)
+        self.assertIn("flash_set_axis(state, ABS_RX, ABS_RX, FLASH_AXIS_STICK)", mapping)
+        self.assertIn("flash_set_axis(state, ABS_RY, ABS_RY, FLASH_AXIS_STICK)", mapping)
+        self.assertIn("flash_set_axis(state, ABS_Z, ABS_Z, FLASH_AXIS_TRIGGER)", mapping)
+        self.assertIn("flash_set_axis(state, ABS_RZ, ABS_RZ, FLASH_AXIS_TRIGGER)", mapping)
+        self.assertIn("independently of the right-stick pair", mapping)
+
     def test_face_button_mapping_keeps_xpad_and_normalizes_only_sony_layout(self):
         start = self.source.index("static unsigned int flash_default_button_target")
         end = self.source.index("static void flash_report_button", start)
