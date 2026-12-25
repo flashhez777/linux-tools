@@ -62,6 +62,9 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertIn("'install', '-r'", self.script)
         self.assertIn("com.flashhez777.win10launcher", self.script)
         self.assertIn("'cmd', 'package', 'set-home-activity'", self.script)
+        self.assertIn("function Get-PackageHomeActivity", self.script)
+        self.assertIn("Get-PackageHomeActivity -Package", self.script)
+        self.assertIn("'HOME',", self.script)
         self.assertIn("WALLPAPER_APPLIED_HOME_AND_LOCK", self.script)
         self.assertNotIn("com.ss.squarehome2", self.script)
 
@@ -88,6 +91,8 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertIn("sha256sum", self.linux)
         self.assertIn("win10-android-launcher-v1", self.linux)
         self.assertIn("cmd package set-home-activity", self.linux)
+        self.assertIn("resolve-activity --brief", self.linux)
+        self.assertIn('home_component="$(adb_cmd shell cmd package resolve-activity', self.linux)
         self.assertIn("WALLPAPER_APPLIED_HOME_AND_LOCK", self.linux)
         self.assertNotIn("termux", self.linux.lower())
 
