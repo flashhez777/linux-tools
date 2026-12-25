@@ -120,7 +120,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
 
         header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         header.get_style_context().add_class("dwm-header")
-        title = Gtk.Label(label="Desktop Window Manager", xalign=0)
+        title = Gtk.Label(label="Xfwm4 Compositor & Window Manager", xalign=0)
         title.get_style_context().add_class("dwm-title")
         header.pack_start(title, False, False, 0)
         sub = Gtk.Label(
