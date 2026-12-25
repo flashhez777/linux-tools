@@ -331,6 +331,27 @@ static int flash_normalize_hat(int value, int minimum, int maximum)
 	return 0;
 }
 
+static unsigned int flash_default_button_target(
+	struct flash_gfn_state *state, unsigned int source_code)
+{
+	if (state->family == FLASH_PROFILE_DUALSHOCK4 ||
+	    state->family == FLASH_PROFILE_DUALSENSE ||
+	    state->family == FLASH_PROFILE_DUALSENSE_EDGE) {
+		/*
+		 * Linux xpad reports Xbox X/Y in its native BTN_X/BTN_Y
+		 * positions (BTN_NORTH/BTN_WEST aliases). Sony reports Square
+		 * on BTN_WEST and Triangle on BTN_NORTH. Convert only Sony's
+		 * layout to the Xbox virtual pad's left/top X/Y positions.
+		 */
+		if (source_code == BTN_NORTH)
+			return BTN_WEST;
+		if (source_code == BTN_WEST)
+			return BTN_NORTH;
+	}
+	return source_code;
+}
+
+
 static void flash_report_button(struct flash_gfn_state *state,
 				unsigned int source_code, int value)
 {
@@ -345,22 +366,10 @@ static void flash_report_button(struct flash_gfn_state *state,
 	override = state->button_override[source_code];
 	spin_unlock_irqrestore(&state->config_lock, flags);
 
-	if (override != FLASH_BUTTON_NONE) {
+	if (override != FLASH_BUTTON_NONE)
 		target = override;
-	} else if (state->family == FLASH_PROFILE_DUALSHOCK4 ||
-		   state->family == FLASH_PROFILE_DUALSENSE ||
-		   state->family == FLASH_PROFILE_DUALSENSE_EDGE) {
-		/*
-		 * Linux xpad reports Xbox X/Y in its native BTN_X/BTN_Y
-		 * positions (BTN_NORTH/BTN_WEST aliases). Sony reports Square
-		 * on BTN_WEST and Triangle on BTN_NORTH. Convert only Sony's
-		 * layout to the Xbox virtual pad's left/top X/Y positions.
-		 */
-		if (source_code == BTN_NORTH)
-			target = BTN_WEST;
-		else if (source_code == BTN_WEST)
-			target = BTN_NORTH;
-	}
+	else
+		target = flash_default_button_target(state, source_code);
 
 	if (!flash_supported_button(target) ||
 	    !test_bit(target, state->virtual->keybit))
@@ -448,13 +457,17 @@ static void flash_prime_virtual_state(struct flash_gfn_state *state)
 		if (state->source->absinfo)
 			axis_values[code] = state->source->absinfo[code].value;
 	}
-	spin_unlock_irqrestore(&state->source->event_lock, flags);
-
+	/*
+	 * Keep the physical event lock until the snapshot is reported. This
+	 * closes the gap in which a fresh event could otherwise be delivered
+	 * and then overwritten by a stale snapshot value.
+	 */
 	for_each_set_bit(code, pressed, KEY_CNT)
 		flash_report_button(state, code, 1);
 	for_each_set_bit(code, state->source->absbit, ABS_CNT)
 		flash_report_axis(state, code, axis_values[code]);
 	input_sync(state->virtual);
+	spin_unlock_irqrestore(&state->source->event_lock, flags);
 }
 
 static void flash_gfn_event(struct input_handle *handle,
@@ -563,8 +576,9 @@ static ssize_t flash_button_map_store(struct device *dev,
 	struct flash_gfn_state *state = input_get_drvdata(to_input_dev(dev));
 	u16 *new_map;
 	char *copy, *cursor, *token;
+	DECLARE_BITMAP(output_targets, KEY_CNT);
 	unsigned long flags;
-	unsigned int source, target;
+	unsigned int source, target, mapped_target;
 	int consumed, error = 0;
 
 	if (count > FLASH_MAP_TEXT_MAX)
@@ -598,6 +612,25 @@ static ssize_t flash_button_map_store(struct device *dev,
 			goto out;
 		}
 		new_map[source] = target;
+	}
+
+	bitmap_zero(output_targets, KEY_CNT);
+	for_each_set_bit(source, state->source->keybit, KEY_CNT) {
+		if (!flash_supported_button(source))
+			continue;
+		mapped_target = new_map[source] != FLASH_BUTTON_NONE ?
+			new_map[source] :
+			flash_default_button_target(state, source);
+		if (mapped_target >= KEY_CNT ||
+		    !test_bit(mapped_target, state->virtual->keybit)) {
+			error = -ERANGE;
+			goto out;
+		}
+		if (test_bit(mapped_target, output_targets)) {
+			error = -EINVAL;
+			goto out;
+		}
+		set_bit(mapped_target, output_targets);
 	}
 
 	spin_lock_irqsave(&state->config_lock, flags);
@@ -641,6 +674,7 @@ static ssize_t flash_axis_map_store(struct device *dev,
 	struct flash_gfn_state *state = input_get_drvdata(to_input_dev(dev));
 	u16 *new_map;
 	char *copy, *cursor, *token;
+	DECLARE_BITMAP(output_axes, ABS_CNT);
 	unsigned long flags;
 	unsigned int source, target;
 	int consumed, error = 0;
@@ -676,6 +710,25 @@ static ssize_t flash_axis_map_store(struct device *dev,
 			goto out;
 		}
 		new_map[source] = target;
+	}
+
+	bitmap_zero(output_axes, ABS_CNT);
+	for_each_set_bit(source, state->source->absbit, ABS_CNT) {
+		if (!flash_has_axis(state->source, source))
+			continue;
+		target = new_map[source] != FLASH_AXIS_NONE ?
+			new_map[source] : state->default_axis[source];
+		if (target == FLASH_AXIS_NONE)
+			continue;
+		if (target >= ABS_CNT || !test_bit(target, state->virtual->absbit)) {
+			error = -ERANGE;
+			goto out;
+		}
+		if (test_bit(target, output_axes)) {
+			error = -EINVAL;
+			goto out;
+		}
+		set_bit(target, output_axes);
 	}
 
 	spin_lock_irqsave(&state->config_lock, flags);
