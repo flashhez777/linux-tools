@@ -14,7 +14,7 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
         end = PROFILE.index("\n}\n", start)
         return PROFILE[start:end]
 
-    def test_start_button_uses_the_original_transparent_white_windows_logo(self):
+    def test_start_button_uses_the_original_transparent_dark_windows_logo(self):
         start = PROFILE.index("    start)")
         end = PROFILE.index("    ;;\n", start)
         artwork = PROFILE[start:end]
@@ -58,7 +58,7 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             "TitleInitial 'Command Prompt'",
         ):
             self.assertIn(value, terminal)
-        self.assertNotIn("TabPosition 'GTK_POS_TOP'", terminal)
+        self.assertNotIn("Configuration TabPosition ", terminal)
 
     def test_xfce_terminal_uses_documented_xfconf_property_names(self):
         targets = self.function_body("xfconf_targets")
