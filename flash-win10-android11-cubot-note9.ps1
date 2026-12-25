@@ -184,11 +184,8 @@ function Test-CubotNote9Android11 {
     $fingerprint = Get-DeviceProperty 'ro.build.fingerprint'
 
     $identity = "$manufacturer $model $device $product"
-    if ($identity -notmatch '(?i)CUBOT' -and $identity -notmatch '(?i)NOTE[\s_-]*9') {
-        throw "This profile is restricted to the CUBOT Note 9. Detected: $identity"
-    }
-    if ($identity -notmatch '(?i)NOTE[\s_-]*9') {
-        throw "The connected CUBOT identity does not match Note 9. Detected: $identity"
+    if ($identity -notmatch '(?i)CUBOT' -or $identity -notmatch '(?i)NOTE[\s_-]*9') {
+        throw "Expected CUBOT Note 9 identity. Detected: $identity. No settings were changed."
     }
     if ($api -ne '30' -or $release -notmatch '^11(?:\.|$)') {
         throw "Expected Android 11 / API 30. Detected Android $release / API $api. No settings were changed."
