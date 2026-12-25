@@ -2629,7 +2629,7 @@ EOF
   write_desktop_entry flash-windows10-file-manager.desktop \
     "File Explorer" "Windows 10-style file and folder manager" \
     flash-explorer system-file-manager "System;FileTools;" \
-    "inode/directory;" "%U" || true
+    "inode/directory;" "%F" || true
   write_desktop_entry flash-windows10-task-manager.desktop \
     "Task Manager" "Processes, performance, startup and services" \
     flash-task-manager utilities-system-monitor "System;Monitor;" \
