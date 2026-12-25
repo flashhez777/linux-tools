@@ -10,7 +10,7 @@ Type=simple
 User=root
 Group=root
 UMask=0077
-ExecStart=/usr/bin/python3 -u /usr/local/lib/flash-geforce-now-kali/flash_gfn_controller_bridge.py --service --poll-seconds=0.5 --config /etc/flash-geforce-now-controller-bridge/profiles.json
+ExecStart=/usr/bin/python3 -u /usr/local/lib/flash-geforce-now-kali/flash_gfn_controller_bridge.py --service --poll-seconds=0.5
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=5
