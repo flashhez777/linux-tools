@@ -552,7 +552,7 @@ def parse_xrandr_output_properties(output: str) -> dict[str, dict[str, dict[str,
             ]
             continue
 
-        property_match = re.match(r"^\s{2}([A-Za-z][A-Za-z0-9 _-]*):\s*(.*?)\s*$", line)
+        property_match = re.match(r"^\s{2,}([A-Za-z][A-Za-z0-9 _-]*):\s*(.*?)\s*$", line)
         if property_match:
             name = property_match.group(1).strip()
             if name in ("scaling mode", "PANEL_FITTING"):
