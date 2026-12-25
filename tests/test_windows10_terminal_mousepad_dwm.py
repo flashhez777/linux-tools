@@ -171,7 +171,6 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             self.assertIn(value, DWM_APP)
 
     def test_dwm_placement_controls_match_supported_xfwm4_values(self):
-        self.assertIn('( ("center", "Centered")', DWM_APP) if False else None
         self.assertIn('(("center", "Centered"), ("mouse", "At pointer"))', DWM_APP)
         self.assertNotIn('("smart", "Smart placement")', DWM_APP)
         self.assertIn('("placement_ratio",', DWM_APP)
