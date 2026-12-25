@@ -346,6 +346,10 @@ class GamescopeUpscalingTests(unittest.TestCase):
         output = "Output: 1 DP-1 enabled connected\nModes: 1920x1080@60.00* 1280x720@60.00"
         self.assertEqual(app.parse_display_resolution(output), (1920, 1080))
 
+    def test_kscreen_doctor_selects_the_starred_mode_when_multiple_modes_share_a_line(self):
+        output = "Output: 1 DP-1 enabled connected\\nModes: 1280x720@60.00 1920x1080@60.00* 2560x1440@60.00"
+        self.assertEqual(app.parse_display_resolution(output), (1920, 1080))
+
     def test_dynamic_render_resolution_preserves_aspect_ratio_at_two_thirds_scale(self):
         self.assertEqual(app.choose_upscale_render_resolution(1920, 1080), (1280, 720))
         self.assertEqual(app.choose_upscale_render_resolution(2560, 1440), (1704, 960))
