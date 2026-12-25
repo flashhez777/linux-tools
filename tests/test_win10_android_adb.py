@@ -31,6 +31,7 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertIn("Note", self.script)
         self.assertIn("30", self.script)
         self.assertIn("CUBOT Note 9 / Android 11", self.script)
+        self.assertIn("$identity -notmatch '(?i)CUBOT' -or $identity -notmatch", self.script)
 
     def test_requires_single_authorized_adb_device(self):
         self.assertIn("'devices', '-l'", self.script)
