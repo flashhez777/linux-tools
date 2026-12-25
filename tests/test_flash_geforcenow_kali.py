@@ -548,11 +548,13 @@ class GameModePerformanceTests(unittest.TestCase):
         self.assertIn("PolicyKit unavailable", message)
         self.assertIn("browser started", message)
 
-    def test_installer_adds_optional_gamemode_only_when_apt_publishes_it(self):
+    def test_optional_gamemode_and_gamescope_require_explicit_installer_flags(self):
         installer = (Path(__file__).resolve().parents[1] / "install-flash-geforce-now-kali.sh").read_text(encoding="utf-8")
-        self.assertIn("command -v gamemoderun", installer)
-        self.assertIn("apt-cache show gamemode", installer)
-        self.assertIn("add_missing gamemode", installer)
+        self.assertIn("--with-gamemode", installer)
+        self.assertIn("--with-upscaling", installer)
+        self.assertIn('if [ "$INSTALL_GAMEMODE" -eq 1 ]', installer)
+        self.assertIn('if [ "$INSTALL_UPSCALING" -eq 1 ]', installer)
+        self.assertIn("Gamescope is disabled for this launch", (Path(__file__).resolve().parents[1] / "flash-geforcenow-kali.py").read_text(encoding="utf-8"))
 
 
 class GamescopeUpscalingTests(unittest.TestCase):
@@ -641,6 +643,22 @@ class GamescopeUpscalingTests(unittest.TestCase):
         )
         self.assertIn("NIS upscaling", message)
 
+    def test_native_default_launch_never_invokes_gamescope(self):
+        with patch.object(app, "flatpak_installed", return_value=True), \
+             patch.object(app.shutil, "which", side_effect=lambda name: "/usr/bin/flatpak" if name == "flatpak" else None), \
+             patch.object(app, "run_command", return_value=type("R", (), {
+                 "returncode": 0, "stdout": "Flatpak 1.16.2", "stderr": ""
+             })()), \
+             patch.object(app, "gamescope_upscale_prefix") as gamescope, \
+             patch.object(app, "open_native_client_log", return_value=(Path("/tmp/native-client.log"), __import__("io").BytesIO())) as log_open, \
+             patch.object(app.subprocess, "Popen") as popen:
+            message = app.launch_native()
+        gamescope.assert_not_called()
+        self.assertIn("directly", message)
+        log_open.assert_called_once()
+        self.assertEqual(popen.call_args.kwargs["stderr"], app.subprocess.STDOUT)
+
+
     def test_native_flatpak_direct_launch_passes_input_access(self):
         with patch.object(app, "flatpak_installed", return_value=True), \
              patch.object(app.shutil, "which", side_effect=lambda name: "/usr/bin/flatpak" if name == "flatpak" else None), \
@@ -663,7 +681,7 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
         self.assertEqual(result, 0)
         launch.assert_called_once_with()
 
-    def test_native_auto_launch_optimizes_network_before_fsr_wrapped_client(self):
+    def test_native_auto_launch_optimizes_network_then_uses_direct_native_client_by_default(self):
         operations = []
 
         def optimize_network():
@@ -678,7 +696,7 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
              patch.object(app, "launch_native", side_effect=launch_native):
             message = app.launch_native_optimized()
 
-        self.assertEqual(operations, ["network", ("launch", "fsr")])
+        self.assertEqual(operations, ["network", ("launch", None)])
         self.assertIn("network optimized", message)
         self.assertIn("native client started", message)
 
@@ -687,7 +705,7 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
              patch.object(app, "launch_native", return_value="native client started") as launch:
             message = app.launch_native_optimized()
 
-        launch.assert_called_once_with(upscaler_filter="fsr")
+        launch.assert_called_once_with()
         self.assertIn("PolicyKit unavailable", message)
         self.assertIn("native client started", message)
 
@@ -702,7 +720,7 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
 
         with patch.object(app, "apply_network_optimizations", return_value="network optimized"), \
              patch.object(app, "launch_native", side_effect=launch_native):
-            message = app.launch_native_optimized()
+            message = app.launch_native_optimized("fsr")
 
         self.assertEqual(calls, ["fsr", None])
         self.assertIn("Gamescope is unavailable", message)
@@ -734,7 +752,7 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
 
         background.assert_called_once_with(
             app.launch_native_optimized,
-            "GeForce NOW automatic network + FSR",
+            "GeForce NOW automatic network tuning + direct native launch",
         )
 
     def test_launch_cli_uses_the_same_automatic_native_pipeline(self):
