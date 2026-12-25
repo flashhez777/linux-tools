@@ -52,8 +52,8 @@ SYSTEM_INVENTORY_COMMANDS: tuple[tuple[str, tuple[str, ...], int], ...] = (
 def _redact_inventory_output(value: str, limit: int) -> str:
     """Remove common device identifiers from normal and escaped diagnostic text."""
     value = re.sub(
-        r"(?im)((?:^|\\n|\\r|[\r\n])\s*(?:serial(?: number)?|system uuid|uuid|asset tag|service tag|"
-        r"product serial number|chassis serial number)\s*:\s*)(.*?)(?=\\n|\\r|[\r\n,}]|$)",
+        r"(?im)((?:^|\n|\\r|[\r\n])\s*(?:serial(?: number)?|system uuid|uuid|asset tag|service tag|"
+        r"product serial number|chassis serial number)\s*:\s*)(.*?)(?=\n|\\r|[\r\n,}]|$)",
         r"\1[redacted]",
         value,
     )
@@ -133,7 +133,7 @@ def collect_system_inventory(
             )
             output = (completed.stdout or "")
             if completed.returncode != 0 and completed.stderr:
-                output = (output + "\\n" + completed.stderr).strip()
+                output = (output + "\n" + completed.stderr).strip()
             report["sections"][name] = {
                 "status": "ok" if completed.returncode == 0 else "error",
                 "returncode": int(completed.returncode),
@@ -981,7 +981,7 @@ def resolve_intel_pci_device_path(
     pci_root: Path = Path("/sys/bus/pci/devices"),
 ) -> Path:
     """Resolve a real Intel PCI device currently bound to i915 or Xe."""
-    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7]", pci_address):
+    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]", pci_address):
         raise ValueError("Invalid Intel PCI address.")
     device = Path(pci_root) / pci_address.lower()
     try:
@@ -1013,7 +1013,7 @@ def apply_runtime_power_control(
         raise ValueError("The Intel device returned an unknown power/control value.")
     if previous != mode:
         with control.open("w", encoding="ascii") as stream:
-            stream.write(mode + "\\n")
+            stream.write(mode + "\n")
     actual = read_text(control)
     if actual != mode:
         raise OSError(f"The kernel did not retain power/control={mode!r}.")
@@ -1050,7 +1050,7 @@ def apply_i915_rc6_enabled(card_path: Path, enabled: int) -> dict[str, int]:
         raise ValueError("The i915 driver returned an invalid gt_rc6_enable value.")
     if previous != enabled:
         with attribute.open("w", encoding="ascii") as stream:
-            stream.write(f"{enabled}\\n")
+            stream.write(f"{enabled}\n")
     actual = read_int_auto(attribute)
     if actual != enabled:
         raise OSError("The kernel did not retain the requested i915 RC6 bitmask.")
