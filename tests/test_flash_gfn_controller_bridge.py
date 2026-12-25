@@ -177,7 +177,7 @@ class ControllerMappingRegressionTests(unittest.TestCase):
             }
 
         def absinfo(self, code):
-            return self._ranges.get(code, self.AbsInfo())
+            return self._ranges.get(code, ControllerMappingRegressionTests.AbsInfo())
 
     def test_detects_legacy_joystick_button_codes_and_standard_axis_pairs(self):
         device = self.MappedFakeDevice(
