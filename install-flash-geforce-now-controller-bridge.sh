@@ -48,6 +48,11 @@ Inspect:
   bash install-flash-geforce-now-controller-bridge.sh --list
   bash install-flash-geforce-now-controller-bridge.sh --self-test
 
+Per-controller preset/mode (use the 16-character ID printed by --list):
+  sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_hid_service.py --set-preset PROFILE_ID auto
+  sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_hid_service.py --set-preset PROFILE_ID xbox|ps4|ps5|generic
+  sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_hid_service.py --set-mode PROFILE_ID auto|xinput|directinput
+
 Uninstall:
   bash install-flash-geforce-now-controller-bridge.sh --uninstall
 
