@@ -1,0 +1,4 @@
+# FLASH_HID_KERNEL_MANAGER_UDEV_V1
+# If the manager was stopped, a physical joystick hot-plug starts it again.
+# Kernel modalias rules remain responsible for selecting and binding drivers.
+SUBSYSTEM=="input", KERNEL=="event*", IMPORT{builtin}="input_id", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{name}!="FLASH GeForce NOW HID Controller", TAG+="systemd", ENV{SYSTEMD_WANTS}+="flash-hid-kernel-manager.service"

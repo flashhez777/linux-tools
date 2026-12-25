@@ -412,6 +412,83 @@ def parse_flash_virtual_gamepads(contents: str) -> list[dict[str, list[str] | st
     return found
 
 
+
+def controller_kernel_sync_status(
+    status_file: Path = Path("/run/flash-hid-kernel-manager/status.json"),
+    now: int | None = None,
+) -> str:
+    """Report whether GFN's kernel HID/USB manager is current and ready."""
+    try:
+        report = json.loads(status_file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return (
+            "[FLASH][WARN] Linux HID kernel manager has no status report. "
+            "Install/repair the controller bridge to load UHID/evdev/joydev and enable USB/HID identification."
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        return f"[FLASH][WARN] Linux HID kernel manager status could not be read: {exc}"
+
+    if not isinstance(report, dict) or report.get("manager") != "FLASH_HID_KERNEL_MANAGER_V1":
+        return "[FLASH][WARN] Linux HID kernel manager status has an unknown schema; repair the controller bridge."
+    generated_at = report.get("generated_at")
+    if isinstance(generated_at, bool) or not isinstance(generated_at, int):
+        return "[FLASH][WARN] Linux HID kernel manager report has no valid timestamp."
+    current_time = int(time.time()) if now is None else int(now)
+    age = current_time - generated_at
+    if age < -30 or age > 90:
+        return (
+            f"[FLASH][WARN] Linux HID kernel manager report is stale ({age}s old). "
+            "Check flash-hid-kernel-manager.service and its USB/HID event monitor."
+        )
+
+    if not report.get("ready"):
+        modules = report.get("modules", {})
+        missing = [
+            name for name in ("uhid", "evdev", "joydev")
+            if not isinstance(modules, dict) or modules.get(name) == "unavailable"
+        ]
+        handlers = report.get("input_handlers", {})
+        absent_handlers = [
+            name for name in ("evdev", "joydev")
+            if not isinstance(handlers, dict) or not handlers.get(name)
+        ]
+        details = []
+        if missing:
+            details.append("module(s): " + ", ".join(missing))
+        if absent_handlers:
+            details.append("handler(s): " + ", ".join(absent_handlers))
+        if not report.get("uhid_device"):
+            details.append("/dev/uhid is missing")
+        return (
+            "[FLASH][WARN] Linux HID kernel manager is not ready"
+            + (": " + "; ".join(details) if details else ".")
+            + " GeForce NOW can still launch, but controller input is not verified."
+        )
+
+    controllers = report.get("controllers", [])
+    if not isinstance(controllers, list):
+        controllers = []
+    detected = []
+    for controller in controllers:
+        if not isinstance(controller, dict):
+            continue
+        detected.append(
+            f"{controller.get('name', 'Gamepad')} "
+            f"[{controller.get('bus', 'unknown')} "
+            f"{controller.get('vendor_hex', '0000')}:{controller.get('product_hex', '0000')}] "
+            f"driver={controller.get('kernel_driver', 'unknown')}"
+        )
+    summary = (
+        "; ".join(detected)
+        if detected else "No physical gamepad is currently attached; hot-plug monitoring is active"
+    )
+    return (
+        f"[FLASH][OK] Linux HID kernel manager ready; report age={age}s; "
+        f"{report.get('controller_count', len(detected))} gamepad(s): {summary}. "
+        "NVIDIA Flatpak receives the virtual evdev/joydev devices through --device=input."
+    )
+
+
 def controller_bridge_startup_message() -> str:
     """Verify service state, virtual kernel publication and active-seat device access."""
     systemctl = shutil.which("systemctl")
@@ -1305,7 +1382,7 @@ def launch_native_optimized(upscaler_filter: str | None = None) -> str:
     if upscaler_filter is not None and upscaler_filter not in {"fsr", "nis"}:
         raise ValueError("Upscaler must be 'fsr' or 'nis'.")
 
-    messages = ["FLASH automatic GeForce NOW launch"]
+    messages = ["FLASH automatic GeForce NOW launch", controller_kernel_sync_status()]
     try:
         messages.append(apply_network_optimizations())
     except Exception as exc:
@@ -1477,6 +1554,7 @@ class FlashApp:
         self.root.after(120, self._drain_events)
         self._write("FLASH GeForce NOW for Kali Linux loaded.")
         self._write(controller_bridge_startup_message())
+        self._write(controller_kernel_sync_status())
         self._write(
             "Native launch uses NVIDIA's direct Flatpak path. Gamescope FSR/NIS is an optional manual mode. "
             "Network optimization is separate and never wraps the default native client."
