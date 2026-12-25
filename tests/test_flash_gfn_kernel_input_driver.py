@@ -2,6 +2,8 @@
 """Contract tests for the FLASH kernel-resident GeForce NOW input mapper."""
 
 from pathlib import Path
+import json
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,8 +13,85 @@ MAKEFILE = DRIVER / "Makefile"
 DKMS = DRIVER / "dkms.conf"
 INSTALLER = ROOT / "install-flash-geforce-now-controller-bridge.sh"
 PROFILE_HELPER = ROOT / "flash_gfn_input_profiles.py"
+import sys
+sys.path.insert(0, str(ROOT))
+import flash_gfn_input_profiles as profiles
 PROFILE_SERVICE = ROOT / "systemd" / "flash-gfn-input-profiles.service"
 UDEV_RULE = ROOT / "udev" / "72-flash-gfn-input.rules"
+
+
+class FlashGfnKernelProfileManagerTests(unittest.TestCase):
+    def make_device(self, root: Path, input_name: str, profile_id: str, family: str):
+        device = root / input_name
+        device.mkdir(parents=True)
+        (device / "name").write_text("FLASH GeForce NOW Kernel Gamepad\n", encoding="utf-8")
+        (device / "flash_profile_id").write_text(profile_id + "\n", encoding="ascii")
+        (device / "flash_profile").write_text(family + "\n", encoding="ascii")
+        for attribute in ("flash_deadzone", "flash_button_map", "flash_axis_map", "flash_invert_axes"):
+            (device / attribute).write_text("\n", encoding="ascii")
+        return device
+
+    def test_discovers_only_flash_kernel_virtual_gamepads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_device(root, "input4", "0123456789abcdef", "dualsense")
+            other = root / "input5"
+            other.mkdir()
+            (other / "name").write_text("Physical DualSense\n", encoding="utf-8")
+            found = profiles.list_kernel_gamepads(root)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["profile_id"], "0123456789abcdef")
+        self.assertEqual(found[0]["profile"], "dualsense")
+
+    def test_applies_per_device_button_axis_deadzone_and_inversion_settings(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            device = self.make_device(root, "input6", "0123456789abcdef", "dualsense")
+            config = {
+                "version": 1,
+                "controllers": {
+                    "0123456789abcdef": {
+                        "deadzone": 0.12,
+                        "button_map": {"304": 305},
+                        "axis_map": {"0": 3},
+                        "invert_axes": [1],
+                    }
+                },
+            }
+            result = profiles.apply_profiles(config, root=root)
+            self.assertEqual((device / "flash_deadzone").read_text().strip(), "12")
+            self.assertEqual((device / "flash_button_map").read_text().strip(), "304:305")
+            self.assertEqual((device / "flash_axis_map").read_text().strip(), "0:3")
+            self.assertEqual((device / "flash_invert_axes").read_text().strip(), "1")
+        self.assertEqual(len(result), 1)
+        self.assertIn("applied", result[0])
+
+    def test_removing_saved_profile_resets_kernel_controls_to_family_defaults(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            device = self.make_device(root, "input7", "fedcba9876543210", "xbox360")
+            config = {"version": 1, "controllers": {}}
+            profiles.apply_profiles(config, root=root)
+            self.assertEqual((device / "flash_deadzone").read_text().strip(), "3")
+            self.assertEqual((device / "flash_button_map").read_text().strip(), "")
+            self.assertEqual((device / "flash_axis_map").read_text().strip(), "")
+            self.assertEqual((device / "flash_invert_axes").read_text().strip(), "")
+
+    def test_profile_file_rejects_bad_identity_and_out_of_range_deadzone(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "profiles.json"
+            path.write_text(json.dumps({
+                "version": 1,
+                "controllers": {"not-a-profile-id": {"deadzone": 0.1}},
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "profile ID"):
+                profiles.load_config(path)
+            path.write_text(json.dumps({
+                "version": 1,
+                "controllers": {"0123456789abcdef": {"deadzone": 0.9}},
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "deadzone"):
+                profiles.load_config(path)
 
 
 class FlashGfnKernelInputDriverTests(unittest.TestCase):
