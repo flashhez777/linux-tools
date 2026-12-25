@@ -45,6 +45,28 @@ class NetworkParserTests(unittest.TestCase):
 
 
 class ControllerBridgeInfoTests(unittest.TestCase):
+    def test_controller_repair_prefers_adjacent_release_installer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            local = root / app.CONTROLLER_BRIDGE_INSTALLER_NAME
+            local.write_text("#!/usr/bin/env bash\\n", encoding="utf-8")
+            fake_app = root / "flash-geforcenow-kali.py"
+            with patch.object(app, "__file__", str(fake_app)):
+                install = app.controller_bridge_install_command()
+                uninstall = app.controller_bridge_install_command(uninstall=True)
+        self.assertIn(f"bash {local}", install)
+        self.assertNotIn(app.CONTROLLER_BRIDGE_INSTALLER_URL, install)
+        self.assertIn(f"bash {local} --uninstall", uninstall)
+
+    def test_controller_repair_falls_back_to_main_url_without_adjacent_installer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            fake_app = Path(temporary) / "flash-geforcenow-kali.py"
+            with patch.object(app, "__file__", str(fake_app)):
+                command = app.controller_bridge_install_command()
+        self.assertIn(app.CONTROLLER_BRIDGE_INSTALLER_URL, command)
+        self.assertIn("curl -fsSL --retry 3", command)
+
+
     def test_controller_kernel_driver_inactive_message_is_exact_and_shown_at_gui_startup(self):
         expected = (
             "[FLASH][INFO] Kernel controller mapper is not installed. "
