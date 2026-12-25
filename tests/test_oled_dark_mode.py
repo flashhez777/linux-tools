@@ -181,16 +181,19 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("--create --force-array", restore_function)
         self.assertNotIn("--array", restore_function)
 
-    def test_xfce_panel_configuration_is_preserved_and_explicit_restore_remains(self):
+    def test_xfce_taskbar_replaces_panel_geometry_but_preserves_plugin_order_and_restore(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
         end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
-        for operation in ("xfconf_set xfce4-panel", "xfconf_array_set xfce4-panel",
-                          "restart_xfce_panel", "write_windows10_xfce_launchers"):
-            self.assertNotIn(operation, panel_function)
-        self.assertIn("Preserving the existing Xfce panel", panel_function)
+        for value in ("xfce_panel_ids", "xfconf_set xfce4-panel",
+                      "WINDOWS10_TASKBAR_POSITION", "/length", "/size",
+                      "/autohide-behavior", "Windows 10 taskbar applied"):
+            self.assertIn(value, panel_function)
+        self.assertNotIn("xfconf_array_set xfce4-panel", panel_function)
+        self.assertNotIn("xfce4-panel --restart", panel_function)
         for value in ("save_xfconf_array_backup", "restore_xfconf_arrays",
-                      "xfce4-panel|/panels", "xfce4-panel|/panels/panel-1/plugin-ids"):
+                      "xfce4-panel|/panels", "xfce4-panel|/panels/panel-1/plugin-ids",
+                      "xfce_panel_ids", "/panels/panel-%s/%s"):
             self.assertIn(value, self.source)
         self.assertIn("XDG_SESSION_DESKTOP", self.source)
         self.assertIn("pgrep -x xfdesktop", self.source)
@@ -370,6 +373,9 @@ with log.open("a", encoding="utf-8") as handle:
     handle.write(" ".join(sys.argv[1:]) + "\n")
 """, encoding="utf-8")
             fake_panel.chmod(0o755)
+            fake_xdg_dir = fake_bin / "xdg-user-dir"
+            fake_xdg_dir.write_text("#!/bin/sh\nprintf '%s/Desktop\\n' \"$HOME\"\\n", encoding="utf-8")
+            fake_xdg_dir.chmod(0o755)
             for executable in ("thunar", "xfce4-taskmanager", "xfce4-terminal"):
                 fake = fake_bin / executable
                 fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -454,6 +460,13 @@ else:
                 "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/image-style|int|4\n"
                 "xfce4-panel|/panels|array:int|0\n"
                 "xfce4-panel|/panels/panel-1/plugin-ids|array:int|10\x1f11\n"
+                "xfce4-panel|/panels/panel-1/position|string|p=6;x=0;y=0\n"
+                "xfce4-panel|/panels/panel-1/length|int|82\n"
+                "xfce4-panel|/panels/panel-1/size|int|30\n"
+                "xfce4-panel|/panels/panel-1/autohide-behavior|int|1\n"
+                "xfce4-panel|/panels/panel-2/plugin-ids|array:int|12\n"
+                "xfce4-panel|/panels/panel-2/autohide-behavior|int|1\n"
+                "xfce4-panel|/plugins/plugin-12|string|clock\n"
                 "xfce4-panel|/plugins/plugin-10|string|whiskermenu\n"
                 "xfce4-panel|/plugins/plugin-10/button-icon|string|xfce4-whiskermenu\n"
                 "xfce4-panel|/plugins/plugin-10/button-title|string|Applications\n"
@@ -577,10 +590,24 @@ else:
             self.assertIn("xsettings|/Net/ThemeName|string|FLASH-Windows10-Light-OLED", xfconf_after_install)
             self.assertIn("xsettings|/Gtk/DecorationLayout|string|icon:minimize,maximize,close", xfconf_after_install)
             self.assertIn("xfwm4|/general/theme|string|FLASH-Windows10", xfconf_after_install)
-            # All Xfce panel configuration and every existing item remain unchanged.
+            # The Start panel becomes a bottom 40px taskbar; plugin arrays and
+            # every existing panel item remain in their original order.
             self.assertIn("xfce4-panel|/panels|array:int|0", xfconf_after_install)
             self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10" + chr(31) + "11", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/position|string|p=8;x=0;y=0", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/length|int|100", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/size|int|40", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/autohide-behavior|int|0", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-2/autohide-behavior|int|2", xfconf_after_install)
             self.assertIn("old-launcher.desktop", xfconf_after_install)
+            this_pc = home / "Desktop/This PC.desktop"
+            recycle_bin = home / "Desktop/Recycle Bin.desktop"
+            self.assertTrue(this_pc.is_file())
+            self.assertTrue(recycle_bin.is_file())
+            self.assertIn("Name=This PC", this_pc.read_text(encoding="utf-8"))
+            self.assertIn("Exec=flash-explorer /", this_pc.read_text(encoding="utf-8"))
+            self.assertIn("Name=Recycle Bin", recycle_bin.read_text(encoding="utf-8"))
+            self.assertIn("Exec=thunar trash:///", recycle_bin.read_text(encoding="utf-8"))
             # Existing menu plugins retain their IDs/order; only their menu
             # appearance/preferences are changed to the Windows 10 Start style.
             self.assertIn("xfce4-panel|/plugins/plugin-10/button-icon|string|start-here", xfconf_after_install)
@@ -624,6 +651,8 @@ else:
             current_xfconf = xfconf_store.read_text(encoding="utf-8")
             self.assertIn("xfce4-panel|/panels|array:int|0", current_xfconf)
             self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10" + chr(31) + "11", current_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-1/size|int|40", current_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-2/autohide-behavior|int|2", current_xfconf)
 
             repaired = subprocess.run(["bash", str(SCRIPT), "repair"], env=env,
                                       capture_output=True, text=True)
@@ -647,6 +676,11 @@ else:
             self.assertIn("|int|4", restored_xfconf)
             self.assertIn("xfce4-panel|/panels|array:int|0", restored_xfconf)
             self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10", restored_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-1/position|string|p=6;x=0;y=0", restored_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-1/length|int|82", restored_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-1/size|int|30", restored_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-1/autohide-behavior|int|1", restored_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-2/autohide-behavior|int|1", restored_xfconf)
             self.assertIn("old-launcher.desktop", restored_xfconf)
             # Restore rolls menu button settings back to the original values.
             self.assertIn("xfce4-panel|/plugins/plugin-10/button-icon|string|xfce4-whiskermenu", restored_xfconf)
@@ -658,6 +692,8 @@ else:
             self.assertIn("xfce4-panel|/plugins/plugin-11/show-button-title|bool|true", restored_xfconf)
             self.assertFalse(file_manager_launcher.exists())
             self.assertFalse(task_manager_launcher.exists())
+            self.assertFalse(this_pc.exists())
+            self.assertFalse(recycle_bin.exists())
             self.assertFalse(wallpaper.exists())
             restored_gsettings = (home / "gsettings-set.log").read_text(encoding="utf-8")
             restored_rows = [line.split("\t") for line in restored_gsettings.splitlines()]
