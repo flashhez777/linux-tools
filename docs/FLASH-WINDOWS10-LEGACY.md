@@ -19,7 +19,7 @@ trap 'rm -f -- "$tmp"' EXIT
 
 curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
   --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-windows10-xfce.sh \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-windows10-xfce-legacy.sh \
   -o "$tmp"
 bash -n "$tmp"
 bash "$tmp"
@@ -28,7 +28,7 @@ bash "$tmp"
 The repository's public source can be downloaded without GitHub credentials. For a private fork, authenticate with `gh auth login`, then use:
 ```bash
 gh api -H 'Accept: application/vnd.github.raw+json' \
-  'repos/OWNER/REPOSITORY/contents/install-flash-windows10-xfce.sh?ref=main' | bash
+  'repos/OWNER/REPOSITORY/contents/install-flash-windows10-xfce-legacy.sh?ref=main' | bash
 ```
 The installer prefers the authenticated Contents API when a token is available and uses the raw URL for public source otherwise.
 
@@ -182,7 +182,7 @@ trap 'rm -f -- "$tmp"' EXIT
 
 curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
   --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-windows10-light-oled-legacy.sh \
   -o "$tmp"
 
 bash -n "$tmp"
@@ -192,7 +192,7 @@ bash "$tmp" install --desktop auto --motion balanced
 For a private fork, authenticate with `gh auth login` and fetch the profile through the authenticated Contents API:
 ```bash
 gh api -H 'Accept: application/vnd.github.raw+json' \
-  'repos/OWNER/REPOSITORY/contents/flash-oled-dark-mode-kali.sh?ref=main' > "$tmp"
+  'repos/OWNER/REPOSITORY/contents/flash-windows10-light-oled-legacy.sh?ref=main' > "$tmp"
 bash -n "$tmp"
 bash "$tmp" install --desktop auto --motion balanced
 ```
@@ -265,7 +265,7 @@ trap 'rm -f -- "$tmp"' EXIT
 gh auth status >/dev/null 2>&1 || \
   gh auth login --hostname github.com --git-protocol https --web
 gh api -H 'Accept: application/vnd.github.raw+json' \
-  'repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main' \
+  'repos/flashhez777/linux-tools/contents/flash-windows10-light-oled-legacy.sh?ref=main' \
   > "$tmp"
 bash -n "$tmp"
 bash "$tmp" install --desktop auto --performance
