@@ -56,7 +56,7 @@ class KernelGamepadMappingTests(unittest.TestCase):
         self.assertIn("input_register_device", source)
         self.assertIn("XBOX360_VENDOR", source)
         self.assertIn("XBOX360_PRODUCT", source)
-        self.assertIn("BUS_VIRTUAL", source)
+        self.assertIn("BUS_USB", source)
         self.assertIn("EV_ABS", source)
         self.assertIn("EV_KEY", source)
 
