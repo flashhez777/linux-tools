@@ -97,9 +97,9 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         for phrase in (
             "Xfce native panel and Kali menu layout are preserved",
             "does not replace Kali's panel",
-            "does not replace Kali's panel",
-            "does not replace the icon pack",
-            "does not replace the sound theme",
+            "does not replace Kali's panel or application menu",
+            "does not replace the installed Kali icon pack",
+            "does not replace the active sound theme",
         ):
             self.assertIn(phrase, body + source)
         for forbidden in (
