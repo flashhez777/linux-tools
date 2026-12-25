@@ -856,16 +856,25 @@ def parse_display_resolution(output: str) -> tuple[int, int] | None:
             current = re.search(r"\bcurrent\s+(\d{3,5})\s*x\s*(\d{3,5})", line, re.IGNORECASE)
             if current:
                 return int(current.group(1)), int(current.group(2))
+
     candidates: list[tuple[int, int, bool]] = []
     for line in lines:
-        match = re.search(r"(?<!\d)(\d{3,5})\s*[xX×]\s*(\d{3,5})(?!\d)", line)
-        if not match:
-            continue
-        width, height = int(match.group(1)), int(match.group(2))
-        if not (320 <= width <= 16384 and 200 <= height <= 16384):
-            continue
-        is_current = bool(re.search(r"\bcurrent\b|\*", line, re.IGNORECASE))
-        candidates.append((width, height, is_current))
+        matches = list(re.finditer(
+            r"(?<!\d)(\d{3,5})\s*[xX×]\s*(\d{3,5})(?:@[0-9.]+)?(?P<star>\*)?(?!\d)",
+            line,
+        ))
+        for match in matches:
+            width, height = int(match.group(1)), int(match.group(2))
+            if not (320 <= width <= 16384 and 200 <= height <= 16384):
+                continue
+            # A KScreen Modes line can contain several modes. Its star applies
+            # only to the immediately preceding token. The textual "(current)"
+            # marker is used only when there is one resolution on that line.
+            is_current = bool(match.group("star")) or (
+                len(matches) == 1 and bool(re.search(r"\bcurrent\b", line, re.IGNORECASE))
+            )
+            candidates.append((width, height, is_current))
+
     if not candidates:
         return None
     for width, height, is_current in candidates:
