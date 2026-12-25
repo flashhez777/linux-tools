@@ -37,23 +37,26 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("optional FSR/NIS upscaling runtime", self.source)
         self.assertIn("Gamescope is not available in the configured APT repositories", self.source)
 
-    def test_installer_prints_optional_controller_bridge_info_line(self):
-        self.assertIn(
-            'log "Optional controller compatibility bridge is bundled but not enabled; '
-            'use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."',
-            self.source,
-        )
+    def test_installer_describes_the_kernel_native_controller_driver(self):
+        self.assertIn("kernel-native controller mapper", self.source.lower())
+        self.assertIn("DKMS", self.source)
+        self.assertIn("--no-controller-bridge", self.source)
+
+    def test_installer_propagates_selected_release_to_nested_kernel_driver_downloads(self):
+        self.assertIn('RAW_BASE="${FLASH_GFN_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
+        self.assertIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE"', self.source)
 
     def test_installer_enables_controller_bridge_and_dependencies_by_default(self):
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.source)
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', self.source)
-        self.assertIn("Installing the controller bridge and all required dependencies", self.source)
+        self.assertIn("Building and installing the FLASH kernel-native controller mapper through DKMS", self.source)
         self.assertIn("--no-controller-bridge", self.source)
-        self.assertIn("systemctl is-active --quiet flash-geforce-now-controller-bridge.service", self.source)
+        self.assertIn("[ -d /sys/module/flash_gfn_input ]", self.source)
+        self.assertIn("flash-gfn-input-profiles.service", self.source)
 
     def test_uninstaller_removes_controller_bridge_before_deleting_bundle(self):
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE" --uninstall', self.source)
-        self.assertIn('BRIDGE_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller-bridge.service"', self.source)
+        self.assertIn('PROFILE_SERVICE="/etc/systemd/system/flash-gfn-input-profiles.service"', self.source)
 
     def test_installer_delegates_native_runtime_validation_to_manifest_aware_app(self):
         self.assertIn('python3 "$APP_FILE" --install-native', self.source)
@@ -80,6 +83,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("Restoring the original NVIDIA GeForce NOW application-menu entry", self.source)
         self.assertIn('command -v python3 >/dev/null 2>&1 || fail "python3 is required to restore the NVIDIA menu entry safely."', self.source)
         self.assertIn('python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."', self.source)
+
 
     def test_installer_rejects_root_and_exposes_safe_uninstall_flags(self):
         self.assertTrue('[[ $EUID -ne 0 ]]' in self.source or '$(id -u)" -ne 0' in self.source)
