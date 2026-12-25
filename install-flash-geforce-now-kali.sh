@@ -11,8 +11,10 @@ APP_FILE="$APP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_FILE="$APP_DIR/install-flash-geforce-now-controller-bridge.sh"
 NATIVE_INTEGRATION_FILE="$APP_DIR/flash_gfn_native_integration.py"
 BRIDGE_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller-bridge.service"
+HID_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller.service"
 PROFILE_SERVICE="/etc/systemd/system/flash-gfn-input-profiles.service"
 BRIDGE_SYSTEM_INSTALL_DIR="/usr/local/lib/flash-geforce-now-kali"
+HID_HELPER_SYSTEM_FILE="$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_hid_service.py"
 BIN_DIR="$HOME/.local/bin"
 BIN_FILE="$BIN_DIR/flash-geforce-now-kali"
 APPS_DIR="$DATA_HOME/applications"
@@ -42,19 +44,20 @@ Install as your normal desktop user (not with sudo):
 
 Options:
   --no-native       Install FLASH only; skip NVIDIA's native Flatpak.
-  --no-controller-bridge  Skip automatic FLASH kernel input driver/DKMS installation.
-  --uninstall       Remove the FLASH app, kernel controller driver, profile service, command and shortcuts.
+  --no-controller-bridge  Skip the unified FLASH kernel UHID controller service.
+  --uninstall       Remove the FLASH app, unified controller service, command and shortcuts.
   --remove-native   With --uninstall, also remove NVIDIA's user Flatpak and app data.
   --help            Show help.
 
-The installer creates a desktop shortcut, installs the FLASH kernel-native
-controller mapper through DKMS by default, and installs NVIDIA's native Flatpak
+The installer creates a desktop shortcut, installs one unified controller service
+that creates real kernel HID devices through UHID by default, and installs NVIDIA's native Flatpak
 only when its published Freedesktop runtime is still supported. If the native app is present,
 its own desktop-menu entry is routed through FLASH's reversible network tuning
 and Gamescope FSR pipeline. The original NVIDIA export is preserved; uninstall
 restores any prior user override. EOL runtimes are skipped.
-The bridge runs as a narrowly scoped system service and exclusively grabs
-joystick-class controllers while active. Use --no-controller-bridge to skip it.
+The controller service exclusively grabs each supported physical gamepad and publishes one
+normalized virtual HID device to the OS and Chromium. It uses the kernel UHID transport,
+so matching kernel headers and a DKMS build are not required. Use --no-controller-bridge to skip it.
 The installer does not spoof location, rewrite DNS, or change routes.
 HELP
 }
@@ -95,12 +98,12 @@ if [ "$UNINSTALL" -eq 1 ]; then
         log "Restoring the original NVIDIA GeForce NOW application-menu entry."
         python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."
     fi
-    if [ -d /sys/module/flash_gfn_input ] || [ -e "$PROFILE_SERVICE" ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_input_profiles.py" ] || [ -e "$BRIDGE_SERVICE_FILE" ]; then
+    if [ -e "$HID_SERVICE_FILE" ] || [ -f "$HID_HELPER_SYSTEM_FILE" ] || [ -d /sys/module/flash_gfn_input ] || [ -e "$PROFILE_SERVICE" ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_input_profiles.py" ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ] || [ -e "$BRIDGE_SERVICE_FILE" ]; then
         if [ -f "$BRIDGE_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_FILE"; then
-            log "Removing the FLASH kernel-native controller mapper and restoring its profile-service state."
-            bash "$BRIDGE_INSTALLER_FILE" --uninstall || fail "Could not safely remove the FLASH kernel controller mapper; application files were retained."
+            log "Removing the FLASH unified UHID controller service and releasing physical input ownership."
+            bash "$BRIDGE_INSTALLER_FILE" --uninstall || fail "Could not safely remove the FLASH controller service; application files were retained."
         else
-            fail "FLASH kernel controller mapper files exist but the bundled uninstaller is missing; refusing to remove its profile service or DKMS registration blindly."
+            fail "FLASH controller service files exist but the bundled uninstaller is missing; refusing to remove services or kernel registrations blindly."
         fi
     fi
     if [ -f "$APP_FILE" ] && grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$APP_FILE"; then rm -rf -- "$APP_DIR"; fi
@@ -204,25 +207,19 @@ log "Created desktop shortcut: $DESKTOP_FILE"
 log "Desktop shortcut launches the dedicated FLASH Chromium app profile, not the system default browser."
 
 if [ "$INSTALL_CONTROLLER_BRIDGE" -eq 1 ]; then
-    if [ -d /sys/module/flash_gfn_input ] && systemctl is-active --quiet flash-gfn-input-profiles.service 2>/dev/null; then
-        log "FLASH kernel-native controller mapper and per-device profile manager are already active."
-    else
-        log "Building and installing the FLASH kernel-native controller mapper through DKMS."
-        FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE" || fail "Kernel controller driver installation failed. Fix the reported kernel/header/signing issue and rerun this installer."
-        [ -d /sys/module/flash_gfn_input ] || fail "DKMS installer returned but flash_gfn_input is not loaded."
-        systemctl is-active --quiet flash-gfn-input-profiles.service || fail "Kernel mapper loaded but its per-controller profile manager is not active."
-        log "FLASH kernel-native controller mapper and profile manager are active."
-    fi
+    log "Installing or refreshing the unified FLASH controller HID service (kernel UHID; no DKMS headers required)."
+    FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE" || fail "Unified controller HID service installation failed. Inspect the reported UHID/kernel/device error and rerun this installer."
+    systemctl is-active --quiet flash-geforce-now-controller.service || fail "Unified controller HID service is not active."
+    log "FLASH unified controller HID service is active."
 else
-    log "Skipped kernel-native controller driver installation because --no-controller-bridge was selected."
+    log "Skipped the unified controller HID service because --no-controller-bridge was selected."
 fi
-
 if [ "$NO_NATIVE" -eq 0 ]; then
     log "Inspecting NVIDIA's published Flatpak runtime requirement before installing the native client."
     if NATIVE_INSTALL_OUTPUT="$(python3 "$APP_FILE" --install-native 2>&1)"; then
         printf '%s\n' "$NATIVE_INSTALL_OUTPUT"
         if [[ "$NATIVE_INSTALL_OUTPUT" == *"Native NVIDIA Flatpak skipped:"* ]]; then
-            warn "NVIDIA's native client was not installed or updated because its declared runtime is end-of-life; the FLASH browser and kernel controller driver remain available."
+            warn "NVIDIA's native client was not installed or updated because its declared runtime is end-of-life; the FLASH browser and unified controller HID service remain available."
         else
             log "NVIDIA's official GeForce NOW Flatpak installation completed."
         fi
@@ -245,6 +242,6 @@ if [ "$NO_NATIVE" -eq 0 ] && command -v flatpak >/dev/null 2>&1 && flatpak info 
 fi
 
 
-log "Installation complete. The FLASH kernel input mapper handles controller remapping independently of Steam."
+log "Installation complete. The FLASH unified UHID service exposes one normalized virtual HID controller per physical pad; Steam is not required."
 log "NVIDIA lists Ubuntu 24.04 LTS, not Kali, in its current Linux OS requirements; Kali support is best-effort."
 log "Run: $BIN_FILE"

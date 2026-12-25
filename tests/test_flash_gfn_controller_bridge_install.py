@@ -1,128 +1,120 @@
 #!/usr/bin/env python3
-"""Contract tests for the FLASH kernel-native GeForce NOW controller mapper."""
+"""Contract tests for the unified FLASH UHID controller service installer."""
 from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "install-flash-geforce-now-controller-bridge.sh"
-DRIVER_DIR = ROOT / "drivers/flash-gfn-input"
-DRIVER = DRIVER_DIR / "flash_gfn_input.c"
-MAKEFILE = DRIVER_DIR / "Makefile"
-DKMS = DRIVER_DIR / "dkms.conf"
-PROFILE_HELPER = ROOT / "flash_gfn_input_profiles.py"
-PROFILE_SERVICE = ROOT / "systemd/flash-gfn-input-profiles.service"
-UDEV_RULE = ROOT / "udev/72-flash-gfn-input.rules"
 BASE_INSTALLER = ROOT / "install-flash-geforce-now-kali.sh"
+HID_HELPER = ROOT / "flash_gfn_hid_service.py"
+SERVICE = ROOT / "systemd/flash-geforce-now-controller.service"
+UDEV_RULE = ROOT / "udev/72-flash-gfn-hid.rules"
 
 
-class ControllerKernelInstallerTests(unittest.TestCase):
+class UnifiedControllerInstallerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.installer = INSTALLER.read_text(encoding="utf-8")
-        cls.driver = DRIVER.read_text(encoding="utf-8")
         cls.base_installer = BASE_INSTALLER.read_text(encoding="utf-8")
+        cls.helper = HID_HELPER.read_text(encoding="utf-8")
+        cls.service = SERVICE.read_text(encoding="utf-8")
 
-    def test_base_installer_enables_kernel_mapper_by_default_with_opt_out(self):
+    def test_base_installer_enables_unified_hid_service_by_default(self):
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.base_installer)
         self.assertIn("install-flash-geforce-now-controller-bridge.sh", self.base_installer)
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', self.base_installer)
         self.assertIn("--no-controller-bridge", self.base_installer)
-        self.assertIn("kernel-native controller mapper", self.base_installer.lower())
-        self.assertIn("/sys/module/flash_gfn_input", self.base_installer)
+        self.assertIn("flash-geforce-now-controller.service", self.base_installer)
+        self.assertIn("unified controller hid service", self.base_installer.lower())
 
-    def test_driver_is_a_dedicated_input_subsystem_module_not_a_userspace_grabber(self):
-        self.assertIn("struct input_handler", self.driver)
-        self.assertIn("input_register_handler", self.driver)
-        self.assertIn("input_grab_device", self.driver)
-        self.assertIn("input_register_device", self.driver)
-        self.assertIn("input_report_key", self.driver)
-        self.assertIn("input_report_abs", self.driver)
-        self.assertIn("FLASH GeForce NOW Kernel Gamepad", self.driver)
-        self.assertNotIn("python3-evdev", self.installer)
-        self.assertNotIn("modprobe uinput", self.installer)
-
-    def test_installer_downloads_and_builds_the_dkms_module_for_the_running_kernel(self):
+    def test_installer_loads_uhid_without_compiling_a_custom_dkms_module(self):
         for marker in (
-            "drivers/flash-gfn-input/flash_gfn_input.c",
-            "drivers/flash-gfn-input/Makefile",
-            "drivers/flash-gfn-input/dkms.conf",
-            'DRIVER_NAME="flash-gfn-input"',
-            'MODULE_NAME="flash_gfn_input"',
-            'KERNEL_RELEASE="$(uname -r)"',
-            '"/lib/modules/$KERNEL_RELEASE/build"',
-            'dkms add -m "$DRIVER_NAME"',
-            'dkms build -m "$DRIVER_NAME"',
-            'dkms install -m "$DRIVER_NAME"',
-            'modprobe "$MODULE_NAME"',
+            "sudo modprobe uhid",
+            "sudo modprobe evdev",
+            "[ -c /dev/uhid ]",
+            "flash_gfn_hid_service.py",
+            "flash-geforce-now-controller.service",
+            "systemctl enable --now",
+            "profiles.json",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker.lower(), self.installer.lower())
+        self.assertNotIn("dkms build", self.installer.lower())
+        self.assertNotIn("linux-headers-", self.installer.lower())
+        self.assertIn('sudo systemctl stop "$SERVICE_NAME"', self.installer)
+        self.assertIn('sudo rm -rf -- "/usr/src/$DRIVER_NAME-$DRIVER_VERSION"', self.installer)
+        self.assertIn('LEGACY_HELPER="$INSTALL_DIR/flash_gfn_controller_bridge.py"', self.installer)
+        self.assertIn('sudo rm -f -- "$LEGACY_HELPER"', self.installer)
+        retire = self.installer.index("# Retire the older userspace bridge")
+        self.assertLess(
+            self.installer.index('sudo systemctl stop "$SERVICE_NAME"', retire),
+            self.installer.index("disable --now flash-gfn-input-profiles.service", retire),
+        )
+
+    def test_installer_loads_and_persists_joydev_for_chromium_gamepad_mapping(self):
+        self.assertIn("sudo modprobe joydev", self.installer)
+        self.assertIn("uhid\\nevdev\\njoydev\\n", self.installer)
+        self.assertIn("grep -Fq 'evdev' /proc/bus/input/handlers", self.installer)
+        self.assertIn("grep -Fq 'joydev' /proc/bus/input/handlers", self.installer)
+        self.assertIn("CONFIG_INPUT_EVDEV", self.installer)
+        self.assertIn("CONFIG_INPUT_JOYDEV", self.installer)
+
+    def test_one_systemd_service_owns_capture_profiles_and_virtual_hid(self):
+        self.assertIn("flash_gfn_hid_service.py --service", self.service)
+        self.assertIn("Restart=on-failure", self.service)
+        self.assertIn("DeviceAllow=/dev/uhid rw", self.service)
+        self.assertIn("DeviceAllow=/dev/input/event* rw", self.service)
+        self.assertNotIn("flash-gfn-input-profiles.service", self.service)
+        self.assertIn("profiles.json", self.installer)
+        self.assertIn("Preserving existing per-controller keybind and calibration profiles", self.installer)
+        self.assertIn("module._load_profiles(pathlib.Path(sys.argv[2]))", self.installer)
+        self.assertIn("After=systemd-modules-load.service", self.service)
+        self.assertIn("DeviceAllow=/dev/input/event* rw", self.service)
+
+    def test_service_uses_linux_uhid_and_exclusive_physical_evdev_ownership(self):
+        self.assertIn("UHID_CREATE2", self.helper)
+        self.assertIn("UHID_INPUT2", self.helper)
+        self.assertIn("EVIOCGRAB", self.helper) if "EVIOCGRAB" in self.helper else self.assertIn("_iow(0x90, 4)", self.helper)
+        self.assertIn("flash-geforce-now-controller.service", self.installer)
+        self.assertIn("72-flash-gfn-hid.rules", self.installer)
+        self.assertIn("SYN_DROPPED", self.helper)
+        self.assertIn("_resync_physical_state", self.helper)
+
+    def test_legacy_services_and_dkms_handler_are_stopped_before_unified_service(self):
+        for marker in (
+            "disable --now flash-gfn-input-profiles.service",
+            "disable --now flash-geforce-now-controller-bridge.service",
+            'modprobe -r "$MODULE_NAME"',
+            'dkms remove -m "$DRIVER_NAME"',
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.installer)
+        self.assertLess(self.installer.index("disable --now flash-geforce-now-controller-bridge.service"),
+                        self.installer.index("systemctl enable --now"))
 
-    def test_dkms_metadata_and_makefile_match_module_name(self):
-        makefile = MAKEFILE.read_text(encoding="utf-8")
-        dkms = DKMS.read_text(encoding="utf-8")
-        self.assertIn("obj-m += flash_gfn_input.o", makefile)
-        self.assertIn('PACKAGE_NAME="flash-gfn-input"', dkms)
-        self.assertIn('BUILT_MODULE_NAME[0]="flash_gfn_input"', dkms)
-        self.assertIn('AUTOINSTALL="yes"', dkms)
+    def test_uninstaller_releases_input_grabs_and_preserves_profile_database(self):
+        start = self.installer.index('if [ "$ACTION" = "uninstall" ]; then')
+        end = self.installer.index('[ -r /etc/os-release ]', start)
+        uninstall = self.installer[start:end]
+        self.assertIn('systemctl disable --now "$SERVICE_NAME"', uninstall)
+        self.assertNotIn('rm -f -- "$PROFILE_CONFIG_FILE"', uninstall)
+        self.assertIn("Saved controller profiles were preserved", uninstall)
+        self.assertIn("modprobe -r", uninstall)
 
-    def test_installer_preserves_profile_config_and_installs_profile_daemon(self):
-        self.assertIn('PROFILE_CONFIG_DIR="/etc/flash-geforce-now-controller-bridge"', self.installer)
-        self.assertIn('PROFILE_CONFIG_FILE="$PROFILE_CONFIG_DIR/profiles.json"', self.installer)
-        self.assertIn('Preserving existing per-controller keybind/calibration profiles', self.installer)
-        self.assertIn('flash_gfn_input_profiles.py', self.installer)
-        self.assertIn("flash-gfn-input-profiles.service", self.installer)
-        self.assertIn("flash_profile_id", PROFILE_HELPER.read_text(encoding="utf-8"))
-        self.assertIn("flash_button_map", PROFILE_HELPER.read_text(encoding="utf-8"))
-        self.assertIn("flash_axis_map", PROFILE_HELPER.read_text(encoding="utf-8"))
-        self.assertIn("flash_deadzone", PROFILE_HELPER.read_text(encoding="utf-8"))
-
-    def test_profile_daemon_is_root_owned_and_limited_to_kernel_input_sysfs(self):
-        service = PROFILE_SERVICE.read_text(encoding="utf-8")
-        self.assertIn("User=root", service)
-        self.assertIn("ExecStart=/usr/bin/python3", service)
-        self.assertIn("flash_gfn_input_profiles.py --service", service)
-        self.assertIn("ReadWritePaths=/sys/class/input /sys/devices", service)
-        self.assertIn("Restart=always", service)
-
-    def test_udev_grants_only_flash_virtual_gamepad_active_seat_access(self):
-        rule = UDEV_RULE.read_text(encoding="utf-8")
-        self.assertIn('ATTRS{name}=="FLASH GeForce NOW Kernel Gamepad"', rule)
-        self.assertIn('TAG+="uaccess"', rule)
-        self.assertNotIn('GROUP="input"', rule)
-        self.assertNotIn('MODE="0666"', rule)
-
-    def test_installer_retires_legacy_userspace_grabber_before_loading_kernel_handler(self):
-        stop = self.installer.index('systemctl disable --now flash-geforce-now-controller-bridge.service')
-        load = self.installer.index('modprobe "$MODULE_NAME"')
-        self.assertLess(stop, load)
-        self.assertIn("OLD_SERVICE_WAS_ACTIVE", self.installer)
-        self.assertIn("restored when it had been active", self.installer)
-
-    def test_uninstaller_disables_manager_unloads_module_and_keeps_profiles(self):
-        self.assertIn("systemctl disable --now flash-gfn-input-profiles.service", self.installer)
-        self.assertIn('modprobe -r "$MODULE_NAME"', self.installer)
-        self.assertIn("Saved per-controller profiles were preserved", self.installer)
-        self.assertIn('rm -f -- "$MODULES_LOAD_FILE" "$UDEV_RULE" "$PROFILE_SERVICE"', self.installer)
-
-    def test_secure_boot_is_reported_but_never_disabled_or_bypassed(self):
-        self.assertIn("Secure Boot is enabled", self.installer)
-        self.assertIn("Secure Boot was not disabled", self.installer)
+    def test_secure_boot_and_kernel_signing_policy_are_not_modified(self):
+        self.assertIn("Secure Boot", self.installer)
         self.assertNotIn("mokutil --disable-validation", self.installer.lower())
         self.assertNotIn("module.sig_enforce=0", self.installer.lower())
         self.assertNotIn("mokutil --import", self.installer.lower())
 
-    def test_installer_loads_and_persists_joydev_for_chromium(self):
-        self.assertIn("sudo modprobe joydev", self.installer)
-        self.assertIn('printf \'%s\\n%s\\n\' "$MODULE_NAME" "joydev"', self.installer)
-        self.assertIn("joydev handler is not registered", self.installer)
-        self.assertIn("Chromium requires for Linux Gamepad API enumeration", self.installer)
-
-    def test_virtual_gamepad_acl_and_profiles_are_not_steam_shortcuts(self):
-        self.assertNotIn("steam://", self.installer.lower())
-        self.assertNotIn("shortcuts.vdf", self.installer.lower())
-        self.assertNotIn("flash_gfn_steam_input", self.installer.lower())
-        self.assertNotIn("28de:11ff", self.driver.lower())
+    def test_virtual_hid_acl_is_limited_to_flash_device_nodes(self):
+        rules = UDEV_RULE.read_text(encoding="utf-8")
+        self.assertIn('ATTRS{name}=="FLASH GeForce NOW HID Controller"', rules)
+        self.assertIn('KERNEL=="event*"', rules)
+        self.assertIn('KERNEL=="js*"', rules)
+        self.assertEqual(rules.count('TAG+="uaccess"'), 2)
+        self.assertNotIn('GROUP="input"', rules)
+        self.assertNotIn('MODE="0666"', rules)
 
 
 if __name__ == "__main__":

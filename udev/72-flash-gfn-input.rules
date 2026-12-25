@@ -1,5 +1,0 @@
-# FLASH_GFN_KERNEL_INPUT_UDEV_V1
-# Chromium enumerates Linux gamepads through joydev and reads supplementary input data.
-# Grant only the FLASH virtual gamepad nodes to the active desktop seat.
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="FLASH GeForce NOW Kernel Gamepad", ENV{ID_INPUT}="1", ENV{ID_INPUT_JOYSTICK}="1", TAG+="uaccess"
-SUBSYSTEM=="input", KERNEL=="js*", ATTRS{name}=="FLASH GeForce NOW Kernel Gamepad", ENV{ID_INPUT}="1", ENV{ID_INPUT_JOYSTICK}="1", TAG+="uaccess"
