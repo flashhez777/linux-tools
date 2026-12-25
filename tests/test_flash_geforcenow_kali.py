@@ -603,6 +603,17 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
         self.assertIs(background.call_args.args[0], app.launch_flash_browser_optimized)
         self.assertEqual(background.call_args.args[1], "GeForce NOW browser · Auto network + GameMode")
 
+    def test_builtin_gui_upscaled_browser_button_runs_automatic_pipeline_in_background(self):
+        instance = object.__new__(app.FlashApp)
+        with patch.object(app.FlashApp, "_background") as background:
+            app.FlashApp._open_flash_browser(instance, upscaler_filter="fsr")
+        self.assertEqual(background.call_count, 1)
+        callback, label = background.call_args.args
+        self.assertIn("FSR", label)
+        with patch.object(app, "launch_flash_browser_optimized", return_value="browser fsr"):
+            callback()
+        self.assertEqual(label, "GeForce NOW browser · FSR + Auto network + GameMode")
+
     def test_builtin_gui_native_button_runs_the_automatic_pipeline_in_background(self):
         instance = object.__new__(app.FlashApp)
         with patch.object(app.FlashApp, "_background") as background:
