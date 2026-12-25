@@ -136,6 +136,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_windows10_visual_identity.py -v
       - name: Run Windows 10 Xfce automated installer tests
         run: python3 -m unittest discover -s tests -p test_flash_windows10_xfce_installer.py -v
+      - name: Run Windows 10 icon and sound asset integration tests
+        run: python3 -m unittest discover -s tests -p test_windows10_assets.py -v
       - name: Run OLED performance profile regression tests
         run: python3 -m unittest discover -s tests -p test_oled_pitch_black_performance.py -v
       - name: Run Elliot Workstation multi-desktop regression tests
