@@ -22,6 +22,13 @@ UDEV_RULE = ROOT / "udev" / "72-flash-gfn-input.rules"
 
 
 class FlashGfnKernelProfileManagerTests(unittest.TestCase):
+    def test_deadzone_normalizer_accepts_fractional_and_percentage_forms(self):
+        self.assertEqual(profiles.deadzone_percent(0.12), 12)
+        self.assertEqual(profiles.deadzone_percent(0.08), 8)
+        self.assertEqual(profiles.deadzone_percent(12), 12)
+        self.assertEqual(profiles.deadzone_percent(0.0), 0)
+        with self.assertRaisesRegex(ValueError, "between 0 and 25"):
+            profiles.deadzone_percent(0.30)
     def make_device(self, root: Path, input_name: str, profile_id: str, family: str):
         device = root / input_name
         device.mkdir(parents=True)
@@ -304,10 +311,12 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
 
     def test_installer_builds_and_loads_dkms_without_disabling_secure_boot(self):
         for marker in (
-            "dkms add -m flash-gfn-input",
-            "dkms build -m flash-gfn-input",
-            "dkms install -m flash-gfn-input",
-            "modprobe flash_gfn_input",
+            'DRIVER_NAME="flash-gfn-input"',
+            'sudo dkms add -m "$driver_name"',
+            'sudo dkms build -m "$driver_name" -v "$driver_version" -k "$kernel_release"',
+            'sudo dkms install -m "$driver_name" -v "$driver_version" -k "$kernel_release"',
+            'sudo modprobe "$module_name"',
+            'MODULE_NAME="flash_gfn_input"',
             "flash-gfn-input.conf",
             "mok",
             "Secure Boot",
