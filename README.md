@@ -123,6 +123,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible Windows 10 Light OLED desktop, white canvas, classic blue accent, compositor and Explorer-equivalent file-manager profile | Available |
 | <code>flash-kali-display-dpi.py</code> / <code>flash-kali-display-dpi</code> | Persistent 96-DPI / 100% desktop override; disables supported HiDPI scaling for Xfce, GTK/GNOME/MATE/Cinnamon, KDE and Qt, with login autostart and ownership-safe restore | Available |
+| <code>install-flash-kali-display-dpi.sh</code> | Focused one-command installer for the persistent DPI override only; no packages, CPU service or system hardware tuner | Available |
 | <code>flash-performance-tuner.py</code> + <code>flash-hardware-scheduler.py</code> + <code>flash-linux-runtime.py</code> | Integrated maximum-frequency CPU policy, hardware-aware workload placement, idle/IRQ telemetry, DWM watcher, session runtime and RAM-based service-host cgroups | Available |
 | <code>flash-hardware-scheduler.py windows11</code> / <code>docs/FLASH-WINDOWS11-SCHEDULER.md</code> | Windows 11-inspired High/Medium/Low/Utility QoS translation using Linux HFI/ITMT/AMD CPPC, P/E placement and per-workload UCLAMP; no Windows scheduler emulation | Available |
 | <code>flash-startup-manager.py</code> + <code>docs/FLASH-STARTUP-MANAGER.md</code> | Reversible XDG autostart profiles, protected desktop/session components, allowlisted optional system-service controls, and read-only per-user process memory inventory | Available |
@@ -1836,20 +1837,32 @@ The profile does not edit DWM source or config.h, change panel geometry/plugin l
 
 ## FLASH Kali Display DPI Override
 
-The Kali System Tuner installer automatically installs <code>flash-kali-display-dpi</code> and applies **96 DPI / 100% scaling**. It disables supported desktop/toolkit HiDPI scaling while leaving the monitor's native resolution, refresh rate, and pixel output unchanged. An XDG autostart entry reapplies the override after graphical login; no root daemon is created.
+The standalone installer below installs only the display DPI controller and its per-user command; it does not install packages, the CPU service or the full-OS hardware tuner. The larger Kali System Tuner installer also bundles this controller.
+
+It applies **96 DPI / 100% (1x) scaling** by default and disables supported automatic HiDPI controls while leaving the monitor's native resolution, refresh rate and pixel output unchanged. An XDG autostart entry reapplies the override after graphical login. No root daemon is created.
 
 ~~~~bash
+# Install only the persistent 96-DPI / no-HiDPI override
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-display-dpi.sh | bash
+
 # Inspect the active configuration
 flash-kali-display-dpi status
 
-# Reapply now and keep the login override
+# Reapply / change DPI
 flash-kali-display-dpi install --dpi 96
 
-# Restore saved settings and remove the login override
+# Restore saved settings and remove the override
 flash-kali-display-dpi restore
+
+# Remove the standalone controller after restoring settings
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-display-dpi.sh | bash -s -- --uninstall
 ~~~~
 
-The controller manages Xfce Xft/GDK scale, available GNOME/Cinnamon/MATE GSettings keys, KDE KConfig values and per-output KScreen scale through <code>kscreen-doctor</code>, X11 <code>xrandr</code>/Xresources DPI, and GTK/Qt environment defaults where supported. Wayland sessions skip XRandR and use their supported native settings. Existing unmanaged startup/configuration files are preserved, and restore changes only values that still match FLASH's applied value. Toolkit environment changes may require a full logout/login.
+The controller manages Xfce Xft/GDK scale, available GNOME/Cinnamon/MATE GSettings keys, KDE KConfig and per-output KScreen scale through <code>kscreen-doctor</code>, X11 <code>xrandr</code>/Xresources DPI, and GTK/Qt environment defaults where supported. Wayland sessions skip XRandR and use their supported native settings. Existing unmanaged startup/configuration files are preserved, and restore changes only values that still match FLASH's applied value. Toolkit environment changes may require a full logout/login.
+
+When launched from the FLASH root-default terminal opened via <code>sudo</code>, the installer re-enters as the original desktop user identified by <code>SUDO_UID</code>. Direct root logins without an identifiable desktop user are refused.
 
 ---
 
