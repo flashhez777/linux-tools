@@ -19,28 +19,48 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
         cls.profile = PROFILE.read_text(encoding="utf-8")
         cls.installer = INSTALLER.read_text(encoding="utf-8")
 
-    def test_icon_theme_uses_pinned_gpl_windows_ten_x_style_source(self):
-        self.assertIn("yeyushengfan258/We10X-icon-theme", self.profile)
-        self.assertRegex(
-            self.profile,
-            r'WINDOWS10_ICON_SOURCE_COMMIT="0f52ff2dce554146f8f76ab2c7a5968fd773400d"',
-        )
-        self.assertIn("codeload.github.com", self.profile)
-        self.assertIn('grep -Fq "GNU GENERAL PUBLIC LICENSE"', self.profile)
-        self.assertIn('grep -Fq "Version 3"', self.profile)
-        self.assertIn("COPYING", self.profile)
-        self.assertNotIn('bash "$source_root/install.sh"', self.profile)
+    def test_icon_theme_is_flash_owned_and_avoids_kali_icon_theme_inheritance(self):
+        self.assertIn("write_windows10_svg_icon() {", self.profile)
+        self.assertIn("WINDOWS10ICONLIST", self.profile)
+        self.assertIn("FLASH-authored Windows 10", self.profile)
+        self.assertIn("Inherits=hicolor", self.profile)
+        self.assertNotIn("Inherits=Adwaita", self.profile)
+        self.assertNotIn("Inherits=Numix", self.profile)
+        self.assertNotIn("We10X", self.profile)
+        self.assertNotIn("codeload.github.com", self.profile)
+        self.assertNotIn("WINDOWS10_ICON_SOURCE_COMMIT", self.profile)
 
-    def test_full_icon_theme_is_copied_and_named_for_flash_windows10(self):
+    def test_full_icon_theme_overrides_all_standard_freedesktop_icon_contexts(self):
         for directory in (
-            "actions", "animations", "apps", "categories", "devices",
-            "emblems", "emotes", "mimes", "places", "preferences", "status",
+            "actions", "apps", "categories", "devices",
+            "mimetypes", "places", "status",
         ):
             self.assertIn(f'"{directory}"', self.profile)
-        self.assertIn("FLASH Windows 10 Light", self.profile)
-        self.assertIn("Inherits=hicolor", self.profile)
+            self.assertIn(f'"$root/scalable/{directory}"', self.profile)
+        aliases = re.findall(
+            r"^[a-z0-9.+-]+\\|[a-z-]+\\|(apps|categories|devices|mimetypes|places|actions|status)$",
+            self.profile,
+            flags=re.MULTILINE,
+        )
+        self.assertGreaterEqual(len(aliases), 150)
+        for required_icon in (
+            "start-here|start|apps",
+            "system-file-manager|file-manager|apps",
+            "xfce4-taskmanager|taskmgr|apps",
+            "user-home|home|places",
+            "drive-harddisk|drive|devices",
+            "application-pdf|pdf|mimetypes",
+            "network-wireless|wifi|status",
+        ):
+            self.assertIn(required_icon, self.profile)
         self.assertIn("gtk-update-icon-cache", self.profile)
         self.assertIn("apply_windows10_start_menu", self.profile)
+
+    def test_profile_defines_each_shell_function_and_main_only_once(self):
+        names = re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)\\(\\) \\{", self.profile, re.MULTILINE)
+        self.assertEqual(len(names), len(set(names)), "profile contains duplicate function definitions")
+        self.assertEqual(names.count("main"), 1)
+        self.assertTrue(self.profile.endswith('main "$@"\\n'))
 
     def test_icon_theme_is_selected_for_xfce_and_backup_restore_covers_it(self):
         self.assertIn('".local/share/icons/FLASH-Windows10-Light"', self.profile)
