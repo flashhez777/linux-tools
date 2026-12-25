@@ -475,5 +475,43 @@ lo 00000000 00000000 0001 0 0 1 00000000
             self.assertIn(function, source)
 
 
+
+    def test_all_users_uninstall_is_documented_and_requires_explicit_purge(self):
+        help_result = subprocess.run(
+            ["bash", str(INSTALLER), "help"], capture_output=True, text=True
+        )
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("uninstall --all-users --purge", help_result.stdout)
+        refused = subprocess.run(
+            ["bash", str(INSTALLER), "uninstall", "--all-users"],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("requires --purge", refused.stderr)
+
+    def test_all_users_uninstall_targets_only_managed_widget_files(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        for marker in (
+            "uninstall_all_users",
+            "getent passwd",
+            "uid >= 1000",
+            "flash-elliot-widgets",
+            "flash-elliot-widget-cache.service",
+            "flash-elliot-packet-monitor.service",
+            "flash-elliot-mini-chat",
+            "terminate_managed_user_processes",
+        ):
+            self.assertIn(marker, source)
+        self.assertIn("Do not remove the user's other Conky configs", source)
+
+    def test_dependency_purge_is_opt_in_and_limited_to_installer_manifest(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("SYSTEM_PACKAGE_MANIFEST", source)
+        self.assertIn("--remove-deps", source)
+        self.assertIn("--no-auto-remove", source)
+        self.assertIn("conky-all|python3-tk|libsecret-tools|gnome-keyring", source)
+        self.assertNotRegex(source, r"apt-get\\s+purge[^\\n]*python3(?:\\s|$)")
+        self.assertIn("No package ownership manifest", source)
+
 if __name__ == "__main__":
     unittest.main()
