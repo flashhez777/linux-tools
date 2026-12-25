@@ -55,7 +55,7 @@ class ArchKaliMintInstallerTests(unittest.TestCase):
             'stop-color="#000000"',
             "ColorBackground=#000000",
             'id="flash-arch-kali-mint-oled"',
-            "OLED profile, black wallpaper and selected desktop outputs verified",
+            "OLED profile, black wallpaper and desktop outputs verified",
         ):
             self.assertIn(token, self.source)
 
