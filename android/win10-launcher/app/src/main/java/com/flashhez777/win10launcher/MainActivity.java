@@ -647,6 +647,9 @@ public final class MainActivity extends Activity {
     }
 
     private void finishLaunch(LauncherCatalog.Entry entry, boolean gameMode, boolean rootApplied) {
+        if (gameMode && preferences().getBoolean(PREF_ROOT_ENABLED, false) && !rootApplied) {
+            toast("Root profile was unavailable; launching without system tuning.");
+        }
         if (gameMode && preferences().getBoolean(PREF_DND_ENABLED, false)) {
             if (!activateDndSession()) {
                 toast("Game will launch without DND. Grant Notification Policy Access in System settings.");
