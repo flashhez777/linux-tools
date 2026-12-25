@@ -128,6 +128,12 @@ Optional AMD/NVIDIA power limits are applied only for PCI devices and watt value
 you explicitly save; the active driver range is validated on every cycle.
 No firmware, MSR, MMIO, debugfs or raw kernel-memory access is used.
 
+Automatic desktop defaults:
+  Color            Neutral SDR baseline; active colord ICC profiles are preserved
+  Power            Performance profile via power-profiles-daemon when safe
+  Video            MPV Standard profile for new configurations; existing choices preserved
+  Wayland          Color output remains compositor/colord managed
+
 Display mode and color profiles restore in the logged-in user session because
 X11 gamma/CTM and Wayland color management are display-server owned. Video and
 game enhancements remain per-application (MPV/GameScope/Mesa launch profiles),
@@ -2365,7 +2371,7 @@ if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ]; then
     sleep 1
   done
 fi
-if [ "${XDG_SESSION_TYPE:-x11}" = "wayland" ]; then
+if [ "\${XDG_SESSION_TYPE:-x11}" = "wayland" ]; then
   printf '[FLASH][RESTORE] Wayland compositor/colord owns display color output; skipping direct gamma LUT writes\\n'
 else
   printf '[FLASH][RESTORE] applying display modes, connector properties and gamma profiles\\n'
