@@ -801,7 +801,11 @@ def _make_virtual_device(source: Any, path: str, mapping: ControllerMapping) -> 
     )
 
 
-def _bridge_group(paths: list[str], stop_event: threading.Event) -> None:
+def _bridge_group(
+    paths: list[str],
+    stop_event: threading.Event,
+    profile_config: dict[str, Any] | None = None,
+) -> None:
     """Bridge every recognized event node for one physical controller as one pad."""
     try:
         from evdev import InputDevice
@@ -826,7 +830,7 @@ def _bridge_group(paths: list[str], stop_event: threading.Event) -> None:
             return
 
         composite = CompositeInputDevice(sources)
-        mapping = ControllerMapping(composite)
+        mapping = ControllerMapping(composite, profile_config=profile_config)
         virtual = _make_virtual_device(sources[0], paths[0], mapping)
 
         # Grab every event node only after the combined output device exists.
@@ -883,7 +887,10 @@ def _bridge_group(paths: list[str], stop_event: threading.Event) -> None:
                 pass
 
 
-def run_service(poll_seconds: float = 0.5) -> None:
+def run_service(
+    poll_seconds: float = 0.5,
+    config_path: str | Path = PROFILE_CONFIG_PATH,
+) -> None:
     """Monitor hot-plugged gamepads and bridge all event nodes per physical HID pad."""
     if os.geteuid() != 0:
         raise RuntimeError("The controller bridge service must run as root; use the provided installer.")
@@ -894,6 +901,7 @@ def run_service(poll_seconds: float = 0.5) -> None:
     except ImportError as exc:
         raise RuntimeError("python3-evdev is missing. Run the FLASH controller bridge installer.") from exc
 
+    profile_config = load_profile_config(config_path)
     stop_event = threading.Event()
     workers: dict[str, threading.Thread] = {}
 
@@ -926,7 +934,7 @@ def run_service(poll_seconds: float = 0.5) -> None:
                 continue
             thread = threading.Thread(
                 target=_bridge_group,
-                args=(paths, stop_event),
+                args=(paths, stop_event, profile_config),
                 name=f"flash-gfn-pad-{len(workers) + 1}",
                 daemon=True,
             )
@@ -943,12 +951,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH Linux evdev-to-uinput canonical Xbox-compatible gamepad bridge")
     parser.add_argument("--list", action="store_true", help="list recognized controllers and the mapping that will be applied")
     parser.add_argument("--service", action="store_true", help="run the privileged hot-plug bridge service")
+    parser.add_argument("--config", default=str(PROFILE_CONFIG_PATH), help="per-controller profile override JSON")
     parser.add_argument("--poll-seconds", type=float, default=0.5, help="hot-plug scan interval (default: 0.5; input is event-driven)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="[FLASH][GAMEPAD] %(levelname)s %(message)s")
     try:
         if args.list:
-            devices = list_gamepads()
+            devices = list_gamepads(args.config)
             if not devices:
                 print("No gamepad-class evdev devices found.")
             for item in devices:
@@ -958,7 +967,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return 0
         if args.service:
-            run_service(args.poll_seconds)
+            run_service(args.poll_seconds, args.config)
             return 0
         parser.print_help()
         return 0
