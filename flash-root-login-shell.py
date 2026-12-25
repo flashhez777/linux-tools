@@ -99,7 +99,7 @@ def _load_state(uid: int) -> dict | None:
         return None
     if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
         raise RuntimeError(f"Unsafe FLASH root-terminal state path: {path}")
-    if info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o022:
+    if info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o022 or not (stat.S_IMODE(info.st_mode) & 0o004):
         raise RuntimeError(f"FLASH root-terminal state is not protected by root ownership: {path}")
     state = json.loads(path.read_text(encoding="utf-8"))
     if (
