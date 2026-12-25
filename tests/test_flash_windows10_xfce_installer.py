@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Regression tests for the one-command FLASH Windows 10 Xfce installer."""
+import os
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+INSTALLER = ROOT / "install-flash-windows10-xfce.sh"
+
+
+class Windows10XfceInstallerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = INSTALLER.read_text(encoding="utf-8")
+
+    def test_installer_help_works_when_piped_to_bash(self):
+        result = subprocess.run(
+            ["bash", "-s", "--", "--help"],
+            input=self.source,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Usage:", result.stdout)
+        self.assertIn("install", result.stdout)
+
+    def test_installer_is_user_scoped_and_rejects_root(self):
+        self.assertIn('(( EUID != 0 ))', self.source)
+        self.assertIn('PROFILE_PATH="${HOME}/.local/bin/flash-oled-dark-mode-kali.sh"', self.source)
+        self.assertNotIn("sudo bash \"$PROFILE_PATH\"", self.source)
+
+    def test_installer_only_accepts_supported_debian_family_hosts(self):
+        self.assertIn("/etc/os-release", self.source)
+        self.assertIn("kali", self.source)
+        self.assertIn("debian", self.source)
+        self.assertIn("ubuntu", self.source)
+        self.assertIn("linuxmint", self.source)
+        self.assertIn("apt-get", self.source)
+
+    def test_installer_installs_only_missing_desktop_dependencies(self):
+        for package in ("xfconf", "xfce4-panel", "libgtk-3-bin", "curl"):
+            self.assertIn(package, self.source)
+        self.assertIn("sudo apt-get update", self.source)
+        self.assertIn("sudo apt-get install -y --no-install-recommends", self.source)
+        self.assertNotIn("apt-get upgrade", self.source)
+        self.assertNotIn("apt-get dist-upgrade", self.source)
+        self.assertNotIn("apt-get autoremove", self.source)
+
+    def test_profile_download_is_https_validated_and_atomically_installed(self):
+        self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh", self.source)
+        self.assertIn("# FLASH_OLED_DARK_MODE_KALI_V1", self.source)
+        self.assertIn("apply_windows10_start_menu() {", self.source)
+        self.assertIn("bash -n", self.source)
+        self.assertIn("mv -f --", self.source)
+        self.assertIn("mktemp", self.source)
+
+    def test_existing_menu_plugins_are_discovered_without_panel_mutation(self):
+        self.assertIn("xfce_menu_plugins() {", self.source)
+        self.assertIn("whiskermenu|applicationsmenu", self.source)
+        self.assertIn("xfce4-whiskermenu-plugin", self.source)
+        for forbidden in (
+            "xfce4-panel --add",
+            "xfce4-panel --restart",
+            "xfconf_array_set",
+            "plugin-ids",
+            "/panels/panel-1",
+        ):
+            self.assertNotIn(forbidden, self.source)
+
+    def test_missing_menu_plugin_package_does_not_add_a_panel_item(self):
+        self.assertIn("No existing Whisker/Applications Menu item was found", self.source)
+        self.assertIn("The Whisker package is installed, but no panel item was created", self.source)
+        self.assertNotIn("--add=whiskermenu", self.source)
+
+    def test_installer_runs_persistent_windows10_xfce_profile_and_checks_start_icon(self):
+        self.assertIn('"$PROFILE_PATH" install --desktop xfce', self.source)
+        self.assertIn("button-icon", self.source)
+        self.assertIn("start-here", self.source)
+        self.assertIn("Start-menu configuration verified", self.source)
+
+    def test_installer_does_not_overwrite_foreign_profile_or_follow_symlink(self):
+        self.assertIn('[[ ! -L "$PROFILE_PATH" ]]', self.source)
+        self.assertIn("Refusing to replace a non-FLASH file", self.source)
+
+    def test_installer_handles_download_failure_and_cleans_temporary_files(self):
+        self.assertIn("Download failed", self.source)
+        self.assertIn("trap cleanup EXIT", self.source)
+        self.assertIn("curl --fail --location", self.source)
+        self.assertIn("--proto '=https'", self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()
