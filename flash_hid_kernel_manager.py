@@ -503,6 +503,17 @@ def _settle_udev() -> None:
         time.sleep(0.25)
 
 
+def _notify_systemd(message: str) -> None:
+    """Send a systemd readiness/status datagram when launched as a notify unit."""
+    address = os.environ.get("NOTIFY_SOCKET")
+    if not address:
+        return
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notifier:
+        notifier.sendto(message.encode("utf-8"), address)
+
+
 def run_service() -> int:
     global STOP
     if os.geteuid() != 0:
@@ -521,6 +532,7 @@ def run_service() -> int:
         signal.signal(signal.SIGINT, stop_handler)
         report = synchronize()
         _print_report(report)
+        _notify_systemd(f"READY=1\nSTATUS=HID manager ready={report['ready']} controllers={report['controller_count']}")
         print("[FLASH][KERNEL][INFO] Monitoring Linux USB/HID/input hot-plug events.", flush=True)
         last_sync = time.monotonic()
 
