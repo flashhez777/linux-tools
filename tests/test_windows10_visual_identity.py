@@ -198,10 +198,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             "start-here",
             "show-button-icon",
             "show-button-title",
-            "Name=Start",
         ):
-            if value == "Name=Start":
-                continue
             self.assertIn(value, self.source)
 
         self.assertIn('button-title" "Start"', self.source)
@@ -247,6 +244,16 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         self.assertIn("target_files", self.source)
         self.assertIn("xfconf_targets", self.source)
         self.assertIn("save_xfconf_backup", self.source)
+
+
+    def test_start_logo_is_the_four_pane_windows_mark(self):
+        start = self.source.index('    start)\\n')
+        end = self.source.index('    ;;', start)
+        artwork = self.source[start:end]
+        for pane in ("M5 10 29 6v23H5z", "M35 5 59 1v28H35z",
+                     "M5 35h24v23L5 54z", "M35 35h24v27l-24-4z"):
+            self.assertIn(pane, artwork)
+
 
 
 if __name__ == "__main__":
