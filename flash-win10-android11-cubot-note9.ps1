@@ -341,6 +341,14 @@ function Install-Windows10Launcher {
     }
     Write-Ok 'Windows 10 launcher APK installed through authorized ADB.'
 
+    # Android 11 requires READ_EXTERNAL_STORAGE to read the current wallpaper for rollback.
+    Invoke-Adb -Arguments @('shell', 'pm', 'grant', $script:LauncherPackage, 'android.permission.READ_EXTERNAL_STORAGE') | Out-Null
+    $wallpaperPermission = (Invoke-Adb -Arguments @('shell', 'pm', 'check-permission', 'android.permission.READ_EXTERNAL_STORAGE', $script:LauncherPackage)).Trim()
+    if ($wallpaperPermission -ne 'granted') {
+        throw "Android did not grant READ_EXTERNAL_STORAGE for wallpaper backup (reported: $wallpaperPermission)."
+    }
+    Write-Ok 'Android 11 wallpaper backup permission granted and verified.'
+
     $homeComponent = Get-PackageHomeActivity -Package $script:LauncherPackage
     if ([string]::IsNullOrWhiteSpace($homeComponent)) {
         throw 'Android could not resolve the FLASH launcher HOME activity component.'
