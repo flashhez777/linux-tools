@@ -26,7 +26,7 @@ Install the FLASH controller bridge. Run as your normal desktop user:
 Uninstall:
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh | bash -s -- --uninstall
 The system service uses a root-only evdev/uinput bridge. It exclusively grabs only
-joystick-class devices and re-emits them as virtual Xbox-compatible controllers.
+Linux gamepad/legacy joystick event nodes, normalizes axes and re-emits them as canonical Xbox-compatible virtual gamepads.
 HELP
         exit 0 ;;
     *) fail "Unknown option: $1" ;;
@@ -101,6 +101,6 @@ sudo systemctl enable --now flash-geforce-now-controller-bridge.service || fail 
 sudo systemctl restart flash-geforce-now-controller-bridge.service || fail "Could not restart the controller bridge after updating its files."
 systemctl is-active --quiet flash-geforce-now-controller-bridge.service || fail "Controller bridge service did not become active; inspect: systemctl status flash-geforce-now-controller-bridge.service"
 
-log "Controller bridge is active. It only forwards joystick-class evdev devices."
-log "Physical gamepads are grabbed exclusively while the service is active and re-presented as virtual Xbox-compatible devices."
+log "Controller bridge is active. It maps Linux gamepad and legacy joystick evdev layouts to canonical virtual Xbox-compatible controls."
+log "Stick ranges, right-stick RX/RY positions, analog triggers, D-pad axes/buttons and extra joystick buttons are normalized/preserved. Input forwarding is event-driven."
 log "Stop/remove it with: bash install-flash-geforce-now-controller-bridge.sh --uninstall"
