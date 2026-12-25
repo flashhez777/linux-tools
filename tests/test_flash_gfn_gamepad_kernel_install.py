@@ -76,5 +76,27 @@ class KernelGamepadInstallerTests(unittest.TestCase):
         self.assertIn('"controllers": {}', TEMPLATE.read_text(encoding="utf-8"))
 
 
+class KernelHIDManagerInstallIntegrationTests(unittest.TestCase):
+    def test_installer_deploys_manager_unit_rules_and_pinned_source_ref(self):
+        root = Path(__file__).resolve().parents[1]
+        script = (root / "install-flash-gfn-gamepad-kernel.sh").read_text(encoding="utf-8")
+        for marker in (
+            "flash_hid_kernel_manager.py",
+            "flash-hid-kernel-manager.service",
+            "71-flash-hid-kernel.rules",
+            "FLASH_GFN_RAW_BASE",
+            "FLASH_GFN_GAMEPAD_REF",
+            "systemctl enable --now",
+            "flash_kernel_gamepad_loaded",
+        ):
+            self.assertIn(marker, script)
+    
+    def test_uninstaller_preserves_manager_when_legacy_uhid_service_remains(self):
+        root = Path(__file__).resolve().parents[1]
+        script = (root / "install-flash-gfn-gamepad-kernel.sh").read_text(encoding="utf-8")
+        self.assertIn("/etc/systemd/system/flash-geforce-now-controller.service", script)
+        self.assertIn("preserve_manager", script)
+
+
 if __name__ == "__main__":
     unittest.main()
