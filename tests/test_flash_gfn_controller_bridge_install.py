@@ -9,6 +9,9 @@ BASE_INSTALLER = ROOT / "install-flash-geforce-now-kali.sh"
 HID_HELPER = ROOT / "flash_gfn_hid_service.py"
 SERVICE = ROOT / "systemd/flash-geforce-now-controller.service"
 UDEV_RULE = ROOT / "udev/72-flash-gfn-hid.rules"
+KERNEL_MANAGER = ROOT / "flash_hid_kernel_manager.py"
+KERNEL_SERVICE = ROOT / "systemd/flash-hid-kernel-manager.service"
+KERNEL_UDEV_RULE = ROOT / "udev/71-flash-hid-kernel.rules"
 
 
 class UnifiedControllerInstallerTests(unittest.TestCase):
@@ -18,6 +21,9 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
         cls.base_installer = BASE_INSTALLER.read_text(encoding="utf-8")
         cls.helper = HID_HELPER.read_text(encoding="utf-8")
         cls.service = SERVICE.read_text(encoding="utf-8")
+        cls.kernel_manager = KERNEL_MANAGER.read_text(encoding="utf-8")
+        cls.kernel_service = KERNEL_SERVICE.read_text(encoding="utf-8")
+        cls.kernel_udev_rule = KERNEL_UDEV_RULE.read_text(encoding="utf-8")
 
     def test_base_installer_enables_unified_hid_service_by_default(self):
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.base_installer)
@@ -116,6 +122,39 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
         self.assertNotIn("mokutil --disable-validation", self.installer.lower())
         self.assertNotIn("module.sig_enforce=0", self.installer.lower())
         self.assertNotIn("mokutil --import", self.installer.lower())
+
+
+    def test_kernel_manager_is_installed_and_loaded_before_the_uhid_bridge(self):
+        for marker in (
+            "flash_hid_kernel_manager.py",
+            "systemd/flash-hid-kernel-manager.service",
+            "udev/71-flash-hid-kernel.rules",
+            'systemctl enable --now "$KERNEL_SERVICE_NAME"',
+            'sudo /usr/bin/python3 "$KERNEL_MANAGER" --status',
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.installer)
+        self.assertIn("FLASH_HID_KERNEL_MANAGER_V1", self.kernel_manager)
+        self.assertIn("REQUIRED_MODULES = (\"uhid\", \"evdev\", \"joydev\")", self.kernel_manager)
+        self.assertIn("VENDOR_MODULES", self.kernel_manager)
+        self.assertIn("NETLINK_KOBJECT_UEVENT", self.kernel_manager)
+        self.assertIn("kernel_driver", self.kernel_manager)
+        self.assertIn("vendor_hex", self.kernel_manager)
+        self.assertNotIn("serial", self.kernel_manager.lower())
+
+    def test_kernel_manager_has_only_module_load_capabilities_and_udev_hotplug_scope(self):
+        self.assertIn("CapabilityBoundingSet=CAP_SYS_MODULE CAP_NET_ADMIN", self.kernel_service)
+        self.assertIn("ProtectKernelModules=no", self.kernel_service)
+        self.assertIn("RestrictAddressFamilies=AF_UNIX AF_NETLINK", self.kernel_service)
+        self.assertIn('ENV{ID_INPUT_JOYSTICK}=="1"', self.kernel_udev_rule)
+        self.assertIn('ENV{SYSTEMD_WANTS}+="flash-hid-kernel-manager.service"', self.kernel_udev_rule)
+        self.assertNotIn("DRIVER=", self.kernel_udev_rule)
+
+    def test_controller_bridge_is_gated_on_kernel_manager_readiness(self):
+        self.assertIn("Requires=flash-hid-kernel-manager.service", self.service)
+        self.assertIn("After=systemd-modules-load.service", self.service)
+        self.assertIn("flash-hid-kernel-manager.service", self.service)
+        self.assertIn("flash_hid_kernel_manager.py --status", self.service)
 
     def test_virtual_hid_acl_is_limited_to_flash_device_nodes(self):
         rules = UDEV_RULE.read_text(encoding="utf-8")

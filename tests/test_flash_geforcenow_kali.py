@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for FLASH GeForce NOW Kali launcher helpers."""
 from pathlib import Path
+import json
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -157,6 +158,66 @@ class ControllerPublicationTests(unittest.TestCase):
             "H: Handlers=event7 js0",
         ))
         self.assertEqual(app.parse_flash_virtual_gamepads(contents), [])
+
+
+
+class KernelHidManagerStatusTests(unittest.TestCase):
+    def write_report(self, path: Path, *, generated_at: int, ready: bool = True):
+        report = {
+            "schema": 1,
+            "manager": "FLASH_HID_KERNEL_MANAGER_V1",
+            "generated_at": generated_at,
+            "ready": ready,
+            "uhid_device": True,
+            "input_handlers": {"evdev": True, "joydev": True},
+            "modules": {"uhid": "loaded", "evdev": "loaded", "joydev": "loaded"},
+            "controller_count": 1,
+            "controllers": [{
+                "name": "Xbox Wireless Controller",
+                "family": "xbox",
+                "bus": "USB",
+                "vendor_hex": "045e",
+                "product_hex": "0b13",
+                "kernel_driver": "xpad",
+            }],
+        }
+        path.write_text(json.dumps(report), encoding="utf-8")
+
+    def test_ready_status_reports_detected_usb_identity_and_bound_kernel_driver(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "status.json"
+            self.write_report(path, generated_at=1000)
+            message = app.controller_kernel_sync_status(path, now=1040)
+        self.assertIn("[FLASH][OK]", message)
+        self.assertIn("045e:0b13", message)
+        self.assertIn("driver=xpad", message)
+        self.assertIn("--device=input", message)
+
+    def test_missing_manager_report_is_explained_without_blocking_launch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "missing.json"
+            message = app.controller_kernel_sync_status(path, now=1040)
+        self.assertIn("no status report", message)
+        self.assertIn("install/repair", message)
+
+    def test_stale_manager_report_is_not_mistaken_for_live_controller_sync(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "status.json"
+            self.write_report(path, generated_at=1000)
+            message = app.controller_kernel_sync_status(path, now=1200)
+        self.assertIn("stale", message)
+        self.assertIn("flash-hid-kernel-manager.service", message)
+
+    def test_missing_kernel_modules_are_reported_as_not_ready(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "status.json"
+            self.write_report(path, generated_at=1000, ready=False)
+            report = json.loads(path.read_text(encoding="utf-8"))
+            report["modules"]["uhid"] = "unavailable"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            message = app.controller_kernel_sync_status(path, now=1010)
+        self.assertIn("not ready", message)
+        self.assertIn("uhid", message)
 
 
 class NativeFlatpakControllerAccessTests(unittest.TestCase):

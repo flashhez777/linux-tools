@@ -84,7 +84,7 @@ flash-geforce-now-kali --remove-native-integration
 
 FLASH uses one controller service backed by Linux's UHID transport. This replaces the earlier two-part design (a custom DKMS input handler plus a separate profile poller). There is one runtime owner for discovery, physical input capture, profile application, virtual-device hotplug and output-report handling.
 
-The service creates a genuine virtual HID-bus device for each accepted physical gamepad. It does not merely create an `input_dev` and label it as USB. Its `UHID_CREATE2` request registers a HID report descriptor with the kernel HID subsystem; subsequent reports travel through `UHID_INPUT2`. Linux HID core parses those reports and publishes normal input devices, including evdev and joydev interfaces used by desktop applications and Chromium. The virtual identity is an Xbox 360-compatible gamepad (`045e:028e`) on the virtual bus (`BUS_VIRTUAL`). The HID descriptor declares two sticks, two analog triggers, the D-pad hat, standard face/shoulder/menu/thumb buttons and four additional paddle buttons.
+The service creates a genuine virtual HID-bus device for each accepted physical gamepad. It does not merely create an `input_dev` and label it as USB. Its `UHID_CREATE2` request registers a HID report descriptor with the kernel HID subsystem; subsequent reports travel through `UHID_INPUT2`. Linux HID core parses those reports and publishes normal input devices, including evdev and joydev interfaces used by desktop applications and Chromium. The virtual identity is an Xbox 360-compatible gamepad (`045e:028e`) on the virtual bus (`BUS_VIRTUAL`). The HID descriptor declares two sticks, two analog triggers, the D-pad hat, standard face/shoulder/menu/thumb buttons and 40 extended button positions.
 
 ### One service and both directions
 
@@ -93,6 +93,35 @@ The controller path is:
 `Physical controller -> Linux native HID/input driver -> evdev -> FLASH service -> /dev/uhid -> Linux HID core -> evdev/joydev -> desktop OS / Chromium / GeForce NOW`
 
 FLASH opens supported physical `/dev/input/event*` nodes, detects the gamepad capabilities and takes an exclusive `EVIOCGRAB`. That prevents the raw physical and FLASH virtual controllers from both delivering duplicate gameplay input to the same application. The service translates physical Linux event codes into the single normalized HID report layout. The virtual device is therefore visible to the OS and GeForce NOW through the normal kernel HID/input stack, not through an app-specific key injection layer.
+
+
+### Linux HID kernel manager and GeForce NOW synchronization
+
+The bridge installer also installs \`flash-hid-kernel-manager.service\`. This is a separate, least-privilege system service that:
+
+- Loads the required \`uhid\`, \`evdev\` and \`joydev\` kernel interfaces, then attempts the available generic USB HID and vendor gamepad modules (\`usbhid\`, \`hid_generic\`, \`xpad\`, \`hid_microsoft\`, \`hid_sony\`, \`hid_playstation\` and \`hid_nintendo\`). An optional driver that is not present for the running kernel is reported as unavailable; it does not make otherwise supported controllers fail.
+- Reads Linux input capabilities from \`/sys/class/input\`, identifies physical controllers by bus, USB vendor/product IDs and name, and resolves the actual bound driver/module from sysfs. It detects Xbox, Sony, Nintendo and generic layouts and ignores the FLASH virtual pad to avoid recursive discovery.
+- Monitors Linux kernel USB/HID/input uevents and refreshes the inventory after hot-plug, driver bind/unbind and input-device changes. It also refreshes the status report periodically.
+- Publishes a current report at \`/run/flash-hid-kernel-manager/status.json\`. The bridge systemd unit requires the manager and checks its readiness before opening physical evdev devices. The GFN launcher reports whether the kernel path is ready and lists identified controller IDs and the bound driver.
+
+Driver selection is still performed by the Linux kernel's USB/HID modalias matching and native driver framework. The manager loads modules by an internal allowlist but never writes a driver override, unbinds a device or forces a driver onto incompatible hardware. It does not build a replacement kernel module. This matters because the USB/HID transport driver (for example \`usbhid\`) and the controller-specific HID driver are distinct layers.
+
+Check manager state and live identification:
+
+\`\`\`bash
+systemctl status flash-hid-kernel-manager.service --no-pager
+sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_hid_kernel_manager.py --status
+journalctl -u flash-hid-kernel-manager.service -b --no-pager
+\`\`\`
+
+The manager status is not a substitute for testing the published virtual pad. Check both layers:
+
+\`\`\`bash
+sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_hid_service.py --list
+grep -A8 -B1 -F 'FLASH GeForce NOW HID Controller' /proc/bus/input/devices
+\`\`\`
+
+A connected physical controller should appear in the manager inventory with its bus and USB IDs, then in the UHID bridge inventory, and finally as a FLASH virtual device with \`event*\` and \`js*\` handlers. The NVIDIA Flatpak retains only the narrow \`--device=input\` permission. A healthy host device does not override NVIDIA client, sandbox, game or account compatibility limitations.
 
 The service also consumes `UHID_OUTPUT` events from the kernel HID transport, so the virtual HID has a defined reverse report channel. The current descriptor's output report is a FLASH vendor-page extension; it is not yet a Linux HID PID force-feedback descriptor and the service does not currently expose `EV_FF` to Chromium. Browser/game vibration and physical rumble forwarding are therefore not claimed as working features in this release.
 
@@ -113,7 +142,10 @@ Inspect the service, connected physical pads and logs:
 ~~~~bash
 bash ~/.local/share/flash-geforce-now-kali/install-flash-geforce-now-controller-bridge.sh --status
 bash ~/.local/share/flash-geforce-now-kali/install-flash-geforce-now-controller-bridge.sh --list
+systemctl status flash-hid-kernel-manager.service
 systemctl status flash-geforce-now-controller.service
+sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_hid_kernel_manager.py --status
+journalctl -u flash-hid-kernel-manager.service -f
 journalctl -u flash-geforce-now-controller.service -f
 /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_hid_service.py --self-test
 ~~~~

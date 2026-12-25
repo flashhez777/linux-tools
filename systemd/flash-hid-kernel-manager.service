@@ -1,0 +1,33 @@
+[Unit]
+Description=FLASH Linux HID kernel module and USB/gamepad identification manager
+Documentation=https://github.com/flashhez777/linux-tools
+After=systemd-udevd.service systemd-modules-load.service
+Wants=systemd-udevd.service
+Before=flash-geforce-now-controller.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_hid_kernel_manager.py --service
+Restart=on-failure
+RestartSec=3
+User=root
+Group=root
+RuntimeDirectory=flash-hid-kernel-manager
+RuntimeDirectoryMode=0755
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=no
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=CAP_SYS_MODULE CAP_NET_ADMIN
+AmbientCapabilities=CAP_SYS_MODULE CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ReadWritePaths=/run/flash-hid-kernel-manager
+
+[Install]
+WantedBy=multi-user.target

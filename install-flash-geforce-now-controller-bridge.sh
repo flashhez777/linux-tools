@@ -11,6 +11,10 @@ MODULE_NAME="flash_gfn_input"
 INSTALL_DIR="/usr/local/lib/flash-geforce-now-kali"
 SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller.service"
 SERVICE_NAME="flash-geforce-now-controller.service"
+KERNEL_MANAGER="$INSTALL_DIR/flash_hid_kernel_manager.py"
+KERNEL_SERVICE_FILE="/etc/systemd/system/flash-hid-kernel-manager.service"
+KERNEL_SERVICE_NAME="flash-hid-kernel-manager.service"
+KERNEL_UDEV_RULE="/etc/udev/rules.d/71-flash-hid-kernel.rules"
 PROFILE_CONFIG_DIR="/etc/flash-geforce-now-controller-bridge"
 PROFILE_CONFIG_FILE="$PROFILE_CONFIG_DIR/profiles.json"
 UDEV_RULE="/etc/udev/rules.d/72-flash-gfn-hid.rules"
@@ -47,6 +51,11 @@ Inspect:
   bash install-flash-geforce-now-controller-bridge.sh --status
   bash install-flash-geforce-now-controller-bridge.sh --list
   bash install-flash-geforce-now-controller-bridge.sh --self-test
+  sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_hid_kernel_manager.py --status
+
+Kernel HID manager:
+  systemctl status flash-hid-kernel-manager.service
+  journalctl -u flash-hid-kernel-manager.service -f
 
 Per-controller preset/mode (use the 16-character ID printed by --list):
   sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_hid_service.py --set-preset PROFILE_ID auto
@@ -62,8 +71,11 @@ publishes the virtual controller to the OS, evdev, joydev and Chromium's
 Gamepad API. Xbox, DualShock 4, DualSense and DualSense Edge family profiles,
 per-controller remaps, analog calibration, hotplug and output reports are
 managed in the same service. Existing profiles.json is preserved.
-The new path uses the kernel UHID interface and does not build a custom module
-or require a matching kernel-header package. Secure Boot settings are untouched.
+A separate privileged kernel manager loads UHID/evdev/joydev and available
+USB HID vendor modules, inventories USB IDs and the actual bound kernel driver,
+and rescans USB/HID/input hot-plug events. Linux modalias matching still selects
+and binds the driver; FLASH never force-binds a device. No custom DKMS module
+or matching kernel-header package is required. Secure Boot settings are untouched.
 HELP
         exit 0 ;;
     *) fail "Unknown option: $1" ;;
@@ -74,6 +86,11 @@ for cmd in sudo systemctl; do command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is
 sudo -v || fail "Administrator authorization was not granted."
 
 if [ "$ACTION" = "status" ]; then
+    printf 'Kernel HID manager service: '
+    systemctl is-active "$KERNEL_SERVICE_NAME" 2>/dev/null || true
+    if [ -x "$KERNEL_MANAGER" ]; then
+        sudo /usr/bin/python3 "$KERNEL_MANAGER" --status || true
+    fi
     printf 'Controller service: '
     systemctl is-active "$SERVICE_NAME" 2>/dev/null || true
     printf 'UHID transport: '
@@ -91,12 +108,15 @@ if [ "$ACTION" = "list" ]; then
 fi
 if [ "$ACTION" = "self-test" ]; then
     [ -x "$HELPER" ] || fail "The unified HID service is not installed."
+    [ -x "$KERNEL_MANAGER" ] || fail "The kernel HID manager is not installed."
+    /usr/bin/python3 "$KERNEL_MANAGER" --self-test
     exec /usr/bin/python3 "$HELPER" --self-test
 fi
 
 if [ "$ACTION" = "uninstall" ]; then
     log "Stopping the unified controller HID service."
     sudo systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
+    sudo systemctl disable --now "$KERNEL_SERVICE_NAME" >/dev/null 2>&1 || true
     sudo systemctl disable --now flash-gfn-input-profiles.service >/dev/null 2>&1 || true
     sudo systemctl disable --now flash-geforce-now-controller-bridge.service >/dev/null 2>&1 || true
     if grep -q "^$MODULE_NAME " /proc/modules 2>/dev/null; then
@@ -105,8 +125,8 @@ if [ "$ACTION" = "uninstall" ]; then
     if command -v dkms >/dev/null 2>&1; then
         sudo dkms remove -m "$DRIVER_NAME" -v "$DRIVER_VERSION" --all >/dev/null 2>&1 || true
     fi
-    sudo rm -f -- "$SERVICE_FILE" "$LEGACY_PROFILE_SERVICE" "$LEGACY_BRIDGE_SERVICE" "$UDEV_RULE" "$LEGACY_UDEV_RULE" "$MODULES_LOAD_FILE" "$LEGACY_MODULES_LOAD_FILE"
-    sudo rm -f -- "$INSTALL_DIR/flash_gfn_input_profiles.py" "$LEGACY_HELPER" "$HELPER"
+    sudo rm -f -- "$SERVICE_FILE" "$KERNEL_SERVICE_FILE" "$LEGACY_PROFILE_SERVICE" "$LEGACY_BRIDGE_SERVICE" "$UDEV_RULE" "$KERNEL_UDEV_RULE" "$LEGACY_UDEV_RULE" "$MODULES_LOAD_FILE" "$LEGACY_MODULES_LOAD_FILE"
+    sudo rm -f -- "$INSTALL_DIR/flash_gfn_input_profiles.py" "$LEGACY_HELPER" "$HELPER" "$KERNEL_MANAGER"
     sudo rm -rf -- "/usr/src/$DRIVER_NAME-$DRIVER_VERSION"
     sudo systemctl daemon-reload
     if command -v udevadm >/dev/null 2>&1; then
@@ -149,14 +169,21 @@ download() {
     [ -s "$destination" ] || fail "Downloaded file is empty: $relative"
 }
 download "flash_gfn_hid_service.py" "$TMP_DIR/flash_gfn_hid_service.py"
+download "flash_hid_kernel_manager.py" "$TMP_DIR/flash_hid_kernel_manager.py"
 download "systemd/flash-geforce-now-controller.service" "$TMP_DIR/flash-geforce-now-controller.service"
+download "systemd/flash-hid-kernel-manager.service" "$TMP_DIR/flash-hid-kernel-manager.service"
+download "udev/71-flash-hid-kernel.rules" "$TMP_DIR/71-flash-hid-kernel.rules"
 download "udev/72-flash-gfn-hid.rules" "$TMP_DIR/72-flash-gfn-hid.rules"
 
 grep -Fq 'FLASH_GFN_UNIFIED_UHID_SERVICE_V1' "$TMP_DIR/flash_gfn_hid_service.py" || fail "Unified HID service identity marker is missing."
-grep -Fq 'flash_gfn_hid_service.py --service' "$TMP_DIR/flash-geforce-now-controller.service" || fail "systemd unit does not start the unified controller service."
+grep -Fq 'FLASH_HID_KERNEL_MANAGER_V1' "$TMP_DIR/flash_hid_kernel_manager.py" || fail "Kernel HID manager identity marker is missing."
+grep -Fq 'flash_hid_kernel_manager.py --service' "$TMP_DIR/flash-hid-kernel-manager.service" || fail "systemd unit does not start the kernel HID manager."
+grep -Fq 'Requires=flash-hid-kernel-manager.service' "$TMP_DIR/flash-geforce-now-controller.service" || fail "Controller bridge does not require the kernel HID manager."
+grep -Fq 'FLASH_HID_KERNEL_MANAGER_UDEV_V1' "$TMP_DIR/71-flash-hid-kernel.rules" || fail "Kernel HID hot-plug udev rule identity marker is missing."
 grep -Fq 'FLASH_GFN_UNIFIED_UHID_V1' "$TMP_DIR/72-flash-gfn-hid.rules" || fail "Virtual HID udev rule identity marker is missing."
-/usr/bin/python3 -m py_compile "$TMP_DIR/flash_gfn_hid_service.py" || fail "Unified HID service failed Python syntax validation."
+/usr/bin/python3 -m py_compile "$TMP_DIR/flash_gfn_hid_service.py" "$TMP_DIR/flash_hid_kernel_manager.py" || fail "HID services failed Python syntax validation."
 /usr/bin/python3 "$TMP_DIR/flash_gfn_hid_service.py" --self-test || fail "Unified HID report self-test failed."
+/usr/bin/python3 "$TMP_DIR/flash_hid_kernel_manager.py" --self-test || fail "Kernel HID manager self-test failed."
 
 # Validate old profile content before changing or stopping the existing input path.
 if [ -e "$PROFILE_CONFIG_FILE" ]; then
@@ -177,6 +204,7 @@ fi
 # Retire the older userspace bridge and DKMS handler first. Running two input
 # owners would duplicate or suppress physical input, so both legacy paths stop.
 sudo systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+sudo systemctl stop "$KERNEL_SERVICE_NAME" >/dev/null 2>&1 || true
 sudo systemctl disable --now flash-gfn-input-profiles.service >/dev/null 2>&1 || true
 sudo systemctl disable --now flash-geforce-now-controller-bridge.service >/dev/null 2>&1 || true
 sudo rm -f -- "$LEGACY_HELPER"
@@ -199,7 +227,10 @@ else
 fi
 
 sudo install -o root -g root -m 0755 "$TMP_DIR/flash_gfn_hid_service.py" "$HELPER"
+sudo install -o root -g root -m 0755 "$TMP_DIR/flash_hid_kernel_manager.py" "$KERNEL_MANAGER"
 sudo install -o root -g root -m 0644 "$TMP_DIR/flash-geforce-now-controller.service" "$SERVICE_FILE"
+sudo install -o root -g root -m 0644 "$TMP_DIR/flash-hid-kernel-manager.service" "$KERNEL_SERVICE_FILE"
+sudo install -o root -g root -m 0644 "$TMP_DIR/71-flash-hid-kernel.rules" "$KERNEL_UDEV_RULE"
 sudo install -o root -g root -m 0644 "$TMP_DIR/72-flash-gfn-hid.rules" "$UDEV_RULE"
 sudo rm -f -- "$LEGACY_UDEV_RULE"
 printf 'uhid\nevdev\njoydev\n' | sudo tee "$MODULES_LOAD_FILE" >/dev/null
@@ -208,11 +239,16 @@ sudo rm -f -- "$LEGACY_PROFILE_SERVICE" "$LEGACY_BRIDGE_SERVICE" "$LEGACY_MODULE
 
 sudo systemctl daemon-reload || fail "systemd daemon-reload failed."
 sudo udevadm control --reload-rules || fail "udev rule reload failed."
+sudo systemctl enable --now "$KERNEL_SERVICE_NAME" || fail "Kernel HID manager could not start."
+systemctl is-active --quiet "$KERNEL_SERVICE_NAME" || fail "Kernel HID manager is not active; inspect journalctl -u $KERNEL_SERVICE_NAME."
+sudo /usr/bin/python3 "$KERNEL_MANAGER" --status >/dev/null || fail "Kernel HID manager is not ready; inspect its status report and kernel configuration."
 sudo systemctl enable --now "$SERVICE_NAME" || fail "Unified controller HID service could not start."
 systemctl is-active --quiet "$SERVICE_NAME" || fail "Unified controller HID service is not active; inspect journalctl -u $SERVICE_NAME."
 grep -Fq 'evdev' /proc/bus/input/handlers 2>/dev/null || fail "Controller HID service started but evdev is missing; the OS cannot enumerate the virtual controller."
 grep -Fq 'joydev' /proc/bus/input/handlers 2>/dev/null || fail "Controller HID service started but joydev is missing; Chromium's Linux Gamepad API mapping may be unavailable."
 
+log "Linux HID kernel manager is active and monitoring USB/HID/input hot-plug events."
+log "USB IDs, controller family and the actual bound kernel driver are inventoried in /run/flash-hid-kernel-manager/status.json."
 log "Unified evdev-to-UHID service is active."
 log "Each physical controller now has one kernel HID device shared by the OS and GeForce NOW."
 log "evdev and joydev are loaded for the OS and Chromium's Linux Gamepad API."
