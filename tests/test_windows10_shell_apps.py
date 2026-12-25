@@ -513,7 +513,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
             "flash-windows10-search.desktop",
             "flash-windows10-task-view.desktop",
             "Exec=flash-start-menu",
-            "Exec=xfce4-appfinder --collapsed",
+            "Exec=flash-start-menu --search",
             "flash-task-view",
             "flash-start-menu",
             "stop_windows10_tint2_taskbar",
