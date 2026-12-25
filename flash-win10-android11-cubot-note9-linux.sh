@@ -199,10 +199,10 @@ set_verified_setting() {
 }
 
 download_launcher() {
-  local apk="$CACHE_ROOT/$APK_NAME"
-  local checksum="$CACHE_ROOT/$APK_NAME.sha256"
+  local apk="$1"
+  local checksum="$apk.sha256"
   local expected actual
-  log "Downloading the FLASH Windows 10 launcher APK..."
+  log "Downloading the FLASH Windows 10 launcher APK..." >&2
   curl -fL --retry 3 --proto '=https' --tlsv1.2 "$APK_URL" -o "$apk"
   curl -fL --retry 3 --proto '=https' --tlsv1.2 "$SHA_URL" -o "$checksum"
   expected="$(awk 'NR==1 {print $1}' "$checksum")"
@@ -210,13 +210,13 @@ download_launcher() {
   actual="$(sha256sum "$apk" | awk '{print $1}')"
   [[ "$(printf '%s' "$actual" | tr '[:upper:]' '[:lower:]')" == \
      "$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')" ]] || die "APK SHA-256 verification failed. Refusing installation."
-  ok "Verified official release APK: $actual"
-  printf '%s' "$apk"
+  ok "Verified official release APK: $actual" >&2
 }
 
 install_launcher() {
   local apk home_result resolved log_output
-  apk="$(download_launcher)"
+  apk="$CACHE_ROOT/$APK_NAME"
+  download_launcher "$apk"
   log "Installing launcher through the authorized ADB transport..."
   adb_cmd install -r "$apk"
   adb_cmd shell pm path "$PACKAGE" | grep -q '^package:' || die "Android Package Manager did not report $PACKAGE installed."
