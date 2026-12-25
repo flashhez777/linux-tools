@@ -4,6 +4,7 @@
  * applications. The module is GPL-3.0-or-later.
  */
 #include <gtk/gtk.h>
+#include <gmodule.h>
 #include <canberra.h>
 #include <string.h>
 
@@ -96,6 +97,10 @@ gtk_module_init (gint *argc,
     g_signal_add_emission_hook (signal_id, 0, flash_on_activated, NULL, NULL);
 
   signal_id = g_signal_lookup ("clicked", GTK_TYPE_BUTTON);
+  if (signal_id != 0)
+    g_signal_add_emission_hook (signal_id, 0, flash_on_activated, NULL, NULL);
+
+  signal_id = g_signal_lookup ("clicked", GTK_TYPE_TOOL_BUTTON);
   if (signal_id != 0)
     g_signal_add_emission_hook (signal_id, 0, flash_on_activated, NULL, NULL);
 
