@@ -366,6 +366,8 @@ target_files() {
     '.local/share/applications/flash-windows10-start.desktop' \
     '.local/share/applications/flash-windows10-search.desktop' \
     '.local/share/applications/flash-windows10-task-view.desktop' \
+    '.local/share/applications/flash-windows10-browser.desktop' \
+    '.local/share/applications/flash-windows10-terminal-pinned.desktop' \
     '.local/share/applications/kali-undercover.desktop' \
     '.local/share/applications/org.kali.kaliundercover.desktop' \
     '.config/mimeapps.list' \
@@ -385,6 +387,7 @@ target_files() {
     '.local/bin/flash-windows10-experience' \
     '.local/bin/flash-windows10-taskbar' \
     '.local/bin/flash-task-view' \
+    '.local/bin/flash-start-menu' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
@@ -3405,7 +3408,7 @@ write_windows10_tint2_taskbar() {
   local task_view_entry="$applications/flash-windows10-task-view.desktop"
   local browser_entry="$applications/flash-windows10-browser.desktop"
   local terminal_entry="$applications/flash-windows10-terminal-pinned.desktop"
-  local start_exec start_tmp wrapper_tmp escaped_wrapper
+  local start_tmp wrapper_tmp escaped_wrapper
   local marker="$WINDOWS10_TINT2_MARKER"
 
   for required in tint2 wmctrl xfce4-appfinder; do
@@ -3567,7 +3570,7 @@ clock_background_id = 0
 clock_font = Segoe UI 9
 clock_font_color = #1F1F1F 100
 clock_tooltip = %A, %d %B %Y
-tooltip_background_id = 4
+tooltip_background_id = 5
 tooltip_font = Segoe UI 9
 time1_format = %H:%M
 time2_format = %d.%m.%Y
@@ -3593,6 +3596,10 @@ rounded = 0
 border_width = 1
 background_color = #FDE7E9 100
 border_color = #C50F1F 100
+rounded = 0
+border_width = 1
+background_color = #FFFFFF 100
+border_color = #B8B8B8 100
 EOF
   chmod 0644 "$start_tmp"
   mv -f -- "$start_tmp" "$config" || {
@@ -3601,7 +3608,7 @@ EOF
     return 0
   }
 
-  wrapper_tmp="$wrapper.flash-new.$"
+  wrapper_tmp="$wrapper.flash-new.$$"
   [[ ! -e "$wrapper_tmp" && ! -L "$wrapper_tmp" ]] || {
     warn "Refusing to overwrite an existing taskbar launcher staging path."
     return 0
@@ -3611,60 +3618,108 @@ EOF
 # FLASH_WINDOWS10_TINT2_SESSION_V1
 set -Eeuo pipefail
 
-config="${HOME}/.config/tint2/flash-windows10.tint2rc"
-pid_file="${XDG_RUNTIME_DIR:-${HOME}/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
-lock_dir="${pid_file}.lock"
+config="\${HOME}/.config/tint2/flash-windows10.tint2rc"
+pid_file="\${XDG_RUNTIME_DIR:-\${HOME}/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
+lock_dir="\${pid_file}.lock"
 
-stop_owned_taskbar() {
-  local old_pid=""
-  if [[ -r "$pid_file" ]]; then
-    read -r old_pid < "$pid_file" || true
-  fi
-  if [[ "$old_pid" =~ ^[0-9]+$ && -r "/proc/$old_pid/cmdline" ]]; then
-    if tr '\0' ' ' < "/proc/$old_pid/cmdline" | grep -Fq -- "$config"; then
-      kill "$old_pid" 2>/dev/null || true
-    fi
-  fi
-  rm -f -- "$pid_file"
+valid_owned_pid() {
+  local candidate="\${1:-}"
+  [[ "\$candidate" =~ ^[0-9]+$ && -r "/proc/\$candidate/cmdline" ]] || return 1
+  kill -0 "\$candidate" 2>/dev/null || return 1
+  tr '\\0' ' ' < "/proc/\$candidate/cmdline" | grep -Fq -- "\$config"
 }
 
-case "${1:-start}" in
+stop_owned_taskbar() {
+  local old_pid="" attempt
+  if [[ -r "\$pid_file" ]]; then
+    read -r old_pid < "\$pid_file" || true
+  fi
+  if valid_owned_pid "\$old_pid"; then
+    kill -TERM "\$old_pid" 2>/dev/null || return 1
+    for attempt in {1..30}; do
+      valid_owned_pid "\$old_pid" || break
+      sleep 0.1
+    done
+    if valid_owned_pid "\$old_pid"; then
+      printf 'Tint2 process %s did not exit after SIGTERM; keeping its PID record.\\n' "\$old_pid" >&2
+      return 1
+    fi
+  fi
+  rm -f -- "\$pid_file"
+}
+
+case "\${1:-start}" in
   stop)
+    mkdir -p -- "\$(dirname "\$pid_file")"
+    for attempt in {1..30}; do
+      if mkdir -m 0700 -- "\$lock_dir" 2>/dev/null; then
+        break
+      fi
+      sleep 0.1
+    done
+    [[ -d "\$lock_dir" ]] || exit 1
+    trap 'rmdir -- "\$lock_dir" 2>/dev/null || true' EXIT
     stop_owned_taskbar
-    exit 0
     ;;
   start)
-    mkdir -p -- "$(dirname "$pid_file")"
-    if ! mkdir -m 0700 -- "$lock_dir" 2>/dev/null; then
+    mkdir -p -- "\$(dirname "\$pid_file")"
+    if ! mkdir -m 0700 -- "\$lock_dir" 2>/dev/null; then
       exit 0
     fi
-    trap 'rmdir -- "$lock_dir" 2>/dev/null || true' EXIT
-    if [[ -r "$pid_file" ]]; then
+    trap 'rmdir -- "\$lock_dir" 2>/dev/null || true' EXIT
+    [[ -r "\$config" ]] || exit 1
+    command -v tint2 >/dev/null 2>&1 || exit 127
+
+    if [[ -r "\$pid_file" ]]; then
       existing_pid=""
-      read -r existing_pid < "$pid_file" || true
-      if [[ "$existing_pid" =~ ^[0-9]+$ && -r "/proc/$existing_pid/cmdline" ]] &&
-         kill -0 "$existing_pid" 2>/dev/null &&
-         tr '\0' ' ' < "/proc/$existing_pid/cmdline" | grep -Fq -- "$config"; then
+      read -r existing_pid < "\$pid_file" || true
+      if valid_owned_pid "\$existing_pid"; then
+        kill -USR1 "\$existing_pid" 2>/dev/null || true
         exit 0
       fi
+      rm -f -- "\$pid_file"
     fi
-    stop_owned_taskbar
-    [[ -r "$config" ]] || exit 1
-    command -v tint2 >/dev/null 2>&1 || exit 127
-    sleep 2
-    if command -v xfce4-panel >/dev/null 2>&1; then
-      xfce4-panel --quit >/dev/null 2>&1 || true
+
+    nohup tint2 -c "\$config" >/dev/null 2>&1 </dev/null &
+    taskbar_pid=\$!
+    started=0
+    for attempt in {1..30}; do
+      if valid_owned_pid "\$taskbar_pid"; then
+        started=1
+        break
+      fi
+      if ! kill -0 "\$taskbar_pid" 2>/dev/null; then
+        break
+      fi
+      sleep 0.1
+    done
+    if (( started == 0 )); then
+      kill "\$taskbar_pid" 2>/dev/null || true
+      wait "\$taskbar_pid" 2>/dev/null || true
+      printf 'Tint2 failed to start with configuration: %s\\n' "\$config" >&2
+      exit 1
     fi
-    nohup tint2 -c "$config" >/dev/null 2>&1 </dev/null &
-    taskbar_pid=$!
-    printf '%s\n' "$taskbar_pid" > "$pid_file"
+
+    pid_tmp="\${pid_file}.tmp.\$\$"
+    printf '%s\\n' "\$taskbar_pid" > "\$pid_tmp"
+    chmod 0600 "\$pid_tmp"
+    mv -f -- "\$pid_tmp" "\$pid_file"
+
+    # Hide XFCE only after the replacement taskbar is confirmed alive.
+    if command -v xfce4-panel >/dev/null 2>&1 && pgrep -x xfce4-panel >/dev/null 2>&1; then
+      if ! xfce4-panel --quit >/dev/null 2>&1; then
+        printf 'Tint2 is running, but XFCE panel shutdown failed.\\n' >&2
+        stop_owned_taskbar
+        exit 1
+      fi
+    fi
     ;;
   *)
-    printf 'Usage: %s [start|stop]\n' "$0" >&2
+    printf 'Usage: %s [start|stop]\\n' "\$0" >&2
     exit 2
     ;;
 esac
-FLASH_TASKBAR_WRAPPEREOF
+FLASH_TASKBAR_WRAPPER
   chmod 0755 "$wrapper_tmp"
   mv -f -- "$wrapper_tmp" "$wrapper" || {
     rm -f -- "$wrapper_tmp"
