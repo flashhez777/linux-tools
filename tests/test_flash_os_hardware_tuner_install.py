@@ -45,7 +45,7 @@ class OsHardwareTunerInstallerTests(unittest.TestCase):
         self.assertIn("Type=oneshot", self.unit)
         self.assertIn("User=root", self.unit)
         self.assertIn("ExecStart=/usr/bin/python3 /usr/local/lib/flash-os-hardware-tuner/flash_os_hardware_tuner.py reconcile", self.unit)
-        self.assertIn("ReadWritePaths=/sys/block /var/lib/flash-os-hardware-tuner", self.unit)
+        self.assertIn("ReadWritePaths=/sys/block /sys/devices /var/lib/flash-os-hardware-tuner", self.unit)
 
     def test_docs_include_install_apply_restore_and_access_boundaries(self):
         content = DOC.read_text(encoding="utf-8")
