@@ -81,7 +81,7 @@ public final class LauncherCatalog {
                 clean.add(value);
             }
         }
-        return String.join("\\n", clean);
+        return String.join("\n", clean);
     }
 
     public static LinkedHashSet<String> togglePackage(
