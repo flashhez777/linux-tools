@@ -847,7 +847,92 @@ def find_chromium_executable() -> str | None:
     return None
 
 
-def launch_flash_browser(url: str = WEB_CLIENT_URL) -> str:
+def parse_display_resolution(output: str) -> tuple[int, int] | None:
+    """Parse the active mode from wlr-randr, KScreen or xrandr output."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    candidates: list[tuple[int, int, bool]] = []
+    for line in lines:
+        match = re.search(r"(?<!\d)(\d{3,5})\s*[xX×]\s*(\d{3,5})(?!\d)", line)
+        if not match:
+            continue
+        width, height = int(match.group(1)), int(match.group(2))
+        if not (320 <= width <= 16384 and 200 <= height <= 16384):
+            continue
+        is_current = bool(re.search(r"\bcurrent\b|\*", line, re.IGNORECASE))
+        candidates.append((width, height, is_current))
+    if not candidates:
+        return None
+    for width, height, is_current in candidates:
+        if is_current:
+            return width, height
+    # xrandr's "Screen 0" current summary is preferred over a mode-list line.
+    for line in lines:
+        if line.startswith("Screen 0:") and "current" in line:
+            match = re.search(r"current\s+(\d{3,5})\s*x\s*(\d{3,5})", line, re.IGNORECASE)
+            if match:
+                return int(match.group(1)), int(match.group(2))
+    return candidates[0][0], candidates[0][1]
+
+
+def detect_display_resolution() -> tuple[int, int]:
+    """Read the current desktop output size without changing display modes."""
+    probes = (
+        ["wlr-randr"],
+        ["kscreen-doctor", "-o"],
+        ["xrandr", "--current"],
+    )
+    for command in probes:
+        if not shutil.which(command[0]):
+            continue
+        try:
+            result = run_command(command, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode == 0:
+            dimensions = parse_display_resolution(result.stdout)
+            if dimensions:
+                return dimensions
+    raise RuntimeError(
+        "Could not detect the active monitor resolution. Install/use wlr-randr, "
+        "kscreen-doctor or xrandr, then retry the Gamescope upscaling launch."
+    )
+
+
+def choose_upscale_render_resolution(output_width: int, output_height: int) -> tuple[int, int]:
+    """Choose a 2/3-size nested render mode while preserving the monitor aspect ratio."""
+    if not (640 <= output_width <= 16384 and 360 <= output_height <= 16384):
+        raise ValueError("The detected monitor resolution is outside the supported Gamescope range.")
+    render_width = max(640, ((output_width * 2 // 3) // 8) * 8)
+    render_height = max(360, ((output_height * 2 // 3) // 8) * 8)
+    if render_width >= output_width or render_height >= output_height:
+        raise ValueError("The current display is too small to benefit from the optional upscaler.")
+    return render_width, render_height
+
+
+def gamescope_upscale_prefix(
+    upscaler_filter: str = "fsr",
+    display_resolution: tuple[int, int] | None = None,
+) -> list[str]:
+    """Build a bounded Gamescope FSR/NIS command prefix for the detected display."""
+    if upscaler_filter not in {"fsr", "nis"}:
+        raise ValueError("Upscaler must be 'fsr' or 'nis'.")
+    gamescope = shutil.which("gamescope")
+    if not gamescope:
+        raise RuntimeError("Gamescope is required for FSR/NIS upscaling. Install it with: sudo apt install gamescope")
+    output_width, output_height = display_resolution or detect_display_resolution()
+    render_width, render_height = choose_upscale_render_resolution(output_width, output_height)
+    return [
+        gamescope,
+        "-w", str(render_width),
+        "-h", str(render_height),
+        "-W", str(output_width),
+        "-H", str(output_height),
+        "-F", upscaler_filter,
+        "-f",
+    ]
+
+
+def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None = None) -> str:
     """Launch a dedicated Chromium app window with its own FLASH-only profile."""
     parsed = urlsplit(url)
     local_gamepad = (
@@ -865,7 +950,11 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL) -> str:
             "FLASH Engine Browser requires Chromium. Run the FLASH installer to install "
             "the dedicated Chromium runtime, or install the Kali package: sudo apt install chromium."
         )
+    if upscaler_filter is not None and upscaler_filter not in {"fsr", "nis"}:
+        raise ValueError("Upscaler must be 'fsr' or 'nis'.")
     profile = BROWSER_PROFILE_DIR
+    if upscaler_filter:
+        profile = BROWSER_PROFILE_DIR.with_name(BROWSER_PROFILE_DIR.name + f"-upscaled-{upscaler_filter}")
     if profile.is_symlink():
         raise RuntimeError(f"Refusing a symbolic link FLASH browser profile: {profile}")
     profile.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -880,6 +969,8 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL) -> str:
         "--disable-extensions",
         "--disable-sync",
     ]
+    if upscaler_filter:
+        command = [*gamescope_upscale_prefix(upscaler_filter), "--", *command]
     subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
@@ -887,6 +978,12 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL) -> str:
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+    if upscaler_filter:
+        return (
+            f"Started FLASH Chromium inside Gamescope {upscaler_filter.upper()} upscaling. "
+            f"The client renders at {render_width}x{render_height} and is scaled to {output_width}x{output_height}. "
+            "This is spatial GPU upscaling, not AI reconstruction; direct browser launch remains available."
+        )
     return (
         "Started FLASH Chromium in a dedicated app window with an isolated profile. "
         "Browser sync and extensions are disabled for this streaming profile; "
@@ -899,10 +996,15 @@ def open_flash_page(url: str) -> str:
     return launch_flash_browser(url)
 
 
-def launch_native() -> str:
+def launch_native(upscaler_filter: str | None = None) -> str:
     if not flatpak_installed():
-        return "The NVIDIA native app is not installed; " + launch_flash_browser(WEB_CLIENT_URL)
-    subprocess.Popen(["flatpak", "run", APP_ID], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return "The NVIDIA native app is not installed; " + launch_flash_browser(WEB_CLIENT_URL, upscaler_filter)
+    command = ["flatpak", "run", APP_ID]
+    if upscaler_filter:
+        command = [*gamescope_upscale_prefix(upscaler_filter), "--", *command]
+    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if upscaler_filter:
+        return f"Started NVIDIA's official GeForce NOW Flatpak inside Gamescope {upscaler_filter.upper()} upscaling."
     return "Started NVIDIA's official GeForce NOW Flatpak."
 
 
@@ -1037,6 +1139,8 @@ class FlashApp:
         actions = [
             ("Launch FLASH Engine Browser", lambda: self._open_flash_browser()),
             ("Launch NVIDIA native app", self._launch_native),
+            ("Launch browser + FSR upscaling", lambda: self._open_flash_browser(upscaler_filter="fsr")),
+            ("Launch native app + FSR upscaling", lambda: self._launch_native(upscaler_filter="fsr")),
             ("Install / repair official app", lambda: self._background(install_official_client, "Install")),
             ("Network diagnostics", lambda: self._background(lambda: format_network_report(network_diagnostics()), "Network test")),
             ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
@@ -1095,15 +1199,15 @@ class FlashApp:
             self._write(f"[{kind.upper()}] {value}")
         self.root.after(120, self._drain_events)
 
-    def _open_flash_browser(self) -> None:
+    def _open_flash_browser(self, upscaler_filter: str | None = None) -> None:
         try:
-            self._write("[OK] " + launch_flash_browser())
+            self._write("[OK] " + launch_flash_browser(upscaler_filter=upscaler_filter))
         except Exception as exc:
             self._write(f"[ERROR] FLASH browser: {exc}")
 
-    def _launch_native(self) -> None:
+    def _launch_native(self, upscaler_filter: str | None = None) -> None:
         try:
-            message = launch_native()
+            message = launch_native(upscaler_filter=upscaler_filter)
             self._write(f"[OK] {message}")
         except Exception as exc:
             self._write(f"[ERROR] {exc}")
@@ -1151,6 +1255,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--launch", action="store_true", help="launch the official NVIDIA Flatpak client, falling back to FLASH Chromium")
     parser.add_argument("--web", action="store_true", help="open GeForce NOW in the dedicated FLASH Chromium browser")
     parser.add_argument("--browser", action="store_true", help="launch the dedicated FLASH Chromium browser")
+    parser.add_argument("--upscaled-browser", action="store_true", help="launch FLASH Chromium inside Gamescope FSR/NIS upscaling")
+    parser.add_argument("--upscaled-native", action="store_true", help="launch the NVIDIA Flatpak inside Gamescope FSR/NIS upscaling")
+    parser.add_argument("--upscaler", choices=("fsr", "nis"), default=None, help="Gamescope spatial upscaler for --upscaled-browser/--upscaled-native (default: fsr)")
     parser.add_argument("--install-native", action="store_true", help="install/update the official NVIDIA Flatpak for this user")
     parser.add_argument("--network-test", action="store_true", help="run network diagnostics")
     parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
@@ -1182,6 +1289,10 @@ def main(argv: list[str] | None = None) -> int:
             print(launch_native())
         if args.web or args.browser:
             print(launch_flash_browser(WEB_CLIENT_URL))
+        if args.upscaled_browser:
+            print(launch_flash_browser(WEB_CLIENT_URL, args.upscaler or "fsr"))
+        if args.upscaled_native:
+            print(launch_native(args.upscaler or "fsr"))
         if args.install_qos_scheduler or args.remove_qos_scheduler:
             print(run_qos_installer(uninstall=args.remove_qos_scheduler))
         if args.qos_status:
