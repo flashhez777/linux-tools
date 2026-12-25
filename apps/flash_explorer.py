@@ -204,6 +204,7 @@ class FileExplorerWindow(Gtk.Window):
         )
         self.tree = Gtk.TreeView(model=self.model)
         self.tree.set_headers_visible(True)
+        self.tree.get_selection().set_mode(Gtk.SelectionMode.MULTIPLE)
         self.tree.set_rules_hint(True)
         self.tree.set_enable_search(True)
         self.tree.set_search_column(1)
