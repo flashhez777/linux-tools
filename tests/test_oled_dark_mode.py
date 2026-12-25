@@ -174,6 +174,10 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("data-flash-windows10-light-oled-release", self.source)
         self.assertIn("restore_xfconf", self.source)
 
+    def test_xfconf_array_restore_uses_supported_force_array_option(self):
+        self.assertIn("--create --force-array", self.source)
+        self.assertNotIn("--array", self.source)
+
     def test_xfce_panel_configuration_is_preserved_and_legacy_restore_remains(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
         end = self.source.index("\n}\n", start)
@@ -317,7 +321,7 @@ if "-l" in args or "--list" in args:
             print(entry_prop)
 elif "--reset" in args or "-r" in args:
     entries.pop(key, None)
-elif "--array" in args or "-a" in args:
+elif "--force-array" in args or "-a" in args:
     if key not in entries and "--create" not in args and "-n" not in args:
         sys.exit(1)
     values = []
@@ -344,7 +348,7 @@ else:
     else:
         print(value)
 
-if "--reset" in args or "-r" in args or "--set" in args or "-s" in args or "--array" in args or "-a" in args:
+if "--reset" in args or "-r" in args or "--set" in args or "-s" in args or "--force-array" in args or "-a" in args:
     store.write_text("".join(
         f"{c}|{p}|{kind}|{value}\\n"
         for (c, p), (kind, value) in sorted(entries.items())
