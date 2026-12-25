@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FLASH Elliot Desktop Widgets 3.2 — Windows 10 Undercover-compatible HUD.
+# FLASH Elliot Desktop Widgets 3.3.0 — Windows 10 Undercover-compatible HUD.
 set -Eeuo pipefail
 
 APP_NAME='FLASH Elliot Desktop Widgets'
@@ -742,14 +742,19 @@ PY
 remove_user_xfce_shortcut() {
   local home="$1"
   python3 - "$home/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml" \
-    "$home/.local/bin/flash-elliot-mini-chat --toggle" <<'PY'
+    "$home/.local/bin/flash-elliot-mini-chat --toggle" "$home" <<'PY'
 import os
 import stat
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-path, command = sys.argv[1], sys.argv[2]
+path, command, home = sys.argv[1], sys.argv[2], os.path.abspath(sys.argv[3])
+parent = os.path.abspath(os.path.dirname(path))
+while parent.startswith(home + os.sep):
+    if os.path.islink(parent):
+        raise SystemExit(0)
+    parent = os.path.dirname(parent)
 if os.path.islink(path) or not os.path.isfile(path):
     raise SystemExit(0)
 try:
@@ -805,6 +810,18 @@ safe_remove_user_path() {
   fi
 }
 
+
+safe_remove_user_temp_files() {
+  local home="$1" directory="$2" prefix="$3" parent
+  [[ "$directory" == "$home/"* && -d "$directory" && ! -L "$directory" ]] || return 0
+  parent="$(dirname -- "$directory")"
+  while [[ "$parent" == "$home/"* ]]; do
+    [[ ! -L "$parent" ]] || return 0
+    parent="$(dirname -- "$parent")"
+  done
+  find "$directory" -maxdepth 1 -type f -name "$prefix*" -delete
+}
+
 uninstall_user_home() {
   local username="$1" uid="$2" home="$3" bus="/run/user/$2/bus" current_shortcut expected_shortcut
   [[ -d "$home" && ! -L "$home" ]] || { warn "Skipping unavailable or symlinked home: $home"; return 0; }
@@ -846,6 +863,9 @@ uninstall_user_home() {
   safe_remove_user_path "$home" "$home/.config/systemd/user/flash-elliot-packet-monitor.service" file
   safe_remove_user_path "$home" "$home/.config/systemd/user/default.target.wants/flash-elliot-widget-cache.service" file
   safe_remove_user_path "$home" "$home/.config/systemd/user/default.target.wants/flash-elliot-packet-monitor.service" file
+  safe_remove_user_temp_files "$home" "$home/.config/systemd/user" ".flash-cache."
+  safe_remove_user_temp_files "$home" "$home/.config/autostart" ".flash-elliot-widgets."
+  safe_remove_user_temp_files "$home" "$home/.config/xfce4/xfconf/xfce-perchannel-xml" ".flash-elliot-shortcut."
   log "Removed FLASH Elliot widgets and app files for $username ($home)."
 }
 
@@ -902,7 +922,7 @@ uninstall_widgets() {
       source_path="$(readlink -f -- "$0")"
       [[ -f "$source_path" ]] || fail 'Cannot locate installer source for privileged all-users cleanup.'
       sudo -v || fail 'Administrator authentication failed; no all-users cleanup was performed.'
-      sudo -- "$source_path" uninstall --all-users --purge
+      sudo bash "$source_path" uninstall --all-users --purge
       return $?
     fi
     uninstall_all_users
