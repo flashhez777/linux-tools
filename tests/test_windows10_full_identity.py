@@ -12,7 +12,7 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE = ROOT / "flash-oled-dark-mode-kali.sh"
+PROFILE = ROOT / "flash-windows10-light-oled-legacy.sh"
 SOUND_GENERATOR = ROOT / "assets" / "generate_flash_windows10_sounds.py"
 THUNAR_MODULE = ROOT / "assets" / "flash_thunar_sound.c"
 
