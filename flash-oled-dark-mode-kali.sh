@@ -166,6 +166,7 @@ Desktop selection:
 
 Design language:
   Windows 10 icons: FLASH-authored Metro-style icons for apps, folders, devices, MIME types, actions and status; no Kali icon-theme inheritance.
+  Start logo: four white Windows panes on a solid Windows blue (#0078D7) tile; all existing Start-menu aliases are regenerated on every apply.
   Sounds: local Windows 10 Media WAVs mapped into the FLASH XDG sound theme; startup plays at login.
   Thunar: GTK activation/navigation sound hook is scoped to Thunar and requires a new Xfce login.
   Windows-style cursor: 24px.
@@ -190,8 +191,9 @@ Commands:
   performance enable      Install or update the adaptive performance service.
   performance status      Show service and hardware-tuner status.
   performance restore     Stop the service and restore its managed system settings.
-  restore                 Restore the original theme and prior FLASH-managed appearance settings.
-  repair                  Restore the saved pre-FLASH UI, then re-apply Windows 10 Light OLED.
+  restore                 Explicitly restore the original theme and prior FLASH-managed appearance settings.
+  repair                  Explicitly restore the saved pre-FLASH UI, then re-apply Windows 10 Light OLED.
+  install/apply           Preserve the active FLASH profile and first-run backup; never auto-restore user settings.
   uninstall               Restore the theme and remove its CLI/autostart entry.
   status                  Show theme and performance service status.
 
