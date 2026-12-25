@@ -49,9 +49,9 @@ The current core script already pins [Win10OS Cursors](https://github.com/yeyush
 | Settings | Category hub that opens the host's available native configuration tools |
 | Run | GTK dialog, argv parsing, XDG history, and no shell evaluation |
 | Snipping Tool | Region/window/full-screen UI over an installed native screenshot backend |
-| Clipboard history | Optional Xfce Clipman user-session autostart and Win+V binding when its history command exists |
+| Clipboard history | Package-managed Xfce Clipman session autostart and Win+V binding when its history command exists; no duplicate FLASH autostart is written |
 | Window/task navigation | Xfwm4 bindings for snap, maximize, switch windows, show desktop and workspace navigation |
-| Auto-start | XDG autostart for FLASH profile and optional Clipman, never a new service running as root |
+| Auto-start | XDG autostart for the FLASH profile; Clipman uses the autostart shipped by its distro package, never a duplicate FLASH process or a new root service |
 | Rollback | First-run file snapshots plus an ownership-aware Xfconf shortcut journal |
 
 ## Safety and compatibility boundaries
