@@ -17,7 +17,7 @@ WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
 WINDOWS10_CURSOR_SOURCE_COMMIT="79d13bb90eb9346a40a2da5a1f5cb24cb919f256"
 WINDOWS10_CURSOR_SOURCE_URL="https://codeload.github.com/yeyushengfan258/Win10OS-cursors/tar.gz/${WINDOWS10_CURSOR_SOURCE_COMMIT}"
-THUNAR_SOUND_MODULE_SOURCE_COMMIT="a9b66294e352e89a3ba04ee5146e3f4a48d26f81"
+THUNAR_SOUND_MODULE_SOURCE_COMMIT="ed22f92485ea55af08741a69ec7336c1b38a4572"
 THUNAR_SOUND_MODULE_SOURCE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/${THUNAR_SOUND_MODULE_SOURCE_COMMIT}/assets/flash_thunar_sound.c"
 THUNAR_SOUND_MODULE="$HOME/.local/lib/gtk-3.0/modules/libflash-thunar-sound.so"
 WINDOWS10_SOUND_THEME="FLASH-Windows10"
@@ -786,7 +786,7 @@ restore_xfconf_arrays() {
           arguments+=(--type "$type" --set "$value")
         done <<< "$decoded"
         if [[ -n "$decoded" ]]; then
-          xfconf-query -c "$channel" -p "$property" "${arguments[@]}" --array >/dev/null ||
+          xfconf-query -c "$channel" -p "$property" --create --force-array "${arguments[@]}" >/dev/null ||
             warn "Could not restore Xfconf array $channel:$property."
         else
           xfconf-query -c "$channel" -p "$property" --reset >/dev/null 2>&1 || true
@@ -872,7 +872,7 @@ write_windows10_svg_icon() {
   local target="$1" kind="$2" artwork
   case "$kind" in
     start)
-      artwork='<g fill="#0078D7"><path d="M5 10 29 6v23H5z"/><path d="M35 5 59 1v28H35z"/><path d="M5 35h24v23L5 54z"/><path d="M35 35h24v27l-24-4z"/></g>'
+      artwork='<rect x="3" y="3" width="58" height="58" rx="5" fill="#0078D7"/><g fill="#FFFFFF"><path d="M10 15 29 12v17H10z"/><path d="M34 11 54 8v21H34z"/><path d="M10 34h19v18l-19-3z"/><path d="M34 34h20v22l-20-3z"/></g>'
       ;;
     folder|folder-open)
       artwork='<path d="M4 13a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v27a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#F4B400"/><path d="M4 21h56v25a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#FFD65A"/><path d="M4 21h56" stroke="#E09A00" stroke-width="2"/>'
@@ -2943,10 +2943,10 @@ install_windows10_shell_apps() {
     "flash_winver.py|FLASH_WINDOWS10_WINVER_V1"
     "flash_dwm.py|FLASH_WINDOWS10_DWM_CONTROL_V1"
     "flash_media_player.py|FLASH_WINDOWS10_MEDIA_PLAYER_V1"
-    "flash_photo_viewer.py|FLASH_WINDOWS10_PHOTO_VIEWER_V1",
-    "flash_windows10_settings.py|FLASH_WINDOWS10_SETTINGS_CENTER_V1",
-    "flash_windows10_run.py|FLASH_WINDOWS10_RUN_DIALOG_V1",
-    "flash_windows10_snipping_tool.py|FLASH_WINDOWS10_SNIPPING_TOOL_V1",
+    "flash_photo_viewer.py|FLASH_WINDOWS10_PHOTO_VIEWER_V1"
+    "flash_windows10_settings.py|FLASH_WINDOWS10_SETTINGS_CENTER_V1"
+    "flash_windows10_run.py|FLASH_WINDOWS10_RUN_DIALOG_V1"
+    "flash_windows10_snipping_tool.py|FLASH_WINDOWS10_SNIPPING_TOOL_V1"
     "flash_windows10_shortcuts.py|FLASH_WINDOWS10_SHORTCUT_MANAGER_V1"
   )
 
@@ -4480,22 +4480,10 @@ remove_autostart() {
   rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
 }
 
-restore_legacy_profile_if_detected() {
-  [[ -f "$MANIFEST" ]] || return 0
-  local file
-  for file in "$HOME/.config/gtk-3.0/gtk.css" "$HOME/.config/gtk-4.0/gtk.css" "$HOME/.gtkrc-2.0"; do
-    [[ -f "$file" && ! -L "$file" ]] || continue
-    if grep -Eq 'FLASH Elliot Workstation V3|flash-oled-spin|#00E5C0|#60A5FA|#003A42' "$file"; then
-      warn "Legacy neon FLASH styling detected; restoring the saved first-run settings before applying Windows 10 Light OLED."
-      extend_file_backup_manifest
-      restore_theme
-      return 0
-    fi
-  done
-}
-
 apply_theme() {
-  restore_legacy_profile_if_detected
+  # Applying or upgrading the appearance must never restore the pre-FLASH
+  # snapshot. Preserve the first-run backup and update only FLASH-managed
+  # files/settings; an explicit "restore" or "repair" command owns rollback.
   create_backup
   choose_fonts
   write_windows10_icon_theme
@@ -4758,10 +4746,11 @@ main() {
       check_user
       check_os
       if [[ "$command" == "install" && -f "$MANIFEST" ]]; then
-        # Upgrade from a previous FLASH build by restoring the user's first-run
-        # snapshot before applying the new managed style blocks.
+        # Extend (never replace) the user's first-run snapshot before upgrading.
+        # Installation keeps the active white/blue profile in place; rollback is
+        # available only through the explicit restore/repair commands.
         extend_file_backup_manifest
-        restore_theme
+        info "Existing first-run backup preserved; installation will not restore or reset user settings."
       fi
       set_motion_profile
       apply_theme
