@@ -186,6 +186,49 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         cls.source = SOURCE.read_text(encoding="utf-8")
         cls.installer = INSTALLER.read_text(encoding="utf-8")
 
+    def test_joydev_button_order_matches_chromium_xinput_style_mapper(self):
+        start = self.source.index("static void flash_setup_virtual_capabilities")
+        end = self.source.index("static void flash_free_state", start)
+        capabilities = self.source[start:end]
+        ordered = (
+            "BTN_SOUTH", "BTN_EAST", "BTN_WEST", "BTN_NORTH",
+            "BTN_TL", "BTN_TR", "BTN_SELECT", "BTN_START",
+            "BTN_MODE", "BTN_THUMBL", "BTN_THUMBR",
+        )
+        offsets = [capabilities.index(f"input_set_capability(virtual, EV_KEY, {name})")
+                   for name in ordered]
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertNotIn("BTN_TL2", capabilities)
+        self.assertNotIn("BTN_TR2", capabilities)
+        self.assertNotIn("BTN_DPAD_UP", capabilities)
+        self.assertNotIn("BTN_DPAD_DOWN", capabilities)
+        self.assertNotIn("BTN_DPAD_LEFT", capabilities)
+        self.assertNotIn("BTN_DPAD_RIGHT", capabilities)
+        for marker in ("ABS_X", "ABS_Y", "ABS_Z", "ABS_RX", "ABS_RY", "ABS_RZ", "ABS_HAT0X", "ABS_HAT0Y"):
+            self.assertIn(f"input_set_abs_params(virtual, {marker}", capabilities)
+
+    def test_digital_dpad_is_synthesized_as_hat_axes_without_shifting_joydev_buttons(self):
+        self.assertIn("static bool flash_is_dpad_button", self.source)
+        self.assertIn("static void flash_report_dpad_button", self.source)
+        self.assertIn("input_report_abs(state->virtual, ABS_HAT0X", self.source)
+        self.assertIn("input_report_abs(state->virtual, ABS_HAT0Y", self.source)
+        self.assertIn("state->dpad_state", self.source)
+        self.assertIn("flash_has_axis(state->source, ABS_HAT0X)", self.source)
+
+    def test_chromium_linux_joydev_is_loaded_and_persisted_by_installer(self):
+        self.assertIn('sudo modprobe joydev', self.installer)
+        self.assertIn('printf \'%s\\n%s\\n\' "$MODULE_NAME" "joydev"', self.installer)
+        self.assertIn("CONFIG_INPUT_JOYDEV", self.installer)
+        self.assertIn("grep -Fq 'joydev' /proc/bus/input/handlers", self.installer)
+
+    def test_active_desktop_seat_gets_access_to_event_and_joydev_nodes(self):
+        rules = UDEV_RULE.read_text(encoding="utf-8")
+        self.assertIn('KERNEL=="event*"', rules)
+        self.assertIn('KERNEL=="js*"', rules)
+        self.assertGreaterEqual(rules.count('TAG+="uaccess"'), 2)
+        self.assertNotIn('GROUP="input"', rules)
+        self.assertNotIn('MODE="0666"', rules)
+
     def test_is_a_dedicated_linux_input_handler_with_a_virtual_gamepad(self):
         for marker in (
             "struct input_handler",
