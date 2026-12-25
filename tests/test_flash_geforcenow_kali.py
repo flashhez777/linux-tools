@@ -121,6 +121,37 @@ class SafeTuningTests(unittest.TestCase):
                 privileged.assert_called_once_with(["dev", "wlan0", "set", "power_save", "off"])
                 self.assertIn("increases power use", message)
 
+
+    def test_wifi_tuning_is_idempotent_when_flash_already_disabled_power_save(self):
+        with tempfile.TemporaryDirectory() as temp:
+            backup = Path(temp) / "wifi.json"
+            backup.write_text('{"interface": "wlan0", "original_power_save": "on"}', encoding="utf-8")
+            with patch.object(app, "WIFI_STATE_FILE", backup), \
+                 patch.object(app, "detect_default_interface", return_value={"interface": "wlan0"}), \
+                 patch.object(app, "is_wireless", return_value=True), \
+                 patch.object(app, "current_wifi_power_save", return_value="off"), \
+                 patch.object(app, "_privileged_iw") as privileged:
+                message = app.apply_wifi_low_latency()
+
+        privileged.assert_not_called()
+        self.assertIn("already disabled by FLASH", message)
+        self.assertEqual(__import__("json").loads(backup.read_text())["original_power_save"], "on")
+
+    def test_wifi_tuning_reuses_backup_when_power_save_was_reenabled_manually(self):
+        with tempfile.TemporaryDirectory() as temp:
+            backup = Path(temp) / "wifi.json"
+            backup.write_text('{"interface": "wlan0", "original_power_save": "on"}', encoding="utf-8")
+            with patch.object(app, "WIFI_STATE_FILE", backup), \
+                 patch.object(app, "detect_default_interface", return_value={"interface": "wlan0"}), \
+                 patch.object(app, "is_wireless", return_value=True), \
+                 patch.object(app, "current_wifi_power_save", return_value="on"), \
+                 patch.object(app, "_privileged_iw", return_value=type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()) as privileged:
+                message = app.apply_wifi_low_latency()
+
+        privileged.assert_called_once_with(["dev", "wlan0", "set", "power_save", "off"])
+        self.assertIn("Disabled Wi-Fi power save", message)
+        self.assertEqual(__import__("json").loads(backup.read_text())["original_power_save"], "on")
+
     def test_freedesktop_runtime_metadata_is_parsed_from_nvidia_app_manifest(self):
         metadata = "[Application]\nruntime=org.freedesktop.Platform/x86_64/26.08\n"
         self.assertEqual(
@@ -331,6 +362,18 @@ class NetworkQualityDiagnosticsTests(unittest.TestCase):
 
 
 
+
+
+    def test_network_optimizer_skips_reinstall_when_adaptive_qos_is_already_active(self):
+        with patch.object(app, "detect_default_interface", return_value={"interface": "eth0"}), \
+             patch.object(app, "is_wireless", return_value=False), \
+             patch.object(app, "qos_scheduler_is_active", return_value=True), \
+             patch.object(app, "run_qos_installer") as qos:
+            report = app.apply_network_optimizations()
+
+        qos.assert_not_called()
+        self.assertIn("already active", report)
+        self.assertIn("skipped a redundant reinstall", report)
 
 
 class GamescopeUpscalingTests(unittest.TestCase):
