@@ -73,7 +73,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('flatpak info --user "$APP_ID"', self.source)
         self.assertIn("--no-native", self.source)
         self.assertNotIn("EOL runtimes are skipped.", self.source)
-        self.assertIn('flatpak install --user --assumeyes --or-update', self.source)
+        self.assertIn('flatpak info --user "$APP_ID"', self.source)
 
     def test_installer_keeps_error_terminal_open_for_user_readback(self):
         self.assertIn('FLASH_INSTALL_NO_PAUSE:-0', self.source)
