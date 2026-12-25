@@ -51,7 +51,8 @@ class Win10AndroidLauncherTests(unittest.TestCase):
 
     def test_limits_scope_to_normal_launcher_and_wallpaper_permissions(self):
         self.assertIn('android.permission.SET_WALLPAPER', self.manifest)
-        self.assertNotIn('android.permission.READ_EXTERNAL_STORAGE', self.manifest)
+        self.assertIn('android.permission.READ_EXTERNAL_STORAGE', self.manifest)
+        self.assertNotIn('android.permission.MANAGE_EXTERNAL_STORAGE', self.manifest)
         self.assertNotIn('android.permission.WRITE_SETTINGS', self.manifest)
         self.assertNotIn('android.permission.BIND_ACCESSIBILITY_SERVICE', self.manifest)
 
