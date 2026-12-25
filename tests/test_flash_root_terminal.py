@@ -95,6 +95,12 @@ class UniversalRootTerminalTests(unittest.TestCase):
         self.assertNotIn("xfce4-terminal", self.installer)
         self.assertNotIn("NOPASSWD", self.installer)
 
+    def test_previous_user_local_command_is_migrated_without_overwriting_custom_files(self):
+        self.assertIn("_migrate_legacy_command", self.cli)
+        self.assertIn('INSTALL_ID = "FLASH_ROOT_TERMINAL_V1"', self.cli)
+        self.assertIn("FLASH_ROOT_TERMINAL_COMMAND_V2", self.cli)
+        self.assertIn('exec /usr/local/bin/flash-root-terminal "$@"', self.cli)
+
     def test_shell_installer_parses(self):
         result = subprocess.run(
             ["bash", "-n", str(INSTALLER)], text=True, capture_output=True
