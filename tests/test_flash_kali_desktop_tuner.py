@@ -101,6 +101,105 @@ class MotionAndCompositorProfileTests(unittest.TestCase):
         self.assertEqual(MODULE.xfconf_motion_profile("reduced")["/Gtk/CursorBlink"], ("false", "bool"))
         self.assertEqual(MODULE.kde_animation_factor("reduced"), "0")
 
+    def test_full_picom_profile_animates_window_open_close_minimize_restore_and_geometry(self):
+        config = MODULE.picom_animation_config("full", animation_scripts=True, backend="xrender")
+        for value in (
+            "backend = \"xrender\";",
+            "vsync = true;",
+            "fading = true;",
+            "triggers = [ \"open\" ];",
+            "triggers = [ \"close\" ];",
+            "triggers = [ \"show\" ];",
+            "triggers = [ \"hide\" ];",
+            "triggers = [ \"geometry\" ];",
+            "preset = \"appear\";",
+            "preset = \"disappear\";",
+            "preset = \"slide-in\";",
+            "preset = \"slide-out\";",
+            "preset = \"geometry-change\";",
+        ):
+            self.assertIn(value, config)
+
+    def test_legacy_picom_profile_keeps_fade_animations_without_unsupported_scripts(self):
+        config = MODULE.picom_animation_config("full", animation_scripts=False, backend="xrender")
+        self.assertIn("fading = true;", config)
+        self.assertIn("fade-in-step", config)
+        self.assertIn("fade-out-step", config)
+        self.assertNotIn("animations =", config)
+
+    def test_balanced_profile_uses_fades_without_experimental_geometry_scripts(self):
+        config = MODULE.picom_animation_config("balanced", animation_scripts=True, backend="xrender")
+        self.assertIn("fading = true;", config)
+        self.assertNotIn("animations =", config)
+
+    def test_reduced_motion_profile_does_not_enable_compositor_animations(self):
+        config = MODULE.picom_animation_config("reduced", animation_scripts=True, backend="xrender")
+        self.assertIn("fading = false;", config)
+        self.assertNotIn("animations =", config)
+
+    def test_glx_backend_is_selected_only_when_opengl_33_is_available(self):
+        self.assertTrue(MODULE.opengl_version_supports_glx("4.6 (Compatibility Profile)"))
+        self.assertTrue(MODULE.opengl_version_supports_glx("3.3 Mesa 24.0"))
+        self.assertFalse(MODULE.opengl_version_supports_glx("3.2 Mesa 20.0"))
+        self.assertFalse(MODULE.opengl_version_supports_glx("OpenGL ES 3.2"))
+        self.assertFalse(MODULE.opengl_version_supports_glx("unknown"))
+
+    def test_autostart_wrapper_uses_animation_only_entrypoint_and_is_marked(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            wrapper = root / "bin/flash-kali-desktop-animations-autostart"
+            desktop = root / "config/autostart/flash-kali-desktop-animations.desktop"
+            with (
+                patch.object(MODULE, "ANIMATION_AUTOSTART_WRAPPER", wrapper),
+                patch.object(MODULE, "ANIMATION_AUTOSTART_FILE", desktop),
+                patch.object(MODULE, "SCRIPT_PATH", root / "share/flash-kali-desktop-tuner.py"),
+            ):
+                messages = MODULE.install_animation_autostart()
+            self.assertTrue(wrapper.is_file())
+            self.assertTrue(desktop.is_file())
+            self.assertIn(MODULE.ANIMATION_AUTOSTART_MARKER, wrapper.read_text(encoding="utf-8"))
+            self.assertIn("animations apply", wrapper.read_text(encoding="utf-8"))
+            self.assertIn(MODULE.ANIMATION_AUTOSTART_MARKER, desktop.read_text(encoding="utf-8"))
+            self.assertTrue(wrapper.stat().st_mode & 0o111)
+            self.assertTrue(any("installed" in item.lower() for item in messages))
+
+    def test_autostart_preserves_unmanaged_desktop_entry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            wrapper = root / "bin/flash-kali-desktop-animations-autostart"
+            desktop = root / "config/autostart/flash-kali-desktop-animations.desktop"
+            desktop.parent.mkdir(parents=True)
+            desktop.write_text("[Desktop Entry]\\nName=User Startup\\n", encoding="utf-8")
+            with (
+                patch.object(MODULE, "ANIMATION_AUTOSTART_WRAPPER", wrapper),
+                patch.object(MODULE, "ANIMATION_AUTOSTART_FILE", desktop),
+                patch.object(MODULE, "SCRIPT_PATH", root / "desktop-tuner.py"),
+            ):
+                messages = MODULE.install_animation_autostart()
+            self.assertEqual(desktop.read_text(encoding="utf-8"), "[Desktop Entry]\\nName=User Startup\\n")
+            self.assertTrue(any("not FLASH-managed" in item for item in messages))
+
+    def test_xfce_animation_engine_skips_wayland_and_non_xfce_desktops(self):
+        with (
+            patch.dict(MODULE.os.environ, {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}, clear=True),
+            patch.object(MODULE, "detect_desktop", return_value="xfce"),
+            patch.object(MODULE.shutil, "which", return_value="/usr/bin/picom"),
+            patch.object(MODULE, "run") as run_mock,
+        ):
+            messages = MODULE.apply_desktop_animation_engine("xfce", "full", MODULE.load_state())
+        run_mock.assert_not_called()
+        self.assertTrue(any("X11" in item or "Wayland" in item for item in messages))
+
+        with (
+            patch.dict(MODULE.os.environ, {"DISPLAY": ":0"}, clear=True),
+            patch.object(MODULE, "detect_desktop", return_value="plasma"),
+            patch.object(MODULE.shutil, "which", return_value="/usr/bin/picom"),
+            patch.object(MODULE, "run") as run_mock,
+        ):
+            messages = MODULE.apply_desktop_animation_engine("plasma", "full", MODULE.load_state())
+        run_mock.assert_not_called()
+        self.assertTrue(any("native" in item.lower() for item in messages))
+
     def test_xfwm_profile_uses_native_vblank_auto_and_compositing(self):
         profile = MODULE.xfwm_profile("auto")
         self.assertEqual(profile["/general/vblank_mode"], ("auto", "string"))
