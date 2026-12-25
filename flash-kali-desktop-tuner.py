@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -1200,6 +1201,17 @@ def apply_profile(args: argparse.Namespace) -> int:
     else:
         print("Unknown desktop session; no window-manager/compositor settings were forced.")
 
+    if args.motion == "reduced":
+        print("\n".join(stop_desktop_animation_engine(state)))
+        print("\n".join(remove_animation_autostart()))
+    else:
+        animation_messages = apply_desktop_animation_engine(desktop, args.motion, state)
+        print("\n".join(animation_messages))
+        managed_pid = _read_managed_picom_pid()
+        if desktop == "xfce" and managed_pid is not None and _pid_is_flash_picom(managed_pid):
+            print("\n".join(install_animation_autostart()))
+        print("Native desktop animations remain controlled by the active desktop environment.")
+
     print("\n".join(apply_oled_appearance(args.motion)))
     if args.motion == "reduced":
         print("\n".join(restore_animated_wallpaper()))
@@ -1298,12 +1310,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     apply_parser.add_argument("--file-manager", choices=("auto", "thunar", "nautilus", "nemo", "dolphin", "none"), default="auto")
     apply_parser.add_argument("--motion", choices=("full", "balanced", "reduced", "normal"), default="full")
     apply_parser.add_argument("--vblank", choices=("auto", "glx", "xpresent", "off"), default="auto")
+    animation_parser = sub.add_parser("animations", help="Apply, restore, or inspect persistent desktop motion/compositor effects")
+    animation_parser.add_argument("action", choices=("apply", "restore", "status"), nargs="?", default="status")
+    animation_parser.add_argument("--quiet", action="store_true")
     sub.add_parser("restore", help="Restore only unchanged FLASH-managed desktop preferences")
     sub.add_parser("repair", help="Restore saved settings and reapply Fallen Angelcore Mono")
     args = parser.parse_args(argv)
     command = args.command or "status"
     if command == "apply":
         return apply_profile(args)
+    if command == "animations":
+        if os.geteuid() == 0:
+            print("Run as your logged-in Kali desktop user, not with sudo.", file=sys.stderr)
+            return 2
+        state = load_state()
+        if args.action == "apply":
+            desktop = detect_desktop()
+            messages = apply_desktop_animation_engine(desktop, "full", state)
+            pid = _read_managed_picom_pid()
+            if desktop == "xfce" and pid is not None and _pid_is_flash_picom(pid):
+                messages.extend(install_animation_autostart())
+        elif args.action == "restore":
+            messages = stop_desktop_animation_engine(state)
+            messages.extend(remove_animation_autostart())
+        else:
+            messages = desktop_animation_status()
+        save_state(state)
+        if not args.quiet:
+            print("\n".join(messages))
+        return 0
     if command == "restore":
         return restore(args)
     if command == "repair":
