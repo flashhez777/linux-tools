@@ -460,8 +460,12 @@ static void flash_report_axis(struct flash_gfn_state *state,
 		return;
 	}
 
-	if (invert)
-		result = -result;
+	if (invert) {
+		if (kind == FLASH_AXIS_TRIGGER)
+			result = 255 - result;
+		else
+			result = -result;
+	}
 
 	if (target == ABS_HAT0X || target == ABS_HAT0Y)
 		result = clamp_t(int, result, -1, 1);
