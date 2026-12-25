@@ -191,7 +191,7 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         end = self.source.index("static void flash_free_state", start)
         capabilities = self.source[start:end]
         ordered = (
-            "BTN_SOUTH", "BTN_EAST", "BTN_WEST", "BTN_NORTH",
+            "BTN_SOUTH", "BTN_EAST", "BTN_NORTH", "BTN_WEST",
             "BTN_TL", "BTN_TR", "BTN_SELECT", "BTN_START",
             "BTN_MODE", "BTN_THUMBL", "BTN_THUMBR",
         )
@@ -204,8 +204,9 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertNotIn("BTN_DPAD_DOWN", capabilities)
         self.assertNotIn("BTN_DPAD_LEFT", capabilities)
         self.assertNotIn("BTN_DPAD_RIGHT", capabilities)
-        for marker in ("ABS_X", "ABS_Y", "ABS_Z", "ABS_RX", "ABS_RY", "ABS_RZ", "ABS_HAT0X", "ABS_HAT0Y"):
-            self.assertIn(f"input_set_abs_params(virtual, {marker}", capabilities)
+        axis_order = ("ABS_X", "ABS_Y", "ABS_Z", "ABS_RX", "ABS_RY", "ABS_RZ", "ABS_HAT0X", "ABS_HAT0Y")
+        axis_offsets = [capabilities.index(f"input_set_abs_params(virtual, {name}") for name in axis_order]
+        self.assertEqual(axis_offsets, sorted(axis_offsets))
 
     def test_digital_dpad_is_synthesized_as_hat_axes_without_shifting_joydev_buttons(self):
         self.assertIn("static bool flash_is_dpad_button", self.source)
