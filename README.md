@@ -797,7 +797,7 @@ The profile remains reversible:
 
 The Xfce profile installs the FLASH-authored `FLASH-Windows10-Light` SVG icon theme, selects it as the active user icon theme, and uses the same icons in the six native Windows 10-style desktop applications. It covers the standard Freedesktop icon contexts: applications, categories, devices, MIME/file types, places, actions and status. The set includes Windows-style Start, Explorer/Thunar, Task Manager, Settings, browser, calculator, Office-like document, folders, This PC, drives, USB, network, printer, camera, battery, Bluetooth, audio, update and security icons. Its index inherits only generic `hicolor`, not Kali's default Adwaita/Numix icon theme. Unmatched application-specific icon names use generic `hicolor` fallback; applications that embed absolute image paths can still retain their own artwork.
 
-**Original Windows sound files are not included in the repository.** The installer searches for a locally mounted Windows `Windows/Media` folder and imports valid WAV files into `~/.local/share/sounds/FLASH-Windows10`. When the Windows partition is mounted somewhere else, give the path explicitly and reapply the profile:
+**Original Windows sound files are not included in the repository.** The installer searches for a locally mounted Windows `Windows/Media` folder and imports every valid WAV file into `~/.local/share/sounds/FLASH-Windows10`: common startup/navigation/notification events receive standard desktop event IDs, and every other WAV is retained under a normalized filename-based event ID. When the Windows partition is mounted somewhere else, give the path explicitly and reapply the profile:
 
 ```bash
 FLASH_WINDOWS_MEDIA_DIR="/mnt/windows/Windows/Media" \
