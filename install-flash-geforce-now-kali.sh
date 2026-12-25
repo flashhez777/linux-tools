@@ -55,11 +55,13 @@ Options:
 
 The installer creates a desktop shortcut, installs one unified controller service
 that creates real kernel HID devices through UHID by default, and installs NVIDIA's native Flatpak
-only when its published Freedesktop runtime is still supported. If the native app is present,
+using the exact Freedesktop runtime declared by NVIDIA's published manifest. A runtime
+past its upstream EOL date is still attempted when NVIDIA's app currently requires it,
+with a warning rather than a silent skip. If the native app is present,
 its own desktop-menu entry is routed through FLASH's reversible network tuning
 and direct native-client launch. Gamescope FSR/NIS is opt-in, not part of the
 default path. The original NVIDIA export is preserved; uninstall
-restores any prior user override. EOL runtimes are skipped.
+restores any prior user override. Native installation is verified after Flatpak reports success.
 The controller service exclusively grabs each supported physical gamepad and publishes one
 normalized virtual HID device to the OS and Chromium. It uses the kernel UHID transport,
 so matching kernel headers and a DKMS build are not required. Use --no-controller-bridge to skip it.
