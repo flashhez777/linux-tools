@@ -1168,6 +1168,18 @@ install_headless_components() {
   else
     info "Preserving the existing MPV profile: $current_video_profile"
   fi
+  current_video_profile="$(PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-video 2>/dev/null || true)"
+  case "$current_video_profile" in
+    Standard|Cinema|Vivid|Low-light|Natural)
+      info "Verified persistent MPV video profile: $current_video_profile"
+      ;;
+    invalid-or-not-configured)
+      warn "MPV contains invalid FLASH profile markers; no existing video settings were overwritten."
+      ;;
+    *)
+      warn "No verified FLASH MPV video profile is active."
+      ;;
+  esac
   info "Headless color, display, MPV/video, GPU telemetry, gaming and kernel policy modules installed."
 }
 
@@ -2193,7 +2205,71 @@ EOF
   info "Saved display mode profile for $output to $DISPLAY_MODE_CONFIG_DIR/$output.conf"
 }
 
+has_active_colord_display_profile() {
+  command -v colormgr >/dev/null 2>&1 || return 1
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 - "${TARGET_OUTPUT:-}" <<'PY' >/dev/null 2>&1
+import re
+import subprocess
+import sys
+
+target_output = sys.argv[1]
+try:
+    listing = subprocess.run(
+        ["colormgr", "get-devices"],
+        text=True, capture_output=True, timeout=8, check=False,
+    )
+except (OSError, subprocess.SubprocessError):
+    raise SystemExit(1)
+if listing.returncode != 0:
+    raise SystemExit(1)
+
+for block in re.split(r"\n\s*\n", listing.stdout.strip()):
+    fields = {}
+    metadata = {}
+    for line in block.splitlines():
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        key, value = key.strip(), value.strip()
+        if key.casefold() == "metadata" and "=" in value:
+            meta_key, meta_value = value.split("=", 1)
+            metadata[meta_key.strip()] = meta_value.strip()
+        else:
+            fields[key.casefold().replace(" ", "_")] = value
+    if fields.get("kind", "").casefold() != "display":
+        continue
+    output = metadata.get("XRANDR_name", "")
+    if target_output and output != target_output:
+        continue
+    device_id = fields.get("device_id", "")
+    if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,512}", device_id):
+        continue
+    try:
+        default_profile = subprocess.run(
+            ["colormgr", "device-get-default-profile", device_id],
+            text=True, capture_output=True, timeout=8, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        continue
+    if default_profile.returncode == 0 and default_profile.stdout.strip():
+        raise SystemExit(0)
+
+raise SystemExit(1)
+PY
+}
+
 apply_current() {
+  if has_active_colord_display_profile; then
+    if (( ! QUIET )); then
+      if [[ -n "$TARGET_OUTPUT" ]]; then
+        info "Preserving the active colord ICC profile for $TARGET_OUTPUT; FLASH will not overwrite its calibrated gamma LUT."
+      else
+        info "At least one display has an active colord ICC profile; preserving calibrated display LUTs instead of applying an unmeasured global correction."
+      fi
+    fi
+    return 0
+  fi
   ensure_helper
   local -a output_args=()
   [[ -z "$TARGET_OUTPUT" ]] || output_args+=("$TARGET_OUTPUT")
@@ -2232,6 +2308,28 @@ apply_saved_output_colors() {
   TARGET_OUTPUT=""
   BRIGHTNESS="$saved_brightness"; CONTRAST="$saved_contrast"; GAMMA="$saved_gamma"
   RED="$saved_red"; GREEN="$saved_green"; BLUE="$saved_blue"
+}
+
+initialize_default_color_tuning() {
+  if [[ ! -f "$CONFIG_FILE" ]]; then
+    load_config
+    save_config
+    info "Created the FLASH neutral SDR color baseline (identity gamma, neutral RGB/contrast)."
+  else
+    info "Preserving the existing FLASH display color settings."
+  fi
+
+  if [[ "${XDG_SESSION_TYPE:-}" == "wayland" ]]; then
+    info "Wayland color output remains compositor/colord-managed; existing ICC profiles are preserved."
+  elif [[ -n "${DISPLAY:-}" ]]; then
+    if "$INSTALLED_SCRIPT" apply --backend auto --quiet; then
+      info "Applied saved display modes and safe color settings in the active X11 session."
+    else
+      warn "Immediate display color application was unavailable; the login restore remains enabled."
+    fi
+  else
+    info "Display color settings are saved for the next graphical login."
+  fi
 }
 
 write_autostart() {
@@ -2411,9 +2509,10 @@ main() {
       install_kernel_privileged_helper
       install_kms_ctm_helper
       install_autotune_service
-      if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
+      initialize_default_color_tuning
       write_autostart
-      info "FLASH headless installation complete. Saved color settings restore at desktop login."
+      info "FLASH automatic color, system power and Standard video tuning is configured."
+      info "Saved color settings restore at graphical login; MPV applies its profile on next launch."
       info "Root Auto-Tune service: systemctl status ${SYSTEMD_AUTOTUNE_UNIT_NAME}$(id -un).service"
       info "CLI: $INSTALLED_SCRIPT autotune show | set-profile PROFILE"
       ;;
