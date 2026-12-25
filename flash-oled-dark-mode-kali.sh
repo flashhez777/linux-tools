@@ -4889,9 +4889,16 @@ status() {
     printf '  Thunar navigation sound module: %s\n' "$( [[ -f "$THUNAR_SOUND_MODULE" ]] && echo installed || echo unavailable )"
     printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
     if [[ "$(detect_desktop)" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
-      printf '  Windows 10 taskbar: bottom / full width / 40px target; panel plug-in inventory and order retained\n'
-      printf '  Extra Xfce panels: auto-hide target\n'
-      printf '  Desktop identity: This PC / Recycle Bin shortcuts; Linux Home/File System/Trash desktop labels hidden\n'
+      printf '  Windows 10 taskbar target: bottom / full width / 40px; extra panels auto-hidden\n'
+      local panel_id panel_position panel_length panel_size panel_autohide
+      while IFS= read -r panel_id; do
+        panel_position="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/position" 2>/dev/null || printf 'unknown')"
+        panel_length="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/length" 2>/dev/null || printf 'unknown')"
+        panel_size="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/size" 2>/dev/null || printf 'unknown')"
+        panel_autohide="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/autohide-behavior" 2>/dev/null || printf 'unknown')"
+        printf '  Xfce panel %s: position=%s length=%s size=%s autohide=%s\\n' "$panel_id" "$panel_position" "$panel_length" "$panel_size" "$panel_autohide"
+      done < <(xfce_panel_ids)
+      printf '  Desktop identity: This PC / Recycle Bin shortcuts; Linux Home/File System/Trash desktop labels hidden\\n'
     fi
   else
     printf '  Theme backup: not created\n'
