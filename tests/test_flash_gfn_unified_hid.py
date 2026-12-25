@@ -144,11 +144,11 @@ class StandardGamepadMappingTests(unittest.TestCase):
         controller.keys = {hid.BTN_NORTH}  # Triangle / top face button -> Y (index 3).
         self.assertEqual(unpack_report(controller.report_bytes())[0], 1 << 3)
 
-    def test_generic_hid_event_codes_keep_the_linux_xinput_button_order(self):
+    def test_generic_hid_positional_face_buttons_are_normalized_to_xinput_order(self):
         controller = make_controller("generic")
-        controller.keys = {hid.BTN_NORTH}
+        controller.keys = {hid.BTN_WEST}  # Physical left/X -> X (index 2).
         self.assertEqual(unpack_report(controller.report_bytes())[0], 1 << 2)
-        controller.keys = {hid.BTN_WEST}
+        controller.keys = {hid.BTN_NORTH}  # Physical top/Y -> Y (index 3).
         self.assertEqual(unpack_report(controller.report_bytes())[0], 1 << 3)
 
     def test_per_controller_button_map_overrides_family_default(self):

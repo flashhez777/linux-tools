@@ -488,12 +488,12 @@ class Controller:
         explicit = active_profile["button_map"].get(code)
         if explicit is not None:
             return explicit
-        # Linux's generic gamepad mapping is positional: NORTH is the top
-        # button and WEST is the left button. The Xbox-compatible browser
-        # layout expects X on its third (left) button and Y on its fourth
-        # (top) button. xpad is the exception: it reports Xbox X/Y using
-        # BTN_X/BTN_Y aliases (NORTH/WEST), so preserve it unchanged.
-        if self.family in ("dualshock4", "dualsense", "dualsense-edge"):
+        # Linux's generic HID gamepad mapping is positional: NORTH is the
+        # top button and WEST is the left button. The browser-facing XInput
+        # order expects X (left) before Y (top), so swap these codes for Sony
+        # and generic HID devices. xpad is the exception: it already reports
+        # physical Xbox X/Y using BTN_NORTH/BTN_WEST aliases, so preserve it.
+        if self.family != "xbox":
             if code == BTN_NORTH:
                 return BTN_WEST
             if code == BTN_WEST:
