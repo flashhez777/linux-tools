@@ -52,6 +52,53 @@ CSS_TRANSITION_DURATION=220ms
 CSS_SPIN_DURATION=1.2s
 CSS_PULSE_DURATION=900ms
 
+
+github_auth_token() {
+  local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+  if [[ -z "$token" ]] && command -v gh >/dev/null 2>&1; then
+    token="$(gh auth token 2>/dev/null || true)"
+  fi
+  printf '%s' "$token"
+}
+
+download_flash_repo_file() {
+  local path="$1" ref="$2" destination="$3" token api_url raw_url
+  token="$(github_auth_token)"
+  api_url="https://api.github.com/repos/flashhez777/linux-tools/contents/$path?ref=$ref"
+  raw_url="https://raw.githubusercontent.com/flashhez777/linux-tools/$ref/$path"
+
+  if [[ -n "$token" ]]; then
+    if command -v curl >/dev/null 2>&1; then
+      curl --fail --location --silent --show-error --retry 3 \
+        --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
+        -H "Authorization: Bearer $token" \
+        -H 'Accept: application/vnd.github.raw+json' \
+        -H 'X-GitHub-Api-Version: 2022-11-28' \
+        "$api_url" -o "$destination"
+    elif command -v wget >/dev/null 2>&1; then
+      wget --https-only --tries=3 --timeout=45 \
+        --header="Authorization: Bearer $token" \
+        --header='Accept: application/vnd.github.raw+json' \
+        -O "$destination" "$api_url"
+    else
+      return 1
+    fi
+    return $?
+  fi
+
+  # Keep unauthenticated downloads for public forks; this repository itself
+  # is private, so its raw URLs need GH_TOKEN/GITHUB_TOKEN or gh auth login.
+  if command -v curl >/dev/null 2>&1; then
+    curl --fail --location --silent --show-error --retry 3 \
+      --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
+      -H 'Cache-Control: no-cache' "$raw_url" -o "$destination"
+  elif command -v wget >/dev/null 2>&1; then
+    wget --https-only --tries=3 --timeout=45 -O "$destination" "$raw_url"
+  else
+    return 1
+  fi
+}
+
 info() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
 error() { printf '[FLASH][ERROR] %s\n' "$*" >&2; }
@@ -1369,22 +1416,8 @@ write_windows10_thunar_sound_module() {
   source="$temporary/flash_thunar_sound.c"
   output="$temporary/libflash-thunar-sound.so"
 
-  if command -v curl >/dev/null 2>&1; then
-    curl --fail --location --silent --show-error --retry 3 \
-      --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2 \
-      -H 'Cache-Control: no-cache' "$THUNAR_SOUND_MODULE_SOURCE_URL" -o "$source" || {
-        warn "Could not download the FLASH Thunar sound module source."
-        rm -rf -- "$temporary"
-        return 0
-      }
-  elif command -v wget >/dev/null 2>&1; then
-    wget --https-only --tries=3 --timeout=30 -O "$source" "$THUNAR_SOUND_MODULE_SOURCE_URL" || {
-      warn "Could not download the FLASH Thunar sound module source."
-      rm -rf -- "$temporary"
-      return 0
-    }
-  else
-    warn "curl or wget is unavailable; Thunar navigation sound module was not built."
+  if ! download_flash_repo_file "assets/flash_thunar_sound.c" "$THUNAR_SOUND_MODULE_SOURCE_COMMIT" "$source"; then
+    warn "Could not download the FLASH Thunar sound module source. Authenticate to the private repository with gh auth login or GH_TOKEN."
     rm -rf -- "$temporary"
     return 0
   fi
@@ -2665,20 +2698,9 @@ install_windows10_shell_apps() {
       continue
     fi
 
-    if command -v curl >/dev/null 2>&1; then
-      curl --fail --location --silent --show-error --retry 3 \
-        --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 \
-        -H 'Cache-Control: no-cache' "$WINDOWS10_APPS_BASE_URL/$filename" \
-        -o "$temporary/$filename" || {
-          warn "Could not download $filename; other shell applications will still be processed."
-          continue
-        }
-    else
-      wget --https-only --tries=3 --timeout=45 \
-        -O "$temporary/$filename" "$WINDOWS10_APPS_BASE_URL/$filename" || {
-          warn "Could not download $filename; other shell applications will still be processed."
-          continue
-        }
+    if ! download_flash_repo_file "apps/$filename" "main" "$temporary/$filename"; then
+      warn "Could not download $filename from the private FLASH repository; authenticate with gh auth login or GH_TOKEN."
+      continue
     fi
 
     if ! grep -Fq "$marker" "$temporary/$filename" ||
@@ -4016,14 +4038,7 @@ apply_desktop_specific() {
 
 download_performance_installer() {
   local destination="$1"
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --retry 3 --connect-timeout 10 --max-time 180 --proto '=https' --tlsv1.2 "$PERFORMANCE_INSTALLER_URL" -o "$destination" || return 1
-  elif command -v wget >/dev/null 2>&1; then
-    wget --https-only --tries=3 --timeout=30 -O "$destination" "$PERFORMANCE_INSTALLER_URL" || return 1
-  else
-    error "Performance setup needs curl or wget; install one and rerun."
-    return 1
-  fi
+  download_flash_repo_file "flash-performance-tuner-install.sh" "main" "$destination" || return 1
   [[ -s "$destination" ]] || return 1
   grep -Fqx '# FLASH_PERFORMANCE_TUNER_INSTALLER_V1' "$destination" || {
     error "Downloaded performance installer identity check failed."
