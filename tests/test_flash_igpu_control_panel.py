@@ -48,6 +48,18 @@ class FlashIGPUHeadlessInstallerTests(unittest.TestCase):
         self.assertIn("max-performance", self.launcher)
         self.assertIn("flash-intel-autotune@", self.launcher)
 
+    def test_installer_automatically_configures_color_power_and_video_defaults(self):
+        for token in (
+            "initialize_default_color_tuning",
+            "has_active_colord_display_profile",
+            "install_optional_power_profiles_daemon",
+            "power-profiles-daemon.service",
+            "configure-video --profile Standard",
+            "configure --profile max-performance --interval 30",
+            "MPV applies its profile on next launch",
+        ):
+            self.assertIn(token, self.launcher)
+
     def test_user_display_and_video_profiles_are_managed_outside_the_root_kernel_policy(self):
         for token in ("write_autostart", "apply --backend auto --quiet",
                       "XDG_SESSION_TYPE", "configure-video",
