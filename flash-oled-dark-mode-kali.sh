@@ -1043,7 +1043,7 @@ write_windows10_svg_icon() {
     start)
       # Original Windows 10 taskbar mark: four white perspective panes on a
       # transparent surface. The blue square is not part of the taskbar glyph.
-      artwork='<g fill="#FFFFFF"><path d="M4 13 28 9v20H4z"/><path d="M34 8 60 4v25H34z"/><path d="M4 35h24v20L4 51z"/><path d="M34 35h26v25l-26-5z"/></g>'
+      artwork='<g fill="#1F1F1F"><path d="M4 13 28 9v20H4z"/><path d="M34 8 60 4v25H34z"/><path d="M4 35h24v20L4 51z"/><path d="M34 35h26v25l-26-5z"/></g>'
       ;;
     folder|folder-open)
       artwork='<path d="M4 13a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v27a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#F4B400"/><path d="M4 21h56v25a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#FFD65A"/><path d="M4 21h56" stroke="#E09A00" stroke-width="2"/>'
