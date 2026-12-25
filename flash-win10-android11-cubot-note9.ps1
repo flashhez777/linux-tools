@@ -2,8 +2,8 @@
 param(
     [ValidateSet('Apply', 'Status', 'Restore', 'Launcher')]
     [string]$Mode = 'Apply',
-    [string]$Serial = '',
-    )
+    [string]$Serial = ''
+)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
