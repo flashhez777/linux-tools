@@ -99,6 +99,7 @@ download() {
 }
 
 download "flash_vain_viewer.py"
+download "flash_vain_viewer_modern.py"
 download "flash_vain_viewer_core.py"
 download "flash_vain_viewer_kernel.py"
 download "flash_vain_viewer_profiles.py"
@@ -118,6 +119,7 @@ install -m 0644 "$TMP_DIR/flash_vain_viewer_advanced.py" "$APP_DIR/flash_vain_vi
 install -m 0644 "$TMP_DIR/flash_vain_hardware_access.py" "$APP_DIR/flash_vain_hardware_access.py"
 install -m 0644 "$TMP_DIR/flash_vain_safe_controls.py" "$APP_DIR/flash_vain_safe_controls.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer.py" "$APP_DIR/flash_vain_viewer.py"
+install -m 0644 "$TMP_DIR/flash_vain_viewer_modern.py" "$APP_DIR/flash_vain_viewer_modern.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer_root.py" "$HELPER_DIR/root-helper.py"
 
 # Build the independent, fixed-allowlist read-only MSR telemetry module with
@@ -172,7 +174,7 @@ fi
 cat > "$BIN" <<'LAUNCHER'
 #!/usr/bin/env bash
 set -e
-exec /usr/bin/python3 /opt/flash-vain-viewer/flash_vain_viewer.py "$@"
+exec /usr/bin/python3 /opt/flash-vain-viewer/flash_vain_viewer_modern.py "$@"
 LAUNCHER
 chmod 0755 "$BIN"
 
@@ -233,6 +235,7 @@ fi
 log "Checking Python syntax."
 /usr/bin/python3 -m py_compile \
   "$APP_DIR/flash_vain_viewer.py" \
+  "$APP_DIR/flash_vain_viewer_modern.py" \
   "$APP_DIR/flash_vain_viewer_core.py" \
   "$APP_DIR/flash_vain_viewer_kernel.py" \
   "$APP_DIR/flash_vain_viewer_profiles.py" \
@@ -251,7 +254,7 @@ printf 'Launch from the application menu or run:\n'
 printf '  flash-vain-viewer\n\n'
 printf 'Desktop shortcut: FLASH VAIN Viewer.desktop (for the invoking user)\n\n'
 printf 'The main GUI runs unprivileged; fixed hardware probes request administrator authentication only when needed.\n'
-printf 'Expanded HWiNFO-style sensors, GPU-Z identity/VRAM/PCIe, CPU-Z/CPUID and read-only SMART inventory are enabled where drivers expose them.\n'
+printf 'Modern searchable hardware explorer, live sensor sampling, USB/HID/input inventory, GPU-Z identity/VRAM/PCIe, CPU-Z/CPUID and read-only SMART data are enabled where drivers expose them.\n'
 printf 'Available standard MSR and SPD EEPROM telemetry modules are configured for automatic boot loading.\n'
 printf 'The optional flash_vain_ro DKMS module is auto-loaded only when it builds, passes kernel module policy and loads successfully.\n'
 printf 'The application does not configure startup services or persistent kernel parameters.\n'
