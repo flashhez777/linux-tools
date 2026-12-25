@@ -94,6 +94,33 @@ class FlashVentoyInstallerTests(unittest.TestCase):
         self.assertNotRegex(source, r"\b(?:mkfs|wipefs|dd)\b")
         self.assertNotIn("/dev/sd", source)
 
+    @unittest.skipUnless(os.geteuid() == 0, "root context required to test the root-terminal handoff")
+    def test_root_default_terminal_hands_off_to_resolved_desktop_account(self):
+        account = subprocess.run(["getent", "passwd", "nobody"], capture_output=True, text=True)
+        if account.returncode != 0:
+            self.skipTest("the nobody test account is unavailable")
+        uid = account.stdout.split(":", 3)[2]
+        env = os.environ.copy()
+        env.update({"SUDO_UID": uid, "SUDO_USER": "nobody", "HOME": "/root"})
+        result = subprocess.run(
+            ["bash", str(INSTALLER), "status"], capture_output=True, text=True, env=env
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Root-default terminal detected; continuing as desktop user nobody.", result.stderr)
+        self.assertIn("Ventoy: not installed", result.stdout)
+
+    @unittest.skipUnless(os.geteuid() == 0, "root context required to test direct-root rejection")
+    def test_direct_root_session_without_original_user_is_refused(self):
+        env = os.environ.copy()
+        env.pop("SUDO_UID", None)
+        env.pop("SUDO_USER", None)
+        env["HOME"] = "/root"
+        result = subprocess.run(
+            ["bash", str(INSTALLER), "status"], capture_output=True, text=True, env=env
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("A direct root session has no identifiable desktop user", result.stderr)
+
     @unittest.skipIf(os.geteuid() == 0, "status intentionally requires a normal desktop user")
     def test_status_is_read_only_when_ventoy_is_not_installed(self):
         result = subprocess.run(
