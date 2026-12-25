@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import struct
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -93,7 +95,7 @@ class UnifiedHidDescriptorTests(unittest.TestCase):
         self.assertEqual(event[280:280 + rd_size], hid.HID_REPORT_DESCRIPTOR)
 
     def test_input2_event_is_framed_with_exact_report_length(self):
-        report = b"\x01" + struct.pack("<HBhhBhhB", 0x1234, 8, 0, 0, 0, 0, 0, 0)
+        report = b"\x01" + struct.pack("<HBBhhBhhB", 0x1234, 0, 8, 0, 0, 0, 0, 0, 0)
         writes = []
         with patch.object(hid.os, "write", side_effect=lambda _fd, data: writes.append(data) or len(data)):
             hid._uhid_input(7, report)
@@ -128,6 +130,51 @@ class UnifiedHidDescriptorTests(unittest.TestCase):
         profile = hid._valid_profile({"button_map": {"500": hid.BTN_SOUTH}})
         with self.assertRaisesRegex(ValueError, "not exposed"):
             controller._validate_profile_for_controller(profile)
+
+class HardwarePresetAndInputDetectionTests(unittest.TestCase):
+    def test_device_ids_select_xbox_ps4_ps5_or_generic_presets(self):
+        controller = hid.Controller.__new__(hid.Controller)
+        controller.vendor, controller.product, controller.name = 0x045E, 0x0B13, "Xbox Wireless Controller"
+        self.assertEqual(controller._family(), "xbox")
+        controller.vendor, controller.product, controller.name = 0x054C, 0x05C4, "Wireless Controller"
+        self.assertEqual(controller._family(), "dualshock4")
+        controller.vendor, controller.product, controller.name = 0x054C, 0x0CE6, "Wireless Controller"
+        self.assertEqual(controller._family(), "dualsense")
+        controller.vendor, controller.product, controller.name = 0x1234, 0x5678, "USB Gamepad"
+        self.assertEqual(controller._family(), "generic")
+
+    def test_generic_joystick_button_namespace_is_detected_without_btn_gamepad(self):
+        key_bits = bytearray((hid.KEY_COUNT + 7) // 8)
+        abs_bits = bytearray((hid.ABS_COUNT + 7) // 8)
+        for code in range(hid.BTN_JOYSTICK, hid.BTN_JOYSTICK + 4):
+            key_bits[code // 8] |= 1 << (code % 8)
+        for code in (hid.ABS_X, hid.ABS_Y):
+            abs_bits[code // 8] |= 1 << (code % 8)
+        self.assertTrue(hid._has_gamepad_capabilities(key_bits, abs_bits))
+
+    def test_secondary_hat_axes_are_normalized_into_standard_hat(self):
+        axes = {18: (-1, 1, 0), 19: (-1, 1, 0)}
+        self.assertEqual(hid._default_axis_map(axes), {18: hid.ABS_HAT0X, 19: hid.ABS_HAT0Y})
+
+    def test_directinput_mode_preserves_sony_native_face_button_order(self):
+        controller = make_controller("dualsense")
+        controller.profile = hid._valid_profile({"preset": "ps5", "mode": "directinput"})
+        controller.keys = {hid.BTN_WEST}
+        self.assertEqual(unpack_report(controller.report_bytes())[0], 1 << 3)
+
+    def test_profile_setting_command_atomically_persists_preset_and_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "profiles.json"
+            path.write_text('{"version": 1, "controllers": {}}', encoding="utf-8")
+            profile_id = "0123456789abcdef"
+            with patch.object(hid.os, "geteuid", return_value=0), patch.object(hid.os, "fchown"):
+                hid.set_profile_setting(path, profile_id, "preset", "ps5")
+                hid.set_profile_setting(path, profile_id, "mode", "directinput")
+            saved = json.loads(path.read_text(encoding="utf-8"))["controllers"][profile_id]
+            self.assertEqual(saved["preset"], "ps5")
+            self.assertEqual(saved["mode"], "directinput")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+
 
 class PhysicalDeviceResyncTests(unittest.TestCase):
     def test_resync_rebuilds_pressed_keys_and_current_axis_values(self):
@@ -246,6 +293,11 @@ class StandardGamepadMappingTests(unittest.TestCase):
         controller.key_bits[extra // 8] |= 1 << (extra % 8)
         controller.keys = {extra}
         self.assertEqual(unpack_report(controller.report_bytes())[0], 1 << 11)
+
+    def test_signed_trigger_is_zero_at_center_and_full_at_positive_endpoint(self):
+        self.assertEqual(hid._normalise_trigger(-32768, -32768, 32767), 0)
+        self.assertEqual(hid._normalise_trigger(0, -32768, 32767), 0)
+        self.assertEqual(hid._normalise_trigger(32767, -32768, 32767), 255)
 
     def test_full_range_normalization_has_correct_endpoints_and_center(self):
         self.assertEqual(hid._normalise_stick(-32768, -32768, 32767, 0), -32768)
