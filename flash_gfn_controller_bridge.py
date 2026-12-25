@@ -206,10 +206,18 @@ def normalize_hat(value: int, minimum: int, maximum: int) -> int:
 
 
 def _looks_centered(info: tuple[int, int, int, int, int, int]) -> bool:
-    value, minimum, maximum, _fuzz, _flat, _resolution = info
-    center = (minimum + maximum) / 2.0
+    """Classify a potential legacy stick from metadata, never its live position.
+
+    Signed ranges are the strongest signal. Some unsigned legacy sticks expose
+    a non-zero flat/deadzone; a resting trigger is normally unipolar with flat=0.
+    """
+    _value, minimum, maximum, _fuzz, flat, _resolution = info
+    if maximum <= minimum:
+        return False
+    if minimum < 0 < maximum:
+        return True
     span = maximum - minimum
-    return span > 0 and minimum < center < maximum and abs(value - center) <= span * 0.35
+    return minimum >= 0 and flat > 0 and flat < span // 4
 
 
 class ControllerMapping:
