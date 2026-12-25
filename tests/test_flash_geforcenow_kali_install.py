@@ -38,20 +38,25 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("Gamescope is not available in the configured APT repositories", self.source)
 
     def test_installer_prints_optional_controller_bridge_info_line(self):
-        self.assertIn(
-            'log "Optional controller compatibility bridge is bundled but not enabled; '
-            'use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."',
-            self.source,
-        )
-
-    def test_installer_enables_controller_bridge_and_dependencies_by_default(self):
-        self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.source)
-        self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', self.source)
-        self.assertIn("Installing the controller bridge and all required dependencies", self.source)
+        self.assertIn("FLASH kernel gamepad driver", self.source)
         self.assertIn("--no-controller-bridge", self.source)
-        self.assertIn("systemctl is-active --quiet flash-geforce-now-controller-bridge.service", self.source)
 
-    def test_uninstaller_removes_controller_bridge_before_deleting_bundle(self):
+    def test_installer_enables_kernel_gamepad_driver_by_default(self):
+        self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.source)
+        self.assertIn('sudo bash "$KERNEL_GAMEPAD_INSTALLER_FILE"', self.source)
+        self.assertIn("Installing the FLASH kernel gamepad driver with DKMS", self.source)
+        self.assertIn("grep -q '^flash_gfn_gamepad ' /proc/modules", self.source)
+        self.assertIn("--no-controller-bridge", self.source)
+
+    def test_installer_removes_legacy_userspace_bridge_before_kernel_driver_install(self):
+        self.assertIn('bash "$BRIDGE_INSTALLER_FILE" --uninstall', self.source)
+        self.assertIn("two competing input owners", self.source)
+
+    def test_uninstaller_removes_kernel_gamepad_driver_before_deleting_bundle(self):
+        self.assertIn('sudo bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall', self.source)
+        self.assertIn("Kernel gamepad driver removal failed; refusing to delete the installer and source files.", self.source)
+
+    def test_uninstaller_still_cleans_legacy_userspace_bridge(self):
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE" --uninstall', self.source)
         self.assertIn('BRIDGE_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller-bridge.service"', self.source)
 
@@ -80,6 +85,12 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("Restoring the original NVIDIA GeForce NOW application-menu entry", self.source)
         self.assertIn('command -v python3 >/dev/null 2>&1 || fail "python3 is required to restore the NVIDIA menu entry safely."', self.source)
         self.assertIn('python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."', self.source)
+
+    def test_installer_bundles_and_syntax_checks_the_kernel_gamepad_dkms_installer(self):
+        self.assertIn('install-flash-gfn-gamepad-kernel.sh', self.source)
+        self.assertIn('# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1', self.source)
+        self.assertIn('bash -n "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED"', self.source)
+        self.assertIn('install -m 0755 "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" "$KERNEL_GAMEPAD_INSTALLER_FILE"', self.source)
 
     def test_installer_rejects_root_and_exposes_safe_uninstall_flags(self):
         self.assertTrue('[[ $EUID -ne 0 ]]' in self.source or '$(id -u)" -ne 0' in self.source)
