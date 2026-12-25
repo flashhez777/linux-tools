@@ -165,6 +165,16 @@ These settings apply to the individual virtual controller, not to all connected 
 /etc/flash-geforce-now-gamepad/profiles.json
 ~~~~
 
+List each connected controller's profile ID and detected family:
+
+~~~~bash
+for path in /sys/class/input/input*/flash_gfn/profile_id; do
+    [ -r "$path" ] || continue
+    printf '%s  ' "$(cat "$path")"
+    cat "${path%/profile_id}/profile"
+done
+~~~~
+
 Example:
 
 ~~~~json
@@ -190,6 +200,7 @@ sudo nano /etc/flash-geforce-now-gamepad/profiles.json
 sudo python3 /usr/local/lib/flash-geforce-now-gamepad/flash_gfn_gamepad_profiles.py --validate
 sudo python3 /usr/local/lib/flash-geforce-now-gamepad/flash_gfn_gamepad_profiles.py --apply-all
 ~~~~
+The kernel udev rule also runs the profile applier automatically for each newly created virtual controller. You can apply the saved profiles manually after editing them without rebooting.
 
 The udev rule also applies the matching saved profile automatically when a new virtual gamepad is created. Profiles are keyed per physical controller identity, not per game/process. The profile manager rejects unknown fields, invalid button codes, duplicate output buttons, out-of-range deadzones and symbolic-link paths.
 
