@@ -71,6 +71,12 @@ class UniversalRootTerminalTests(unittest.TestCase):
         shared = added + ["# FLASH_ROOT_TERMINAL_SHELL_UID_1001", wrapper]
         self.assertEqual(self.wrapper.remove_all_shell_registrations(shared, wrapper), original)
 
+    def test_root_owned_state_is_readable_by_the_user_but_not_writable(self):
+        self.assertIn('"0600",', self.cli)  # temporary staging file remains private
+        self.assertIn('"0644",', self.cli)  # installed per-user state is readable by its login-shell adapter
+        self.assertIn('stat.S_IMODE(info.st_mode) & 0o004', self.wrapper)
+        self.assertIn('stat.S_IMODE(info.st_mode) & 0o022', self.wrapper)
+
     def test_cli_changes_the_account_default_shell_instead_of_one_terminal_profile(self):
         self.assertIn("chsh", self.cli)
         self.assertIn("/etc/shells", self.cli)
