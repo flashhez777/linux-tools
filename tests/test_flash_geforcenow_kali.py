@@ -70,8 +70,8 @@ class ControllerBridgeInfoTests(unittest.TestCase):
 
     def test_controller_service_inactive_message_is_exact_and_shown_at_gui_startup(self):
         expected = (
-            "[FLASH][WARN] Unified controller HID service is not active. "
-            "Use --install-controller-bridge to install the kernel UHID-backed controller service."
+            "[FLASH][WARN] Native FLASH Xbox-compatible kernel gamepad driver is not loaded. "
+            "Use --install-controller-bridge to install the DKMS driver and USB/HID manager."
         )
         self.assertEqual(app.CONTROLLER_BRIDGE_INFO, expected)
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
