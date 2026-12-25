@@ -2,8 +2,11 @@
 # FLASH_ARCH_KALI_MINT_OLED_INSTALLER_V1
 set -Eeuo pipefail
 
-readonly PROFILE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh"
-readonly PROFILE_API_URL="https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main"
+repo_ref="$(printenv FLASH_LINUX_TOOLS_REF 2>/dev/null || true)"
+[[ -n "$repo_ref" ]] || repo_ref="main"
+[[ "$repo_ref" =~ ^[A-Za-z0-9._/-]+$ ]] || { printf '[FLASH][ERROR] Invalid FLASH_LINUX_TOOLS_REF.\\n' >&2; exit 1; }
+readonly PROFILE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/$repo_ref/flash-oled-dark-mode-kali.sh"
+readonly PROFILE_API_URL="https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=$repo_ref"
 readonly PROFILE_MARKER="# FLASH_ARCH_KALI_MINT_OLED_V1"
 readonly PROFILE_PATH="$HOME/.local/bin/flash-oled-dark-mode-kali.sh"
 state_home="$(printenv XDG_STATE_HOME 2>/dev/null || true)"
