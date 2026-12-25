@@ -114,7 +114,8 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
         self.assertTrue(self.profile.endswith('main "$@"\n'))
 
     def test_icon_theme_is_selected_for_xfce_and_backup_restore_covers_it(self):
-        self.assertIn('".local/share/icons/FLASH-Windows10-Light"', self.profile)
+        self.assertIn('WINDOWS10_ICON_THEME="FLASH-Windows10-Light"', self.profile)
+        self.assertIn('local root="$HOME/.local/share/icons/$WINDOWS10_ICON_THEME"', self.profile)
         self.assertIn('xsettings /Net/IconThemeName "$icon_theme"', self.profile)
         self.assertIn('xsettings|/Net/IconThemeName', self.profile)
         self.assertIn('gtk-update-icon-cache', self.profile)
