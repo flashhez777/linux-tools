@@ -327,6 +327,7 @@ class NetworkQualityDiagnosticsTests(unittest.TestCase):
         with patch.object(app, "detect_default_interface", return_value={"interface": "wlan0"}), \
              patch.object(app, "is_wireless", return_value=True), \
              patch.object(app, "apply_wifi_low_latency", return_value="Wi-Fi power save disabled; backup saved.") as wifi, \
+             patch.object(app, "qos_scheduler_is_active", return_value=False), \
              patch.object(app, "run_qos_installer", return_value="FLASH CAKE/fq_codel scheduler installed.") as qos:
             report = app.apply_network_optimizations()
         wifi.assert_called_once_with()
@@ -346,6 +347,7 @@ class NetworkQualityDiagnosticsTests(unittest.TestCase):
         with patch.object(app, "detect_default_interface", return_value={"interface": "enp3s0"}), \
              patch.object(app, "is_wireless", return_value=False), \
              patch.object(app, "apply_wifi_low_latency") as wifi, \
+             patch.object(app, "qos_scheduler_is_active", return_value=False), \
              patch.object(app, "run_qos_installer", return_value="QoS installed."):
             report = app.apply_network_optimizations()
         wifi.assert_not_called()
@@ -354,6 +356,7 @@ class NetworkQualityDiagnosticsTests(unittest.TestCase):
     def test_network_optimizer_reports_qos_failure_without_claiming_it_was_installed(self):
         with patch.object(app, "detect_default_interface", return_value={"interface": "eth0"}), \
              patch.object(app, "is_wireless", return_value=False), \
+             patch.object(app, "qos_scheduler_is_active", return_value=False), \
              patch.object(app, "run_qos_installer", side_effect=RuntimeError("policy authorization denied")):
             report = app.apply_network_optimizations()
         self.assertIn("Adaptive QoS was not installed", report)
@@ -518,6 +521,14 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
         self.assertEqual(result, 0)
         launch.assert_called_once_with()
         output.assert_called_once_with("automatic pipeline")
+
+    def test_upscaled_native_cli_uses_automatic_network_pipeline_and_selected_upscaler(self):
+        with patch.object(app, "launch_native_optimized", return_value="automatic pipeline") as launch, \
+             patch("builtins.print"):
+            result = app.main(["--upscaled-native", "--upscaler", "nis"])
+
+        self.assertEqual(result, 0)
+        launch.assert_called_once_with("nis")
 
 
 if __name__ == "__main__":
