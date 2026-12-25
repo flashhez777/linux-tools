@@ -253,6 +253,15 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertIn("return source_code", mapping)
         self.assertNotIn("FLASH_PROFILE_XBOX360", mapping)
 
+    def test_live_profile_writes_clear_and_replay_held_virtual_input_state(self):
+        self.assertIn("static void __flash_resync_virtual_state_locked", self.source)
+        self.assertIn("lockdep_assert_held(&state->source->event_lock)", self.source)
+        self.assertIn("input_report_key(state->virtual, code, 0)", self.source)
+        self.assertIn("input_report_abs(state->virtual, code, 0)", self.source)
+        self.assertIn("flash_report_button(state, code, 1)", self.source)
+        self.assertIn("flash_report_axis(state, code, axis_values[code])", self.source)
+        self.assertGreaterEqual(self.source.count("flash_resync_virtual_state(state);"), 4)
+
     def test_virtual_device_state_is_set_before_sysfs_registration_exposes_attributes(self):
         start = self.source.index("static int flash_gfn_connect")
         end = self.source.index("static bool flash_gfn_match", start)
