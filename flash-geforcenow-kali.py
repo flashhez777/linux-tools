@@ -22,6 +22,11 @@ from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from flash_gfn_native_integration import (
+    install_native_desktop_integration,
+    native_desktop_integration_status,
+    remove_native_desktop_integration,
+)
 
 APP_ID = "com.nvidia.geforcenow"
 FLATPAK_REMOTE = "GeForceNOW"
@@ -811,6 +816,26 @@ def freedesktop_runtime_is_supported(branch: str, as_of: date | None = None) -> 
     return check_date < freedesktop_runtime_eol_date(branch)
 
 
+def configure_native_menu_integration() -> str:
+    """Route NVIDIA's own app-menu entry through the managed FLASH host pipeline."""
+    candidate = Path(sys.argv[0])
+    if candidate.name not in {"flash-geforce-now-kali", "flash-geforcenow-kali.py"}:
+        located = shutil.which("flash-geforce-now-kali")
+        candidate = (
+            Path(located)
+            if located and Path(located).name == "flash-geforce-now-kali"
+            else Path(__file__).resolve()
+        )
+    if not candidate.is_absolute():
+        candidate = candidate.resolve()
+    if candidate.is_symlink() or not candidate.is_file() or not os.access(candidate, os.X_OK):
+        return "Native app-menu integration skipped: the installed FLASH launcher executable is not available."
+    try:
+        return install_native_desktop_integration(launcher=candidate)
+    except (OSError, RuntimeError, UnicodeError) as exc:
+        return f"Native app-menu integration was not changed: {exc}"
+
+
 def install_official_client(as_of: date | None = None) -> str:
     if not shutil.which("flatpak"):
         raise RuntimeError("Flatpak is missing. Run the FLASH installer to install Flatpak dependencies first.")
@@ -841,13 +866,14 @@ def install_official_client(as_of: date | None = None) -> str:
     check_date = as_of or date.today()
     eol_date = freedesktop_runtime_eol_date(runtime_branch)
     if check_date >= eol_date:
-        return (
+        skip_message = (
             f"Native NVIDIA Flatpak skipped: NVIDIA's published app currently requires "
             f"{runtime_ref}, which reached end of life on {eol_date.isoformat()}. "
             "FLASH will not install or force an unsupported runtime. The dedicated "
             "FLASH Chromium launcher remains available. Re-run the installer after "
             "NVIDIA republishes GeForce NOW against a supported Freedesktop branch."
         )
+        return skip_message + "\n" + configure_native_menu_integration()
 
     runtime_command = [
         "flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update",
@@ -862,10 +888,11 @@ def install_official_client(as_of: date | None = None) -> str:
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
             raise RuntimeError(f"Command failed ({' '.join(command)}): {detail or 'unknown Flatpak error'}")
-    return (
+    install_message = (
         f"Installed/updated NVIDIA's official GeForce NOW Flatpak and its "
         f"manifest-declared Freedesktop {runtime_branch} runtime for this user."
     )
+    return install_message + "\n" + configure_native_menu_integration()
 
 
 def find_chromium_executable() -> str | None:
@@ -1188,6 +1215,7 @@ class FlashApp:
             "PolicyKit authorization may be requested; unsupported FSR falls back to a normal native launch."
         )
         self._write("Native client: " + ("installed" if flatpak_installed() else "not installed"))
+        self._write(native_desktop_integration_status())
         for line in hardware_summary():
             self._write(line)
         if detect_os()["id"] not in {"ubuntu", "kali", "debian"}:
@@ -1217,6 +1245,7 @@ class FlashApp:
             ("Launch NVIDIA native app · Auto network + FSR", self._launch_native),
             ("Launch browser + FSR upscaling", lambda: self._open_flash_browser(upscaler_filter="fsr")),
             ("Install / repair official app", lambda: self._background(install_official_client, "Install")),
+            ("Restore original NVIDIA app-menu entry", lambda: self._background(remove_native_desktop_integration, "Restore native app menu")),
             ("Network diagnostics", lambda: self._background(lambda: format_network_report(network_diagnostics()), "Network test")),
             ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
             ("Gamepad tester", self._launch_gamepad_test),
@@ -1333,6 +1362,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--upscaled-native", action="store_true", help="optimize the host network, then launch native GeForce NOW inside Gamescope FSR/NIS")
     parser.add_argument("--upscaler", choices=("fsr", "nis"), default=None, help="Gamescope spatial upscaler for --upscaled-browser/--upscaled-native (default: fsr)")
     parser.add_argument("--install-native", action="store_true", help="install/update the official NVIDIA Flatpak for this user")
+    parser.add_argument("--remove-native-integration", action="store_true", help="restore the original NVIDIA app-menu entry and remove FLASH auto network/FSR routing")
+    parser.add_argument("--native-integration-status", action="store_true", help="show whether the official NVIDIA app-menu entry uses FLASH auto network/FSR routing")
     parser.add_argument("--network-test", action="store_true", help="run network diagnostics")
     parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
@@ -1361,6 +1392,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.install_native:
             print(install_official_client())
+        if args.remove_native_integration:
+            print(remove_native_desktop_integration())
+        if args.native_integration_status:
+            print(native_desktop_integration_status())
         if args.launch:
             print(launch_native_optimized())
         if args.web or args.browser:
