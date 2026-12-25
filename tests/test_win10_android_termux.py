@@ -304,7 +304,7 @@ echo 'Wallpaper set successfully!'
 
         result = self.run_script(env, '--magisk-prepare')
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn('installer was opened but Android has not confirmed installation', result.stdout.lower())
+        self.assertIn('installer was opened but android has not confirmed installation', result.stdout.lower())
         self.assertIn('--magisk-resume', result.stdout)
         self.assertNotIn('am start ', log.read_text())
 
