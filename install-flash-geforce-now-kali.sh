@@ -4,11 +4,16 @@ set -Eeuo pipefail
 
 RAW_BASE="${FLASH_GFN_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"
 RAW_BASE="${RAW_BASE%/}"
-FLASH_GFN_GAMEPAD_REF="${FLASH_GFN_GAMEPAD_REF:-${RAW_BASE##*/}}"
 case "$RAW_BASE" in
     https://raw.githubusercontent.com/flashhez777/linux-tools/*) ;;
     *) printf "[FLASH][ERROR] FLASH_GFN_RAW_BASE must use this repository over HTTPS.\n" >&2; exit 2 ;;
 esac
+RAW_REF="${RAW_BASE#https://raw.githubusercontent.com/flashhez777/linux-tools/}"
+if [ -n "${FLASH_GFN_GAMEPAD_REF:-}" ] && [ "$FLASH_GFN_GAMEPAD_REF" != "$RAW_REF" ]; then
+    printf "[FLASH][ERROR] FLASH_GFN_GAMEPAD_REF must exactly match the RAW_BASE revision.\\n" >&2
+    exit 2
+fi
+FLASH_GFN_GAMEPAD_REF="$RAW_REF"
 case "$FLASH_GFN_GAMEPAD_REF" in
     ""|/*|*/../*|../*|*/..|*[!A-Za-z0-9._/-]*) printf "[FLASH][ERROR] Invalid FLASH_GFN_GAMEPAD_REF.\n" >&2; exit 2 ;;
 esac
