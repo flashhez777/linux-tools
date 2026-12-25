@@ -40,6 +40,10 @@ flash-geforce-now-kali --install-native
 flash-geforce-now-kali --launch
 flash-geforce-now-kali --web
 flash-geforce-now-kali --browser
+flash-geforce-now-kali --upscaled-native --upscaler fsr
+flash-geforce-now-kali --upscaled-browser --upscaler fsr
+flash-geforce-now-kali --upscaled-native --upscaler nis
+flash-geforce-now-kali --upscaled-browser --upscaler nis
 flash-geforce-now-kali --network-test
 flash-geforce-now-kali --speed-test
 flash-geforce-now-kali --network-optimize
@@ -62,6 +66,7 @@ flash-geforce-now-kali --restore-wifi
 - Dedicated FLASH Chromium browser window for https://play.geforcenow.com/mall/, using a private per-app profile under ~/.local/share/flash-geforce-now-kali/chromium-profile. It does not open the system default browser or share the user's normal browser cookies, extensions, or profile.
 - Gamepad discovery from Linux input devices and a loopback-only browser Gamepad API tester. NVIDIA explicitly lists Xbox and DualSense/DualShock 4 controllers; additional controllers may work depending on Linux kernel and browser support.
 - Linux evdev-to-uinput compatibility bridge for the case where a controller works in Linux but Chromium does not expose it through the Gamepad API. The main installer enables it by default and installs its Python/system dependencies; use the main installer's `--no-controller-bridge` option to skip it.
+- Optional Gamescope FSR 1.0 / NVIDIA Image Scaling (NIS) output upscaling. The launcher detects the active monitor resolution, chooses a 2/3-size nested client mode and scales the output to the current monitor size. The normal direct launch is unchanged; use `--upscaled-native` or `--upscaled-browser` explicitly. The installer installs Gamescope when the configured APT repositories provide it.
 - Network diagnostics for gateway and public-reference ping, packet loss/jitter, Wi-Fi average signal/retries/failures, interface RX/TX errors and drops, qdisc drop/overlimit/backlog counters, negotiated link rates, NVIDIA web reachability and an opt-in bounded 8 MB throughput sample.
 - Explicit `--network-optimize` workflow: reversible Wi-Fi power-save disable (with saved restore state) plus the existing ownership-checked adaptive CAKE/fq_codel scheduler. It does not guess a fixed WAN bitrate or replace a pre-existing custom qdisc.
 - Optional integration with FLASH's separate adaptive CAKE/fq_codel scheduler. The GUI/CLI can install it, show its status, or remove it and restore only its still-owned queue disciplines.
@@ -155,7 +160,27 @@ Local gateway ping, a Cloudflare throughput test, and HTTPS setup time for play.
 
 ### Dynamic upscaling and image-quality limits
 
-The Linux native-client support matrix currently lists NVIDIA AI Scaling as unavailable. The stream is decoded and rendered by the NVIDIA/Chromium client; FLASH does not own NVIDIA's encoded source frames or an exposed, stable video-texture interface. Capturing the desktop, copying decoded frames through a second process, or forcing a browser shader would add latency and can fail on protected/composited surfaces. For that reason FLASH does not ship a fake "AI upscaler" or claim that a sharpen filter restores compressed detail. On Linux, match the stream resolution to the display's native mode, keep the maximum bitrate on Auto, use Optimal Quality when the path is clean, and use the native client's HUD Sharpness Filter when available. Actual neural super-resolution needs a supported client/frame-processing integration from NVIDIA or an explicitly supported capture/decode pipeline.
+FLASH provides an optional local GPU upscaling path through Valve's **Gamescope** compositor. It does not intercept the protected stream or copy decoded frames through a second process.
+
+Launch with FSR 1.0:
+
+~~~~bash
+flash-geforce-now-kali --upscaled-native --upscaler fsr
+flash-geforce-now-kali --upscaled-browser --upscaler fsr
+~~~~
+
+Or use NVIDIA Image Scaling (NIS):
+
+~~~~bash
+flash-geforce-now-kali --upscaled-native --upscaler nis
+flash-geforce-now-kali --upscaled-browser --upscaler nis
+~~~~
+
+The launcher reads the current output mode with `wlr-randr`, `kscreen-doctor`, or `xrandr`, chooses a nested render size at approximately two-thirds of the monitor dimensions, and asks Gamescope to upscale to the detected output resolution. The upscaled Chromium launch uses a separate profile so it cannot collide with an already-running direct Chromium session. The native NVIDIA Flatpak can also run inside Gamescope. The main installer adds Gamescope to the APT install set when it is available from the configured repositories. Direct launch remains the default and is the fallback when Gamescope is unavailable.
+
+FSR 1.0 and NIS are **spatial shader upscalers**, not neural super-resolution. They can improve edge definition and perceived sharpness when the stream is rendered below the monitor's native size; they cannot restore detail already destroyed by video compression, raise NVIDIA's encoded bitrate, or repair packet loss. They may also add GPU/compositor work and a small amount of display-path latency. Compare the direct and Gamescope paths on the actual GPU; keep the direct path when latency or GPU headroom is more important than sharpness. The Linux client feature matrix still lists NVIDIA AI Scaling as unavailable, and FLASH does not claim to implement DLSS/AI reconstruction without an exposed NVIDIA frame-processing API.
+
+For stream artifacts caused by congestion, keep Max bit rate on Auto, use NVIDIA's Optimal Quality network-adaptation setting when the path is stable, and use the in-client network test. Use the HUD Sharpness Filter only as a separate HUD-specific control where exposed; it is not a full-frame upscaler.
 
 
 
@@ -311,6 +336,7 @@ The uninstaller does not remove other Flatpak apps or global system settings.
 - [Microsoft HID architecture](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/hid-architecture) and [Virtual HID Framework](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/virtual-hid-framework--vhf-): HID class/transport abstraction and virtual HID source-driver architecture on Windows.
 - [Microsoft Windows HID minidriver sample](https://github.com/microsoft/Windows-driver-samples/tree/main/hid/vhidmini2): source-level example of a virtual HID minidriver and report descriptor handling.
 - [USB-IF HID Usage Tables](https://usb.org/document-library/hid-usage-tables-17): standardized HID usages and collections for game controllers and generic desktop controls.
+- [Valve Gamescope](https://github.com/ValveSoftware/gamescope): nested output sizing, FSR/NIS spatial filters and compositor behavior.
 - [ViGEmBus](https://github.com/nefarius/ViGEmBus): archived/retired Windows kernel virtual gamepad bus; studied as a report-model reference, not installed on Linux.
 - [XOutput](https://github.com/csutorasa/XOutput): DirectInput-to-XInput project; its own README marks the 3.x dependency path unsupported and ViGEmBus deprecated.
 
