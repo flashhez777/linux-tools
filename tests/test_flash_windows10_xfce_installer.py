@@ -63,23 +63,24 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         self.assertIn("mv -f --", self.source)
         self.assertIn("mktemp", self.source)
 
-    def test_existing_menu_plugins_are_discovered_without_panel_mutation(self):
+    def test_installer_validates_full_windows10_panel_and_desktop_identity(self):
         self.assertIn("xfce_menu_plugins() {", self.source)
         self.assertIn("whiskermenu|applicationsmenu", self.source)
         self.assertIn("xfce4-whiskermenu-plugin", self.source)
+        self.assertIn("apply_xfce_windows10_taskbar() {", self.source)
+        self.assertIn('WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"', self.source)
+        self.assertIn("write_windows10_desktop_identity() {", self.source)
         for forbidden in (
-            "xfce4-panel --add",
             "xfce4-panel --restart",
             "xfconf_array_set",
-            "plugin-ids",
-            "/panels/panel-1",
+            "xfconf-query -c xfce4-panel --reset",
         ):
             self.assertNotIn(forbidden, self.source)
 
-    def test_missing_menu_plugin_package_does_not_add_a_panel_item(self):
+    def test_missing_menu_plugin_package_is_installed_before_profile_adds_start_menu(self):
         self.assertIn("No existing Whisker/Applications Menu item was found", self.source)
-        self.assertIn("The Whisker package is installed, but no panel item was created", self.source)
-        self.assertNotIn("--add=whiskermenu", self.source)
+        self.assertIn("Whisker is installed; the profile will add its Start-menu plug-in", self.source)
+        self.assertIn("xfce4-panel --add=whiskermenu", (ROOT / "flash-oled-dark-mode-kali.sh").read_text(encoding="utf-8"))
 
     def test_installer_runs_persistent_windows10_xfce_profile_and_checks_start_icon(self):
         self.assertIn('"$PROFILE_PATH" install --desktop xfce', self.source)

@@ -29,19 +29,37 @@ class Windows10DesktopShellTests(unittest.TestCase):
                       "File Explorer", "window manager", "restore"):
             self.assertIn(value.lower(), help_result.stdout.lower())
 
-    def test_existing_xfce_panel_is_preserved_without_reconfiguration(self):
+    def test_existing_xfce_panel_becomes_a_full_width_windows10_taskbar(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
         end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
         for operation in (
+            "xfce_panel_ids",
             "xfconf_set xfce4-panel",
-            "xfconf_array_set xfce4-panel",
-            "restart_xfce_panel",
-            "write_windows10_xfce_launchers",
+            "WINDOWS10_TASKBAR_POSITION",
+            "/position",
+            "/length",
+            "/size",
+            "/icon-size",
+            "/autohide-behavior",
         ):
-            self.assertNotIn(operation, panel_function)
-        self.assertIn("Preserving the existing Xfce panel", panel_function)
-        self.assertIn("return 0", panel_function)
+            self.assertIn(operation, panel_function)
+        self.assertIn('WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"', self.source)
+        self.assertIn("Windows 10 taskbar applied", panel_function)
+        self.assertIn("autohide-behavior", self.source)
+        self.assertIn("save_xfconf_backup", self.source)
+
+    def test_all_detected_panel_geometry_and_plugin_arrays_are_snapshotted(self):
+        targets_start = self.source.index("xfconf_targets() {")
+        targets_end = self.source.index("\n}\n", targets_start)
+        targets = self.source[targets_start:targets_end]
+        arrays_start = self.source.index("xfconf_array_targets() {")
+        arrays_end = self.source.index("\n}\n", arrays_start)
+        arrays = self.source[arrays_start:arrays_end]
+        self.assertIn("/panels/panel-", targets)
+        self.assertIn("xfce_panel_ids", targets)
+        self.assertIn("/plugin-ids", arrays)
+        self.assertIn("xfconf-query -c xfce4-panel -l", arrays)
 
     def test_explorer_and_task_manager_have_native_launchers_and_keyboard_shortcut(self):
         for value in (
@@ -98,19 +116,19 @@ class Windows10DesktopShellTests(unittest.TestCase):
         ):
             self.assertIn(value, self.source)
 
-    def test_documentation_describes_preserved_panel_and_native_app_limits(self):
+    def test_documentation_describes_the_reversible_windows10_shell_takeover(self):
         for value in (
-            "existing panel",
-            "panel layout",
-            "plugin IDs",
-            "item order",
-            "unrelated plugin settings",
-            "existing Start-menu plugin",
-            "menu-specific appearance settings",
-            "Task Manager",
-            "File Explorer",
-            "dimensions",
-            "actual Linux window managers",
+            "windows 10 taskbar",
+            "bottom",
+            "full-width",
+            "additional xfce panels",
+            "auto-hidden",
+            "original panel settings",
+            "this pc",
+            "recycle bin",
+            "task manager",
+            "file explorer",
+            "actual linux window managers",
             "rollback",
         ):
             self.assertIn(value.lower(), self.readme.lower())

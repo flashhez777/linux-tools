@@ -129,19 +129,67 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             self.assertIn(value, self.source)
 
 
-    def test_existing_xfce_panel_and_all_items_are_left_untouched(self):
+    def test_existing_xfce_panel_is_repurposed_without_reordering_or_replacing_plugins(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
         end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
         for operation in (
             "xfconf_set xfce4-panel",
-            "xfconf_array_set xfce4-panel",
-            "restart_xfce_panel",
-            "write_windows10_xfce_launchers",
+            "WINDOWS10_TASKBAR_POSITION",
+            "/panels/panel-",
+            "/position",
+            "/length",
+            "/size",
+            "/autohide-behavior",
         ):
-            self.assertNotIn(operation, panel_function)
-        self.assertIn("Preserving the existing Xfce panel", panel_function)
-        self.assertIn("return 0", panel_function)
+            self.assertIn(operation, panel_function)
+        for forbidden in (
+            "xfconf_array_set",
+            'xfconf_set xfce4-panel "/panels/panel-$panel_id/plugin-ids"',
+            'xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/plugin-ids" --set',
+            "xfce4-panel --quit",
+        ):
+            self.assertNotIn(forbidden, panel_function)
+        self.assertIn("Windows 10 taskbar applied", panel_function)
+
+    def test_xfce_desktop_uses_windows_named_pc_and_recycle_bin_shortcuts(self):
+        body_start = self.source.index("write_windows10_desktop_identity() {")
+        body_end = self.source.index("\n}\n", body_start)
+        body = self.source[body_start:body_end]
+        for value in (
+            "This PC.desktop",
+            "Recycle Bin.desktop",
+            "Name=This PC",
+            "Name=Recycle Bin",
+            "computer",
+            "trash",
+            "WINDOWS10_DESKTOP_IDENTITY_MARKER",
+        ):
+            self.assertIn(value, body)
+        self.assertIn('WINDOWS10_DESKTOP_IDENTITY_MARKER="FLASH_WINDOWS10_DESKTOP_IDENTITY_V1"', self.source)
+        icons_start = self.source.index("apply_xfce_desktop_icons() {")
+        icons_end = self.source.index("\n}\n", icons_start)
+        icons = self.source[icons_start:icons_end]
+        for value in (
+            "/desktop-icons/file-icons/show-home false",
+            "/desktop-icons/file-icons/show-filesystem false",
+            "/desktop-icons/file-icons/show-trash false",
+            "write_windows10_desktop_identity",
+        ):
+            self.assertIn(value, icons)
+
+    def test_kali_undercover_toggle_is_hidden_with_reversible_user_desktop_overrides(self):
+        body_start = self.source.index("write_windows10_desktop_identity() {")
+        body_end = self.source.index("\n}\n", body_start)
+        body = self.source[body_start:body_end]
+        self.assertIn("Hidden=true", body)
+        self.assertIn("NoDisplay=true", body)
+        self.assertIn("kali-undercover.desktop", body)
+        target_start = self.source.index("target_files() {")
+        target_end = self.source.index("\n}\n", target_start)
+        targets = self.source[target_start:target_end]
+        self.assertIn(".local/share/applications/kali-undercover.desktop", targets)
+        self.assertIn(".local/share/applications/org.kali.kaliundercover.desktop", targets)
 
     def test_docs_describe_wallpaper_source_and_windows_10_icon_mouse_design(self):
         for value in (
