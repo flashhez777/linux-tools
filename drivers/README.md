@@ -170,3 +170,16 @@ The persistent profile globally blacklists the stock `nouveau` and `nvidia*` ker
 The upstream project is MIT-licensed. The pinned source remains in its own submodule with its copyright, MIT permission notice, `NOTICE.txt`, and additional licence files intact. FLASH's `flash_nvdriver_manager.py` and `flash-nvidia-driver.sh` are original integration tooling; they do not claim authorship of the upstream NVIDIA GPU driver implementation.
 
 This submodule is a pinned upstream dependency, not an independently maintained fork. FLASH-specific driver changes should be developed in separate, clearly attributable patches and tested against the upstream validation requirements before claiming support.
+
+
+## FLASH GeForce NOW kernel gamepad driver
+
+The separate GPL-2.0-only module in `drivers/flash-gfn-gamepad/` is a Linux input-core handler for normalizing Xbox 360/xpad, DualShock 4 and DualSense controls into a browser-facing Xbox 360-compatible virtual gamepad. It is not part of the NVIDIA GPU driver or the VAIN telemetry driver.
+
+- Build: `make -C /lib/modules/$(uname -r)/build M="$PWD/drivers/flash-gfn-gamepad" modules`
+- Install on Kali/Debian: `sudo bash install-flash-gfn-gamepad-kernel.sh`
+- Uninstall: `sudo bash install-flash-gfn-gamepad-kernel.sh --uninstall`
+
+It exposes per-device `profile`, `deadzone`, `invert_axes`, and `button_map` sysfs attributes. The module is Steam Input-compatible at the Linux input-device layer; it does not implement Valve's userspace Steam client action sets, overlays, radial menus, or configurator.
+
+See [drivers/flash-gfn-gamepad/README.md](flash-gfn-gamepad/README.md) for its input ownership model, sysfs controls, build requirements and limitations. Hardware validation on physical controller models is still required.
