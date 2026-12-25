@@ -9,6 +9,7 @@ import os
 import queue
 import re
 import shutil
+import shlex
 import socket
 import subprocess
 import sys
@@ -366,6 +367,9 @@ def format_ultimate_features() -> str:
 
 def controller_bridge_install_command(uninstall: bool = False) -> str:
     suffix = " --uninstall" if uninstall else ""
+    local_installer = Path(__file__).with_name(CONTROLLER_BRIDGE_INSTALLER_NAME)
+    if local_installer.is_file() and not local_installer.is_symlink():
+        return "bash " + shlex.quote(str(local_installer)) + suffix
     return (
         "curl -fsSL --retry 3 "
         + CONTROLLER_BRIDGE_INSTALLER_URL
