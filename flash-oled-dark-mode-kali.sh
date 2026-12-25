@@ -303,7 +303,6 @@ target_files() {
     '.local/bin/flash-run' \
     '.local/bin/flash-snipping-tool' \
     '.local/bin/flash-windows10-experience' \
-    '.local/state/flash-windows10-experience' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
@@ -4542,11 +4541,14 @@ restore_theme() {
   [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
   normalize_file_backup_manifest
 
-  local restore_errors=0
+  local restore_errors=0 shortcut_recovery_pending=0
+  local shortcut_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/flash-windows10-experience"
+  local shortcut_state_file="$shortcut_state_dir/shortcuts.json"
   if [[ -x "$HOME/.local/bin/flash-windows10-experience" ]] &&
      grep -Fq 'FLASH_WINDOWS10_SHORTCUT_MANAGER_V1' "$WINDOWS10_APPS_DIR/flash_windows10_shortcuts.py" 2>/dev/null; then
     "$HOME/.local/bin/flash-windows10-experience" restore ||
       warn "Could not fully restore Windows-key shortcuts; the shortcut recovery manifest was retained."
+    [[ -s "$shortcut_state_file" ]] && shortcut_recovery_pending=1
   fi
   if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]] && grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$HOME/.local/bin/flash-kali-animated-wallpaper.sh"; then
     "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" stop || warn "Could not stop the FLASH animated wallpaper cleanly."
@@ -4565,6 +4567,12 @@ restore_theme() {
 
     local target="$HOME/$relative"
     local backup="$BACKUP_DIR/$relative"
+    if (( shortcut_recovery_pending )) &&
+       [[ "$relative" == ".local/lib/flash-windows10/apps" ||
+          "$relative" == ".local/bin/flash-windows10-experience" ]]; then
+      warn "Preserving the Windows-key shortcut recovery utility and its source until your conflicting shortcut can be restored."
+      continue
+    fi
     case "$state" in
       PRESENT)
         if [[ -e "$backup" || -L "$backup" ]]; then
@@ -4705,6 +4713,10 @@ status() {
     printf '  Theme backup: not created\n'
   fi
   printf '  Installed command: %s\n' "$( [[ -x "$INSTALL_PATH" ]] && echo yes || echo no )"
+  if [[ -x "$HOME/.local/bin/flash-windows10-experience" ]]; then
+    printf '\n'
+    "$HOME/.local/bin/flash-windows10-experience" status || true
+  fi
   printf '\n'
   performance_status
 }
