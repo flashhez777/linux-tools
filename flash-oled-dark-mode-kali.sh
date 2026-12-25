@@ -1289,6 +1289,29 @@ Windows Ding.wav|bell-window-system
 Windows Pop-up Blocked.wav|dialog-warning
 Windows Print complete.wav|complete-copy
 WINDOWS10SOUNDMAP
+
+    # Preserve every remaining valid Windows Media WAV under a stable event
+    # name derived from its filename. These are available to libcanberra even
+    # when no standard desktop event maps to that specific sound.
+    local all_wav slug
+    while IFS= read -r -d '' all_wav; do
+      if ! windows_wave_is_valid "$all_wav"; then
+        warn "Skipping an invalid or oversized Windows WAV file: ${all_wav##*/}"
+        continue
+      fi
+      slug="${all_wav##*/}"
+      slug="${slug%.*}"
+      slug="$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')"
+      [[ -n "$slug" ]] || continue
+      if [[ ! -e "$root/stereo/$slug.wav" && ! -L "$root/stereo/$slug.wav" ]]; then
+        install -m 0644 "$all_wav" "$root/stereo/$slug.wav" || {
+          warn "Could not import Windows sound asset '${all_wav##*/}'."
+          continue
+        }
+        imported=$((imported + 1))
+      fi
+    done < <(find "$media" -maxdepth 1 -type f -iname '*.wav' -print0 2>/dev/null)
+
     cat > "$root/IMPORTED-SOUNDS.txt" <<EOF
 FLASH Windows 10 sound import
 Source: $media
