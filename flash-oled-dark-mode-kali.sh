@@ -3403,8 +3403,7 @@ write_windows10_tint2_taskbar() {
   local task_view_entry="$applications/flash-windows10-task-view.desktop"
   local browser_entry="$applications/flash-windows10-browser.desktop"
   local terminal_entry="$applications/flash-windows10-terminal-pinned.desktop"
-  local start_exec start_tmp wrapper_tmp escaped_wrapper escaped_start escaped_search
-  local escaped_task_view escaped_file_manager escaped_browser escaped_settings escaped_photos escaped_terminal
+  local start_exec start_tmp wrapper_tmp escaped_wrapper
   local marker="$WINDOWS10_TINT2_MARKER"
 
   for required in tint2 wmctrl xfce4-appfinder; do
@@ -3503,15 +3502,6 @@ Categories=System;TerminalEmulator;
 X-FLASH-Owned=$marker
 EOF
 
-  escaped_start="$(desktop_exec_escape "$start_entry")"
-  escaped_search="$(desktop_exec_escape "$search_entry")"
-  escaped_task_view="$(desktop_exec_escape "$task_view_entry")"
-  escaped_file_manager="$(desktop_exec_escape "$applications/flash-windows10-file-manager.desktop")"
-  escaped_browser="$(desktop_exec_escape "$browser_entry")"
-  escaped_settings="$(desktop_exec_escape "$applications/flash-windows10-settings.desktop")"
-  escaped_photos="$(desktop_exec_escape "$applications/flash-windows10-photo-viewer.desktop")"
-  escaped_terminal="$(desktop_exec_escape "$terminal_entry")"
-
   start_tmp="$(mktemp "$config.flash-XXXXXX")" || {
     warn "Could not stage the Windows 10 Tint2 configuration."
     return 0
@@ -3542,15 +3532,16 @@ launcher_padding = 7 4 6
 launcher_background_id = 0
 launcher_icon_size = 24
 launcher_icon_theme = FLASH-Windows10-Light
+launcher_icon_theme_override = 1
 launcher_tooltip = 1
-launcher_item_app = $escaped_start
-launcher_item_app = $escaped_search
-launcher_item_app = $escaped_task_view
-launcher_item_app = $escaped_file_manager
-launcher_item_app = $escaped_browser
-launcher_item_app = $escaped_settings
-launcher_item_app = $escaped_photos
-launcher_item_app = $escaped_terminal
+launcher_item_app = ~/.local/share/applications/flash-windows10-start.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-search.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-task-view.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-file-manager.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-browser.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-settings.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-photo-viewer.desktop
+launcher_item_app = ~/.local/share/applications/flash-windows10-terminal-pinned.desktop
 taskbar_mode = single_desktop
 taskbar_name = 0
 taskbar_padding = 0 0 4
@@ -5064,6 +5055,7 @@ apply_theme() {
 restore_theme() {
   [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
   normalize_file_backup_manifest
+  stop_windows10_tint2_taskbar
 
   local restore_errors=0 shortcut_recovery_pending=0
   local shortcut_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/flash-windows10-experience"
