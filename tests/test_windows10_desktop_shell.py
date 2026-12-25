@@ -25,7 +25,7 @@ class Windows10DesktopShellTests(unittest.TestCase):
             ["bash", str(SCRIPT), "help"], capture_output=True, text=True, check=False
         )
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
-        for value in ("existing panel", "Task Manager",
+        for value in ("Xfce panel", "Task Manager",
                       "File Explorer", "window manager", "restore"):
             self.assertIn(value.lower(), help_result.stdout.lower())
 
@@ -136,9 +136,9 @@ class Windows10DesktopShellTests(unittest.TestCase):
             "windows 10 taskbar",
             "bottom",
             "full-width",
-            "additional xfce panels",
-            "auto-hidden",
-            "original panel settings",
+            "dedicated tint2 taskbar",
+            "original xfce panel settings",
+            "panel process is stopped",
             "this pc",
             "recycle bin",
             "task manager",
