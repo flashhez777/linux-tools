@@ -55,7 +55,7 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         self.assertNotIn("apt-get autoremove", self.source)
 
     def test_profile_download_is_https_validated_and_atomically_installed(self):
-        self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh", self.source)
+        self.assertIn("https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main", self.source)
         self.assertIn("# FLASH_OLED_DARK_MODE_KALI_V1", self.source)
         self.assertIn("apply_windows10_start_menu() {", self.source)
         self.assertIn("bash -n", self.source)
