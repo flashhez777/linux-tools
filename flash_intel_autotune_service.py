@@ -636,6 +636,7 @@ def apply_vendor_gpu_profile(
         "auto": "auto",
         "balanced": "auto",
         "performance": "high",
+        "max-performance": "high",
         "gaming": "high",
         "battery": "low",
     }.get(requested)
