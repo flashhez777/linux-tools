@@ -158,7 +158,8 @@ Components:
   GTK 2, GTK 3 and GTK 4 application styling.
   Xfce Terminal true-black palette with standard terminal menus and behavior.
   Mousepad true-black editor palette with blue/cyan/green syntax accents.
-  Xfwm4 native compositor, VBlank, shadow, focus and snap settings.
+  Xfwm4 native compositor, VBlank, shadow, focus and snap settings. On Xfce,
+  the advanced flash-dwm panel is added to the native Settings/application menu.
   KDE Plasma color scheme; GNOME/Cinnamon/MATE dark preferences when supported.
   Native installed Kali/Arch/Mint GTK, icon and cursor themes are preferred; FLASH
   does not replace the icon pack with a Windows-like custom theme.
