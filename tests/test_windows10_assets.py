@@ -219,12 +219,12 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
 
     def test_thunar_gtk_module_only_hooks_file_manager_activation(self):
         source = THUNAR_MODULE.read_text(encoding="utf-8")
-        self.assertIn("FLASH_THUNAR_EVENT_SOUND_MODULE_V1", source)
+        self.assertIn("FLASH_THUNAR_EVENT_SOUND_MODULE_V2", source)
         self.assertIn("g_get_prgname", source)
         self.assertIn('"thunar"', source)
         self.assertIn('"row-activated"', source)
         self.assertIn('"item-activated"', source)
-        self.assertIn('"clicked"', source)
+        self.assertIn('"button-press-event"', source)
         self.assertIn('"window-inactive-click"', source)
         self.assertIn('"FLASH-Windows10"', source)
         self.assertIn("GTK_TYPE_TREE_VIEW", source)
@@ -236,7 +236,7 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
         self.assertIn("FLASH_WINDOWS10_GTK_PATH", self.profile)
         self.assertIn("GTK_PATH=", self.profile)
         self.assertIn("flash-thunar-sound", self.profile)
-        self.assertIn('THUNAR_SOUND_MODULE_SOURCE_COMMIT="09a36a38c2150e1ed29934c82cdef5f31a1a34bc"', self.profile)
+        self.assertIn('THUNAR_SOUND_MODULE_SOURCE_COMMIT="a9b66294e352e89a3ba04ee5146e3f4a48d26f81"', self.profile)
         self.assertIn('raw.githubusercontent.com/flashhez777/linux-tools/${THUNAR_SOUND_MODULE_SOURCE_COMMIT}/assets/flash_thunar_sound.c', self.profile)
         self.assertIn("'.local/lib/gtk-3.0/modules/libflash-thunar-sound.so'", self.profile)
         self.assertIn("'.xsessionrc'", self.profile)
