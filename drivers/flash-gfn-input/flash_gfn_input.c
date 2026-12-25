@@ -231,13 +231,28 @@ static void flash_build_default_axes(struct flash_gfn_state *state)
 
 static bool flash_supported_button(unsigned int code)
 {
-	if (code >= BTN_GAMEPAD && code <= BTN_THUMBR)
+	switch (code) {
+	case BTN_SOUTH:
+	case BTN_EAST:
+	case BTN_WEST:
+	case BTN_NORTH:
+	case BTN_TL:
+	case BTN_TR:
+	case BTN_TL2:
+	case BTN_TR2:
+	case BTN_SELECT:
+	case BTN_START:
+	case BTN_MODE:
+	case BTN_THUMBL:
+	case BTN_THUMBR:
+	case BTN_DPAD_UP:
+	case BTN_DPAD_DOWN:
+	case BTN_DPAD_LEFT:
+	case BTN_DPAD_RIGHT:
 		return true;
-	if (code >= BTN_DPAD_UP && code <= BTN_DPAD_RIGHT)
-		return true;
-	if (code >= BTN_TRIGGER_HAPPY1 && code <= BTN_TRIGGER_HAPPY40)
-		return true;
-	return false;
+	default:
+		return false;
+	}
 }
 
 static bool flash_supported_axis(unsigned int code)
