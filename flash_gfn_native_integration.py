@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # FLASH_GFN_NATIVE_INTEGRATION_V1
-"""Reversible per-user GeForce NOW desktop-entry integration for FLASH."""
+"""Reversible NVIDIA desktop-entry routing through FLASH's direct native launcher."""
 
 from __future__ import annotations
 
@@ -196,7 +196,7 @@ def install_native_desktop_integration(
     if target.is_file():
         current = target.read_text(encoding="utf-8")
         if MANAGED_MARKER in current and AUTO_MARKER in current:
-            return f"Automatic network + FSR integration is already active in {target}."
+            return f"Automatic network/direct native-launch integration is already active in {target}."
         original_content = current
         original_mode = target.stat().st_mode & 0o777
         had_user_override = True
@@ -238,7 +238,7 @@ def install_native_desktop_integration(
 
     _refresh_desktop_database(target.parent)
     return (
-        f"Automatic network + FSR integration installed for NVIDIA's native GeForce NOW menu entry: {target}. "
+        f"Automatic network/direct native-launch integration installed for NVIDIA's native GeForce NOW menu entry: {target}. "
         "The original vendor desktop file remains untouched."
     )
 
@@ -310,14 +310,14 @@ def native_desktop_integration_status(
             return f"Could not inspect native GeForce NOW desktop integration: {exc}"
         if MANAGED_MARKER in content and AUTO_MARKER in content:
             suffix = " A user desktop-entry backup is available for restore." if backup.is_file() else ""
-            return f"Native GeForce NOW automatic network + FSR integration is active.{suffix}"
-    return "Native GeForce NOW automatic network + FSR integration is not installed."
+            return f"Native GeForce NOW automatic network/direct native-launch integration is active.{suffix}"
+    return "Native GeForce NOW automatic network/direct native-launch integration is not installed."
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manage FLASH's reversible native GeForce NOW desktop integration.")
     actions = parser.add_mutually_exclusive_group(required=True)
-    actions.add_argument("--install", action="store_true", help="route the NVIDIA app-menu entry through FLASH's automatic network + FSR pipeline")
+    actions.add_argument("--install", action="store_true", help="route the NVIDIA app-menu entry through FLASH's automatic network/direct native-launch pipeline")
     actions.add_argument("--remove", action="store_true", help="restore the original NVIDIA app-menu entry")
     actions.add_argument("--status", action="store_true", help="show native desktop integration status")
     parser.add_argument("--launcher", help="absolute executable path to flash-geforce-now-kali")
