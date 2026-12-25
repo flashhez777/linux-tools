@@ -793,6 +793,23 @@ The profile remains reversible:
 ~/.local/bin/flash-oled-dark-mode-kali.sh restore
 ```
 
+### Full Windows 10 system icons and sounds
+
+The Xfce profile installs the complete [We10X icon theme](https://github.com/yeyushengfan258/We10X-icon-theme) from pinned commit `0f52ff2dce554146f8f76ab2c7a5968fd773400d` (GPL-3.0), switches the active user icon theme to `FLASH-Windows10-Light`, and overlays the custom FLASH Start, This PC, folders, drives, settings and file-type icons. The theme covers actions, application/category icons, devices, emblems, MIME types, places, preferences and status icons. Unmatched names fall back to `hicolor`; application-specific branding that is not part of the theme can still use its own icon.
+
+**Original Windows sound files are not included in the repository.** The installer searches for a locally mounted Windows `Windows/Media` folder and imports valid WAV files into `~/.local/share/sounds/FLASH-Windows10`. When the Windows partition is mounted somewhere else, give the path explicitly and reapply the profile:
+
+```bash
+FLASH_WINDOWS_MEDIA_DIR="/mnt/windows/Windows/Media" \
+  ~/.local/bin/flash-oled-dark-mode-kali.sh install --desktop xfce
+```
+
+With `Windows Logon.wav` present, the profile plays the startup sound after graphical login. It enables GTK/libcanberra event and input-feedback sounds, maps available Windows notification/error/trash/device/file-operation WAVs to XDG sound events, and builds a small user-local GTK 3 module. That module reacts to folder-row/icon activation and navigation controls **only in Thunar**, using `Windows Navigation Start.wav` for the click. It does not instrument other GTK applications.
+
+The module is placed in `~/.local/lib/gtk-3.0/modules` and registered for the next Xfce session. Log out and back in (or restart Thunar after the GTK environment is loaded) to activate it. Thunar 4.21.6 and later also provide native libcanberra sounds for file-operation completion/trash events; the FLASH module supplies navigation activation sounds independently. The profile does not replace or force-upgrade Thunar.
+
+If no Windows volume is mounted, the theme still installs but retains the freedesktop fallback sounds. Re-running `install --desktop xfce` after mounting Windows imports the original local WAVs. `restore` rolls back the icon theme, sound theme, GTK module, session environment and Xfconf settings.
+
 ### Desktop coverage
 
 | Desktop / application | Native implementation |
