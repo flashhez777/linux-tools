@@ -55,6 +55,11 @@ class IntelColorTunerTests(unittest.TestCase):
         apply = self.source.split("apply_current() {", 1)[1].split("apply_saved_output_colors()", 1)[0]
         self.assertLess(apply.index("has_active_colord_display_profile"), apply.index("ensure_helper"))
 
+    def test_direct_color_writes_are_blocked_in_wayland_sessions(self):
+        apply = self.source.split("apply_current() {", 1)[1].split("apply_saved_output_colors()", 1)[0]
+        self.assertLess(apply.index('XDG_SESSION_TYPE:-'), apply.index("ensure_helper"))
+        self.assertIn("Wayland color output is compositor/colord-managed", apply)
+
     def test_does_not_change_kernel_or_device_permissions(self):
         for forbidden in ("modprobe -r", "rmmod ", "chmod 666 /dev/dri",
                           "setfacl -m", "setcap "):
