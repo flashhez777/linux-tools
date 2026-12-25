@@ -411,5 +411,71 @@ class GamescopeUpscalingTests(unittest.TestCase):
         self.assertIn("NIS upscaling", message)
 
 
+class AutomaticNativeLaunchTests(unittest.TestCase):
+    def test_native_auto_launch_optimizes_network_before_fsr_wrapped_client(self):
+        operations = []
+
+        def optimize_network():
+            operations.append("network")
+            return "network optimized"
+
+        def launch_native(upscaler_filter=None):
+            operations.append(("launch", upscaler_filter))
+            return "native client started"
+
+        with patch.object(app, "apply_network_optimizations", side_effect=optimize_network), \\
+             patch.object(app, "launch_native", side_effect=launch_native):
+            message = app.launch_native_optimized()
+
+        self.assertEqual(operations, ["network", ("launch", "fsr")])
+        self.assertIn("network optimized", message)
+        self.assertIn("native client started", message)
+
+    def test_native_auto_launch_still_starts_when_network_optimization_fails(self):
+        with patch.object(app, "apply_network_optimizations", side_effect=RuntimeError("PolicyKit unavailable")), \\
+             patch.object(app, "launch_native", return_value="native client started") as launch:
+            message = app.launch_native_optimized()
+
+        launch.assert_called_once_with(upscaler_filter="fsr")
+        self.assertIn("PolicyKit unavailable", message)
+        self.assertIn("native client started", message)
+
+    def test_native_auto_launch_falls_back_to_direct_client_when_fsr_is_unavailable(self):
+        calls = []
+
+        def launch_native(upscaler_filter=None):
+            calls.append(upscaler_filter)
+            if upscaler_filter == "fsr":
+                raise RuntimeError("Gamescope is unavailable")
+            return "native client started without Gamescope"
+
+        with patch.object(app, "apply_network_optimizations", return_value="network optimized"), \\
+             patch.object(app, "launch_native", side_effect=launch_native):
+            message = app.launch_native_optimized()
+
+        self.assertEqual(calls, ["fsr", None])
+        self.assertIn("Gamescope is unavailable", message)
+        self.assertIn("native client started without Gamescope", message)
+
+    def test_builtin_gui_native_button_runs_the_automatic_pipeline_in_background(self):
+        instance = object.__new__(app.FlashApp)
+        with patch.object(app.FlashApp, "_background") as background:
+            app.FlashApp._launch_native(instance)
+
+        background.assert_called_once_with(
+            app.launch_native_optimized,
+            "GeForce NOW automatic network + FSR",
+        )
+
+    def test_launch_cli_uses_the_same_automatic_native_pipeline(self):
+        with patch.object(app, "launch_native_optimized", return_value="automatic pipeline") as launch, \\
+             patch("builtins.print") as output:
+            result = app.main(["--launch"])
+
+        self.assertEqual(result, 0)
+        launch.assert_called_once_with()
+        output.assert_called_once_with("automatic pipeline")
+
+
 if __name__ == "__main__":
     unittest.main()
