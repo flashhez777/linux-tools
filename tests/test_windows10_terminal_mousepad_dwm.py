@@ -138,7 +138,7 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
 
     def test_dwm_profile_remains_unprivileged_and_does_not_start_a_second_compositor(self):
         self.assertIn("xfconf-query", DWM_APP)
-        self.assertIn("do not launch a second compositor", DWM_APP.lower())
+        self.assertIn("does not launch a second compositor", DWM_APP.lower())
         self.assertNotIn("sudo", DWM_APP.lower())
         self.assertNotIn("picom", DWM_APP.lower())
 
