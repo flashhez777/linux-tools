@@ -210,7 +210,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             "apply_windows10_whiskermenu_xfconf()",
             "apply_windows10_applicationsmenu_xfconf()",
             "set_whiskermenu_rc_value()",
-            "whiskermenu-%s.rc",
+            "whiskermenu-$plugin_id.rc",
             "launcher-show-name",
             "launcher-show-description",
             "launcher-show-tooltip",
