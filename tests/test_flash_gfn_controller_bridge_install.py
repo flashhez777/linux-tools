@@ -135,7 +135,9 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.installer)
         self.assertIn("FLASH_HID_KERNEL_MANAGER_V1", self.kernel_manager)
-        self.assertIn("REQUIRED_MODULES = (\"uhid\", \"evdev\", \"joydev\")", self.kernel_manager)
+        self.assertIn("REQUIRED_MODULES = (\"evdev\", \"joydev\")", self.kernel_manager)
+        self.assertIn("USB_DRIVER_ALLOWLIST", self.kernel_manager)
+        self.assertIn("resolve_usb_driver_modules", self.kernel_manager)
         self.assertIn("VENDOR_MODULES", self.kernel_manager)
         self.assertIn("NETLINK_KOBJECT_UEVENT", self.kernel_manager)
         self.assertIn("kernel_driver", self.kernel_manager)
