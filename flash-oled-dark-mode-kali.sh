@@ -6162,8 +6162,8 @@ performance_status() {
   local mousepad="$HOME/.local/share/gtksourceview-3.0/styles/flash-arch-kali-mint-oled.xml"
   local wallpaper="$ARCH_KALI_MINT_WALLPAPER"
 
-  session="\${XDG_CURRENT_DESKTOP-} \${XDG_SESSION_DESKTOP-} \${DESKTOP_SESSION-}"
-  [[ -n "\${session// /}" ]] || session=unknown
+  session="$(printenv XDG_CURRENT_DESKTOP 2>/dev/null || true) $(printenv XDG_SESSION_DESKTOP 2>/dev/null || true) $(printenv DESKTOP_SESSION 2>/dev/null || true)"
+  [[ "$session" =~ [A-Za-z0-9] ]] || session=unknown
   selected="$(detect_desktop)"
   applied_desktop="$(grep -m1 '^DESKTOP=' "$ARCH_KALI_MINT_PROFILE_MARKER_FILE" 2>/dev/null | cut -d= -f2- || true)"
   applied_motion="$(grep -m1 '^MOTION=' "$ARCH_KALI_MINT_PROFILE_MARKER_FILE" 2>/dev/null | cut -d= -f2- || true)"
