@@ -6,8 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = ROOT / "apps"
-PROFILE = ROOT / "flash-oled-dark-mode-kali.sh"
-INSTALLER = ROOT / "install-flash-windows10-xfce.sh"
+PROFILE = ROOT / "flash-windows10-light-oled-legacy.sh"
+INSTALLER = ROOT / "install-flash-windows10-xfce-legacy.sh"
 
 
 class Windows10ShellAppsTests(unittest.TestCase):
