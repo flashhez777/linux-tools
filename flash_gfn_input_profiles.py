@@ -22,6 +22,20 @@ VERSION = 1
 STOP = False
 
 
+def deadzone_percent(value: Any) -> int:
+    """Normalize JSON fractions (0.12) and integer percentages (12) to 0..25."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("Deadzone must be a number from 0 to 25 percent.")
+    number = float(value)
+    if not 0.0 <= number <= 25.0:
+        raise ValueError("Deadzone must be between 0 and 25 percent.")
+    # Fractional JSON values up to 0.25 are the ergonomic 0.00..0.25 form.
+    # Integer JSON values and larger floats are already percentage points.
+    if isinstance(value, float) and number <= 0.25:
+        number *= 100.0
+    return int(round(number))
+
+
 def load_config(path: str | Path = CONFIG_PATH) -> dict[str, Any]:
     config_path = Path(path)
     if config_path.is_symlink():
@@ -57,11 +71,10 @@ def load_config(path: str | Path = CONFIG_PATH) -> dict[str, Any]:
             raise ValueError(f"Controller profile {profile_id} axis_map targets must be unique.")
         if any(not str(code).isdigit() for code in invert_axes):
             raise ValueError(f"Controller profile {profile_id} invert_axes must contain decimal event codes.")
-        deadzone = float(entry.get("deadzone", 0.04))
-        if 0.0 <= deadzone <= 1.0:
-            deadzone = round(deadzone * 100)
-        if not 0 <= deadzone <= 25:
-            raise ValueError(f"Controller profile {profile_id} deadzone must be between 0 and 25 percent.")
+        try:
+            deadzone = deadzone_percent(entry.get("deadzone", 0.04))
+        except ValueError as exc:
+            raise ValueError(f"Controller profile {profile_id} deadzone must be between 0 and 25 percent.") from exc
         clean[profile_id] = {
             "button_map": {str(k): int(v) for k, v in button_map.items()},
             "axis_map": {str(k): int(v) for k, v in axis_map.items()},
@@ -147,7 +160,7 @@ def apply_profiles(
             }
 
         expected = {
-            "flash_deadzone": str(profile["deadzone"]),
+            "flash_deadzone": str(deadzone_percent(profile["deadzone"])),
             "flash_button_map": ",".join(
                 f"{source}:{target}" for source, target in sorted(profile["button_map"].items(), key=lambda item: int(item[0]))
             ),
