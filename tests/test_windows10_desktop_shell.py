@@ -135,7 +135,7 @@ class Windows10DesktopShellTests(unittest.TestCase):
             "/xfwm4/custom/<Super>Up",
             "/xfwm4/custom/<Super>Tab",
             "/xfwm4/custom/<Super>d",
-            "flash-windows10-experience restore",
+            "flash-windows10-experience\" restore",
             "shortcut_recovery_pending",
         ):
             self.assertIn(value, self.source)
