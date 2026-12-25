@@ -143,7 +143,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             "/autohide-behavior",
         ):
             self.assertIn(operation, panel_function)
-        for forbidden in ("xfconf_array_set", "plugin-ids", "xfce4-panel --quit"):
+        for forbidden in ("xfconf_array_set", 'xfconf_set xfce4-panel "/panels/panel-', "xfce4-panel --quit"):
             self.assertNotIn(forbidden, panel_function)
         self.assertIn("Windows 10 taskbar applied", panel_function)
 
@@ -158,9 +158,10 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             "Name=Recycle Bin",
             "computer",
             "trash",
-            "FLASH_WINDOWS10_DESKTOP_IDENTITY_V1",
+            "WINDOWS10_DESKTOP_IDENTITY_MARKER",
         ):
             self.assertIn(value, body)
+        self.assertIn('WINDOWS10_DESKTOP_IDENTITY_MARKER="FLASH_WINDOWS10_DESKTOP_IDENTITY_V1"', self.source)
         icons_start = self.source.index("apply_xfce_desktop_icons() {")
         icons_end = self.source.index("\n}\n", icons_start)
         icons = self.source[icons_start:icons_end]
