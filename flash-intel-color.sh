@@ -2270,6 +2270,10 @@ PY
 }
 
 apply_current() {
+  if [[ "${XDG_SESSION_TYPE:-}" == "wayland" ]]; then
+    (( QUIET )) || info "Wayland color output is compositor/colord-managed; skipping direct gamma LUT writes."
+    return 0
+  fi
   if has_active_colord_display_profile; then
     if (( ! QUIET )); then
       if [[ -n "$TARGET_OUTPUT" ]]; then
