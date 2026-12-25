@@ -361,7 +361,7 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertNotRegex(connect, r"(?m)^\s*input_register_device\s*\(")
         self.assertNotRegex(disconnect, r"(?m)^\s*input_unregister_device\s*\(")
         self.assertIn("queue_work(flash_gfn_wq", disconnect)
-        self.assertRegex(register, r"(?m)^\s*input_register_device\s*\(")
+        self.assertRegex(register, r"(?m)^\s*(?:error\s*=\s*)?input_register_device\s*\(")
         self.assertRegex(cleanup, r"(?m)^\s*input_unregister_device\s*\(")
         self.assertRegex(cleanup, r"(?m)^\s*input_free_device\s*\(")
         self.assertIn("alloc_ordered_workqueue", self.source)
