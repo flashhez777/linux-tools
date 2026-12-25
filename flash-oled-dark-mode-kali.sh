@@ -3521,7 +3521,6 @@ EOF
 # Windows 10 22H2-style taskbar: Start, Search, Task View, pinned apps,
 # running windows, notification area and clock. No system files are changed.
 panel_monitor = primary
-primary_monitor_first = 1
 panel_position = bottom center horizontal
 panel_size = 100% 40
 panel_margin = 0 0
@@ -3552,11 +3551,7 @@ launcher_item_app = $escaped_browser
 launcher_item_app = $escaped_settings
 launcher_item_app = $escaped_photos
 launcher_item_app = $escaped_terminal
-taskbar_mode = multi_desktop
-taskbar_hide_if_empty = 0
-taskbar_hide_different_monitor = 0
-taskbar_hide_different_desktop = 0
-taskbar_always_show = 0
+taskbar_mode = single_desktop
 taskbar_name = 0
 taskbar_padding = 0 0 4
 task_align = left
@@ -3579,12 +3574,13 @@ clock_background_id = 0
 clock_font = Segoe UI 9
 clock_font_color = #1F1F1F 100
 clock_tooltip = %A, %d %B %Y
+tooltip_background_id = 4
+tooltip_font = Segoe UI 9
 time1_format = %H:%M
 time2_format = %d.%m.%Y
 time1_font = Segoe UI 9
 time2_font = Segoe UI 8
 time2_font_color = #5C6570 100
-clock_lclick_command = xfce4-datetime-plugin
 tooltip_padding = 5 5
 tooltip_show_timeout = 0.5
 tooltip_hide_timeout = 0.1
@@ -3592,9 +3588,6 @@ rounded = 0
 border_width = 1
 background_color = #F3F3F3 98
 border_color = #D5D5D5 100
-gradient = 0
-gradient_color = #FFFFFF 100
-gradient_color2 = #F3F3F3 100
 rounded = 0
 border_width = 0
 background_color = #000000 0
@@ -3620,12 +3613,15 @@ EOF
     warn "Refusing to overwrite an existing taskbar launcher staging path."
     return 0
   }
-  cat > "$wrapper_tmp" <<EOF
+  cat > "$wrapper_tmp" <<'FLASH_TASKBAR_WRAPPER'
 #!/usr/bin/env bash
 # FLASH_WINDOWS10_TINT2_SESSION_V1
 set -Eeuo pipefail
-config="$config"
-pid_file="${XDG_RUNTIME_DIR:-$STATE_DIR}/flash-windows10-tint2.pid"
+
+config="${HOME}/.config/tint2/flash-windows10.tint2rc"
+pid_file="${XDG_RUNTIME_DIR:-${HOME}/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
+lock_dir="${pid_file}.lock"
+
 stop_owned_taskbar() {
   local old_pid=""
   if [[ -r "$pid_file" ]]; then
@@ -3638,12 +3634,18 @@ stop_owned_taskbar() {
   fi
   rm -f -- "$pid_file"
 }
+
 case "${1:-start}" in
   stop)
     stop_owned_taskbar
     exit 0
     ;;
   start)
+    mkdir -p -- "$(dirname "$pid_file")"
+    if ! mkdir -m 0700 -- "$lock_dir" 2>/dev/null; then
+      exit 0
+    fi
+    trap 'rmdir -- "$lock_dir" 2>/dev/null || true' EXIT
     if [[ -r "$pid_file" ]]; then
       existing_pid=""
       read -r existing_pid < "$pid_file" || true
@@ -3660,7 +3662,6 @@ case "${1:-start}" in
     if command -v xfce4-panel >/dev/null 2>&1; then
       xfce4-panel --quit >/dev/null 2>&1 || true
     fi
-    mkdir -p -- "$(dirname "$pid_file")"
     nohup tint2 -c "$config" >/dev/null 2>&1 </dev/null &
     taskbar_pid=$!
     printf '%s\n' "$taskbar_pid" > "$pid_file"
@@ -3670,7 +3671,7 @@ case "${1:-start}" in
     exit 2
     ;;
 esac
-EOF
+FLASH_TASKBAR_WRAPPEREOF
   chmod 0755 "$wrapper_tmp"
   mv -f -- "$wrapper_tmp" "$wrapper" || {
     rm -f -- "$wrapper_tmp"
