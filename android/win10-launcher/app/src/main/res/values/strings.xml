@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Windows 10 Launcher</string>
+    <string name="launcher_title">START</string>
+    <string name="launcher_subtitle">Your apps, one place.</string>
+</resources>
