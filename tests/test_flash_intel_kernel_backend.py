@@ -411,10 +411,10 @@ class IntelKernelBackendTests(unittest.TestCase):
         def fake_run(argv, **kwargs):
             calls.append((argv, kwargs))
             output = (
-                "System Information\\n"
-                "Serial Number: PRIVATE-SERIAL\\n"
-                "UUID: PRIVATE-UUID\\n"
-                "link/ether aa:bb:cc:dd:ee:ff\\n"
+                "System Information\n"
+                "Serial Number: PRIVATE-SERIAL\n"
+                "UUID: PRIVATE-UUID\n"
+                "link/ether aa:bb:cc:dd:ee:ff\n"
             )
             return SimpleNamespace(returncode=0, stdout=output, stderr="")
         report = backend.collect_system_inventory(
@@ -935,10 +935,10 @@ class IntelKernelBackendTests(unittest.TestCase):
             root = Path(tmp)
             device = root / "0000:00:02.0"
             (device / "power").mkdir(parents=True)
-            (device / "vendor").write_text("0x8086\\n", encoding="ascii")
+            (device / "vendor").write_text("0x8086\n", encoding="ascii")
             (device / "driver").symlink_to("/sys/bus/pci/drivers/i915")
             control = device / "power" / "control"
-            control.write_text("auto\\n", encoding="ascii")
+            control.write_text("auto\n", encoding="ascii")
 
             applied = backend.apply_runtime_power_control(
                 "0000:00:02.0", "on", pci_root=root,
@@ -956,13 +956,13 @@ class IntelKernelBackendTests(unittest.TestCase):
             root = Path(tmp)
             pci = root / "0000:00:02.0"
             pci.mkdir()
-            (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
+            (pci / "vendor").write_text("0x8086\n", encoding="ascii")
             (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
             card = root / "drm" / "card0"
             card.mkdir(parents=True)
             (card / "device").symlink_to(pci)
             rc6 = card / "gt_rc6_enable"
-            rc6.write_text("7\\n", encoding="ascii")
+            rc6.write_text("7\n", encoding="ascii")
             rc6.chmod(0o644)
 
             result = backend.apply_i915_rc6_enabled(card, 0)
