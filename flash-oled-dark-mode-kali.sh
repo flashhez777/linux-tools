@@ -147,9 +147,9 @@ Theme profile:
   or the installed Whisker plug-in is added when no supported menu exists. FLASH creates This PC
   and Recycle Bin desktop shortcuts and hides only the Kali Undercover theme toggle. Xfwm4 remains
   the Linux-native window manager/compositor; FLASH Explorer becomes the preferred user File Manager.
-  Thunar remains installed as a system package and fallback. Panel snapshots remain available only
-  for rollback compatibility with earlier FLASH versions. Other desktops keep their native shell
-  structure and receive the supported light styling; no Windows binaries are installed.
+  Thunar remains installed as a system package and fallback. Panel geometry and extra-panel
+  visibility are included in the original backup for explicit rollback. Other desktops keep their
+  native shell structure and receive supported light styling; no Windows binaries are installed.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -186,7 +186,7 @@ Design language:
   Win+L lock, Win+Tab task switcher,
   Win+Left/Right snap, Win+Up maximize and Win+D show desktop.
   File Explorer includes Windows 10-style right-click menus and media/photo Open With entries.
-  These application entries never add, remove, reorder or replace any existing panel items.
+  Existing panel plug-ins are never deleted or reordered; a Start plug-in is added only if missing.
   Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
   dark text (#1F1F1F), classic blue (#0078D7), pale-blue selection (#CDE8FF) and square controls.
 
@@ -255,8 +255,9 @@ check_os() {
 
 # Save every target only once. The manifest distinguishes pre-existing files
 # from files created by FLASH, allowing an exact restore without guessing.
-# Enumerate only existing Xfce application-menu plugins. This does not
-# create, remove, reorder, move, resize or restart any panel item.
+# Enumerate Xfce application-menu plug-ins. The taskbar routine may add a
+# Whisker Start plug-in only when none exists; it never deletes or reorders
+# existing panel plug-ins.
 xfce_menu_plugins() {
   command -v xfconf-query >/dev/null 2>&1 || return 0
   local property plugin_id plugin_type
@@ -780,8 +781,8 @@ xfconf_targets() {
       esac
     done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
   fi
-  # Back up only the menu preferences that FLASH will change. Plugin IDs are
-  # discovered from the current panel; panel arrays and geometry are never set.
+  # Back up menu preferences and dynamic panel geometry before applying the
+  # taskbar. Plug-in arrays are backed up but never reordered by this profile.
   local menu_plugin_id menu_plugin_type menu_property
   while IFS='|' read -r menu_plugin_id menu_plugin_type; do
     case "$menu_plugin_type" in
