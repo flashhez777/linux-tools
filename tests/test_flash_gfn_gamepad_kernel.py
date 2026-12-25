@@ -75,7 +75,7 @@ class KernelGamepadMappingTests(unittest.TestCase):
 
     def test_driver_exports_per_device_profile_controls_and_skips_its_own_outputs(self):
         source = (DRIVER_DIR / "flash_gfn_gamepad.c").read_text(encoding="utf-8")
-        for token in ("deadzone", "button_map", "invert_axes", "profile"):
+        for token in ("deadzone", "button_map", "invert_axes", "profile", "profile_id", "flash_gfn_hash_identity"):
             self.assertIn(token, source)
         self.assertIn("FLASH_GFN_GAMEPAD_PHYS", source)
         self.assertIn("input_unregister_device", source)
