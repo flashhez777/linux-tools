@@ -276,8 +276,11 @@ class IntelKernelBackendTests(unittest.TestCase):
             self.assertEqual(result["maximum_mhz"], 900)
             with self.assertRaises(ValueError):
                 backend.apply_frequency_limits(freq, 100, 900)
+            fixed = backend.apply_frequency_limits(freq, 500, 500)
+            self.assertEqual(fixed["minimum_mhz"], 500)
+            self.assertEqual(fixed["maximum_mhz"], 500)
             with self.assertRaises(ValueError):
-                backend.apply_frequency_limits(freq, 500, 500)
+                backend.apply_frequency_limits(freq, 600, 500)
             with self.assertRaises(ValueError):
                 backend.apply_frequency_limits(freq, 400, 1300)
 
