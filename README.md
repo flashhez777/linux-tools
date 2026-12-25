@@ -791,7 +791,12 @@ bash -n "$tmp"
 bash "$tmp"
 ```
 
-The repository's public source can be downloaded without GitHub credentials. When using a private fork, authenticate with `gh auth login` or provide `GH_TOKEN`/`GITHUB_TOKEN` with Contents: read access; the installer then prefers GitHub's authenticated Contents API and falls back to the raw URL only when public access is available.
+The repository's public source can be downloaded without GitHub credentials. For a private fork, authenticate with `gh auth login`, then use:
+```bash
+gh api -H 'Accept: application/vnd.github.raw+json' \
+  'repos/OWNER/REPOSITORY/contents/install-flash-windows10-xfce.sh?ref=main' | bash
+```
+The installer prefers the authenticated Contents API when a token is available and uses the raw URL for public source otherwise.
 
 Run it as your normal desktop user, **not** with `sudo`. The installer checks the distribution and Xfce session, downloads and syntax-validates the latest FLASH profile, installs only missing prerequisites through apt (asking for administrator approval only when needed), installs the profile under `~/.local/bin`, and runs its persistent `install --desktop xfce` configuration. It downloads the Windows 10 Hero wallpaper and pinned cursor artwork through the profile's existing installer. To avoid package installation entirely, pass `--skip-dependencies` when all prerequisites are already installed.
 
@@ -908,7 +913,13 @@ bash -n "$tmp"
 bash "$tmp" install --desktop auto --motion balanced
 ```
 
-For a private fork, authenticate with `gh auth login` and use the GitHub Contents API URL with `gh api -H 'Accept: application/vnd.github.raw+json' ... | bash`.
+For a private fork, authenticate with `gh auth login` and fetch the profile through the authenticated Contents API:
+```bash
+gh api -H 'Accept: application/vnd.github.raw+json' \
+  'repos/OWNER/REPOSITORY/contents/flash-oled-dark-mode-kali.sh?ref=main' > "$tmp"
+bash -n "$tmp"
+bash "$tmp" install --desktop auto --motion balanced
+```
 
 Check the state:
 
