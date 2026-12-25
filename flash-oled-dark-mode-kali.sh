@@ -216,6 +216,8 @@ target_files() {
     '.local/share/applications/flash-windows10-media-player.desktop' \
     '.local/share/applications/flash-windows10-photo-viewer.desktop' \
     '.config/mimeapps.list' \
+    '.config/xfce4/helpers.rc' \
+    '.local/share/xfce4/helpers/custom-FileManager.desktop' \
     '.local/lib/flash-windows10/apps' \
     '.local/bin/flash-explorer' \
     '.local/bin/flash-task-manager' \
@@ -2487,6 +2489,84 @@ desktop_exec_escape() {
   printf '%s' "$value"
 }
 
+write_windows10_exo_file_manager_helper() {
+  local helper_dir="$HOME/.local/share/xfce4/helpers"
+  local helper_file="$helper_dir/custom-FileManager.desktop"
+  local helpers_rc="$HOME/.config/xfce4/helpers.rc"
+  local escaped_launcher staged
+
+  if [[ -L "$HOME/.local/share/xfce4" || -L "$helper_dir" ||
+        -L "$helper_file" || -L "$HOME/.config/xfce4" || -L "$helpers_rc" ]]; then
+    warn "Refusing to configure the Xfce preferred File Manager through a symbolic-link path."
+    return 0
+  fi
+  install -d -m 0755 "$helper_dir" "$(dirname "$helpers_rc")"
+
+  if [[ -e "$helper_file" ]] &&
+     ! grep -Fq 'FLASH_WINDOWS10_EXO_HELPER_V1' "$helper_file" 2>/dev/null &&
+     ! grep -Fqx 'X-XFCE-Commands=/home/legacy/.local/bin/flash-explorer' "$helper_file" 2>/dev/null; then
+    warn "Refusing to replace an unowned Xfce custom File Manager helper."
+    return 0
+  fi
+
+  escaped_launcher="$(desktop_exec_escape "$HOME/.local/bin/flash-explorer")"
+  staged="$helper_file.flash-new.$$"
+  [[ ! -e "$staged" && ! -L "$staged" ]] || {
+    warn "Refusing to overwrite an existing Xfce helper staging path."
+    return 0
+  }
+  cat > "$staged" <<EOF
+[Desktop Entry]
+# FLASH_WINDOWS10_EXO_HELPER_V1
+NoDisplay=true
+Version=1.0
+Type=X-XFCE-Helper
+X-XFCE-Category=FileManager
+X-XFCE-CommandsWithParameter=$escaped_launcher "%s"
+Icon=system-file-manager
+Name=FLASH Windows 10 File Explorer
+X-XFCE-Commands=$escaped_launcher
+EOF
+  chmod 0644 "$staged"
+  mv -f -- "$staged" "$helper_file" || {
+    rm -f -- "$staged"
+    warn "Could not install the Xfce preferred File Manager helper."
+    return 0
+  }
+
+  staged="$(mktemp "$(dirname "$helpers_rc")/.helpers.rc.flash.XXXXXX")" || {
+    warn "Could not stage Xfce preferred application settings."
+    return 0
+  }
+  if [[ -f "$helpers_rc" ]]; then
+    awk '
+      BEGIN { written=0 }
+      /^FileManager=/ {
+        if (!written) print "FileManager=custom-FileManager"
+        written=1
+        next
+      }
+      { print }
+      END {
+        if (!written) print "FileManager=custom-FileManager"
+      }
+    ' "$helpers_rc" > "$staged" || {
+      rm -f -- "$staged"
+      warn "Could not update the Xfce preferred File Manager setting."
+      return 0
+    }
+  else
+    printf '%s\n' 'FileManager=custom-FileManager' > "$staged"
+  fi
+  chmod 0644 "$staged"
+  mv -f -- "$staged" "$helpers_rc" || {
+    rm -f -- "$staged"
+    warn "Could not activate the FLASH Xfce File Manager helper."
+    return 0
+  }
+  info "Xfce exo-open now uses FLASH File Explorer as its preferred File Manager."
+}
+
 install_windows10_shell_apps() {
   local apps_dir="$WINDOWS10_APPS_DIR"
   local bin_dir="$HOME/.local/bin"
@@ -2690,6 +2770,7 @@ EOF
     flash-photo-viewer applications-graphics "Graphics;Viewer;" \
     "image/jpeg;image/png;image/gif;image/bmp;image/webp;image/tiff;image/svg+xml;" "%U" || true
 
+  write_windows10_exo_file_manager_helper
   if command -v xdg-mime >/dev/null 2>&1; then
     xdg-mime default flash-windows10-file-manager.desktop inode/directory ||
       warn "Could not register FLASH File Explorer as the directory default."
