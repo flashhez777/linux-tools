@@ -40,7 +40,7 @@ check_user() {
 
 usage() {
   cat <<'HELP'
-FLASH KALI OLED — ARCH × KALI × LINUX MINT
+FLASH KALI TRUE OLED — ARCH × KALI × LINUX MINT
 
 Usage:
   flash-oled-dark-mode-kali.sh install|apply [options]
@@ -52,11 +52,11 @@ Options:
   --motion full|balanced|reduced
   --wallpaper oled|keep
 
-OLED: pure black (#000000) application and terminal canvases, graphite elevated
+True OLED: pure black (#000000) application and terminal canvases, graphite elevated
 surfaces, reduced visual noise and readable high-contrast text.
-Kali: retain Kali theme/icon identity, panel layout, menus, app categories, tools
-and existing shortcuts. Arch: restrained blue/cyan focus accents and minimal UI.
-Mint: subtle green state indicators, readable typography and comfortable spacing.
+Arch blue: restrained #1793D1 focus accents and clean, minimal interface chrome.
+Kali cyan: #38BDF8 highlights while retaining Kali's native panels, menus and tools.
+Mint green: #87CF3E state indicators with readable typography and comfortable spacing.
 
 Per-user appearance only. No desktop-environment replacement, panel replacement,
 app removal, repository changes, kernel/boot/login-manager changes or security
