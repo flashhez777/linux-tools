@@ -61,6 +61,13 @@ class KernelGamepadMappingTests(unittest.TestCase):
         self.assertIn("test_bit(code, source->key)", source)
         self.assertIn("source->absinfo[code].value", source)
 
+    def test_profile_controls_are_initialized_before_sysfs_device_registration(self):
+        source = (DRIVER_DIR / "flash_gfn_gamepad.c").read_text(encoding="utf-8")
+        connect = source.split("static int flash_gfn_connect(", 1)[1]
+        self.assertLess(connect.index("pad->handle.dev = source"), connect.index("input_register_device(virtual_dev)"))
+        self.assertLess(connect.index("pad->profile_id = flash_gfn_hash_identity(source)"), connect.index("input_register_device(virtual_dev)"))
+        self.assertIn("virtual_dev->dev.groups = flash_gfn_pad_groups", source)
+
     def test_driver_is_an_input_handler_with_a_virtual_browser_gamepad(self):
         source = (DRIVER_DIR / "flash_gfn_gamepad.c").read_text(encoding="utf-8")
         self.assertIn("input_register_handler", source)
