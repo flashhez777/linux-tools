@@ -534,7 +534,7 @@ def controller_kernel_sync_status(
 
 
 def controller_bridge_startup_message() -> str:
-    """Verify the native kernel path first, then retain the legacy UHID fallback."""
+    """Verify the unified UHID route, while still recognizing a legacy native DKMS install."""
     kernel_driver_loaded = Path("/sys/module/flash_gfn_gamepad").is_dir()
     if kernel_driver_loaded:
         manager_status = controller_kernel_sync_status()
@@ -1812,8 +1812,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
     parser.add_argument("--gamepad-test", action="store_true", help="open the browser Gamepad API tester")
-    parser.add_argument("--install-controller-bridge", action="store_true", help="install the FLASH Xbox-compatible DKMS gamepad driver and USB/HID manager")
-    parser.add_argument("--remove-controller-bridge", action="store_true", help="uninstall the FLASH Xbox-compatible DKMS gamepad driver")
+    parser.add_argument("--install-controller-bridge", action="store_true", help="install/repair the FLASH unified UHID gamepad bridge with evdev/joydev and Chromium udev tagging")
+    parser.add_argument("--remove-controller-bridge", action="store_true", help="uninstall the FLASH unified UHID gamepad bridge")
     parser.add_argument("--ultimate-profile", choices=tuple(ULTIMATE_STREAMING_PROFILES), help="print a bandwidth/eligibility preflight for an Ultimate streaming target")
     parser.add_argument("--ultimate-features", action="store_true", help="print the NVIDIA native Linux Ultimate feature and compatibility matrix")
     parser.add_argument("--install-qos-scheduler", action="store_true", help="install the optional FLASH adaptive CAKE/fq_codel system service")
