@@ -40,8 +40,14 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         self.assertIn("apt-get", self.source)
 
     def test_installer_installs_only_missing_desktop_dependencies(self):
-        for package in ("xfconf", "xfce4-panel", "libgtk-3-bin", "curl"):
+        for package in (
+            "xfconf", "xfce4-panel", "libgtk-3-bin", "curl",
+            "build-essential", "pkg-config", "libgtk-3-dev", "libcanberra-dev",
+            "libcanberra0", "libcanberra-gtk-module", "libcanberra-gtk3-module",
+            "libcanberra-pulse", "gnome-session-canberra", "sound-theme-freedesktop",
+        ):
             self.assertIn(package, self.source)
+        self.assertIn('package_installed "$package" || missing+=("$package")', self.source)
         self.assertIn("sudo apt-get update", self.source)
         self.assertIn("sudo apt-get install -y --no-install-recommends", self.source)
         self.assertNotIn("apt-get upgrade", self.source)
