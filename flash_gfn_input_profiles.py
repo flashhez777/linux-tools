@@ -239,13 +239,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Apply saved per-controller profiles to FLASH's kernel input devices.")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--list", action="store_true", help="list FLASH kernel gamepads and their profile IDs")
+    actions.add_argument("--validate", action="store_true", help="validate the configured JSON profiles without writing to sysfs")
     actions.add_argument("--once", action="store_true", help="apply saved profiles once")
     actions.add_argument("--service", action="store_true", help="watch for hot-plugged kernel gamepads and apply saved profiles")
     parser.add_argument("--config", default=str(CONFIG_PATH))
     parser.add_argument("--sysfs-root", default=str(SYSFS_INPUT_ROOT))
     args = parser.parse_args(argv)
     try:
-        if args.list:
+        if args.validate:
+            config = load_config(args.config)
+            print(f"Validated {len(config['controllers'])} controller profile(s).")
+        elif args.list:
             print(json.dumps(list_kernel_gamepads(args.sysfs_root), indent=2))
         elif args.once:
             config = load_config(args.config)
