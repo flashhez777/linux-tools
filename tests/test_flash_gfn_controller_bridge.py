@@ -255,6 +255,10 @@ class ControllerMappingRegressionTests(unittest.TestCase):
         device = self.MappedFakeDevice(
             "Gamepad",
             {bridge.EV_KEY: [0x130, 0x131, bridge.BTN_DPAD_UP], bridge.EV_ABS: [0, 1, 16, 17]},
+            {
+                16: self.AbsInfo(0, -1, 1),
+                17: self.AbsInfo(0, -1, 1),
+            },
         )
         mapping = bridge.ControllerMapping(device)
         self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_HAT0X, 1), (bridge.EV_ABS, bridge.ABS_HAT0X, 1))
