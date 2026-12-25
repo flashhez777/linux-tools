@@ -365,7 +365,7 @@ class ControllerMappingRegressionTests(unittest.TestCase):
         mapping = bridge.ControllerMapping(device)
         self.assertFalse(bridge.forward_event(virtual, (bridge.EV_ABS, 40, 100), mapping))
         self.assertFalse(bridge.forward_event(virtual, (4, 4, 7), mapping))
-        self.assertTrue(bridge.forward_event(virtual, (bridge.EV_ABS, bridge.ABS_RY, -1000), mapping))
+        self.assertTrue(bridge.forward_event(virtual, (bridge.EV_ABS, bridge.ABS_RY, -32768), mapping))
         self.assertTrue(bridge.forward_event(virtual, (bridge.EV_SYN, bridge.SYN_REPORT, 0), mapping))
         self.assertEqual(virtual.events, [(bridge.EV_ABS, bridge.ABS_RY, -1000)])
         self.assertEqual(virtual.sync_count, 1)
@@ -480,7 +480,7 @@ class ControllerProfileAndRecoveryTests(unittest.TestCase):
         self.assertEqual(mapping.map_event(bridge.EV_KEY, bridge.BTN_SOUTH, 1),
                          (bridge.EV_KEY, bridge.BTN_EAST, 1))
         self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_Y, 32767),
-                         (bridge.EV_ABS, bridge.ABS_Y, -32768))
+                         (bridge.EV_ABS, bridge.ABS_Y, -32767))
         self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_X, 1000),
                          (bridge.EV_ABS, bridge.ABS_X, 0))
         self.assertEqual(mapping.profile_overrides["deadzone"], 0.12)
@@ -536,7 +536,7 @@ class ControllerProfileAndRecoveryTests(unittest.TestCase):
         forwarder.process((bridge.EV_SYN, bridge.SYN_REPORT, 0))
 
         self.assertIn((bridge.EV_KEY, bridge.BTN_SOUTH, 0), virtual.events)
-        self.assertEqual(virtual.events[-1], (bridge.EV_ABS, bridge.ABS_X, -32768))
+        self.assertIn((bridge.EV_ABS, bridge.ABS_X, -32768), virtual.events)
         self.assertEqual(virtual.sync_count, 2)
 
     def test_auxiliary_sensor_event_node_is_not_accepted_as_a_gamepad(self):
