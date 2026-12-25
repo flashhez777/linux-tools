@@ -6,7 +6,8 @@ set -Eeuo pipefail
 readonly PROFILE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh"
 readonly LEGACY_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-windows10-light-oled-legacy.sh"
 readonly PROFILE_MARKER="# FLASH_OLED_DARK_MODE_KALI_V2"
-readonly LEGACY_STATE="$HOME/.local/state/flash-oled-dark-mode/manifest"
+STATE_HOME="$(printenv XDG_STATE_HOME 2>/dev/null || printf "%s" "$HOME/.local/state")"
+readonly LEGACY_STATE="$STATE_HOME/flash-oled-dark-mode/manifest"
 readonly PROFILE_PATH="$HOME/.local/bin/flash-oled-dark-mode-kali.sh"
 
 DESKTOP="auto"
@@ -70,7 +71,7 @@ require_user_and_os() {
 
 detect_desktop() {
   local current
-  current="$(printenv XDG_CURRENT_DESKTOP) $(printenv XDG_SESSION_DESKTOP) $(printenv DESKTOP_SESSION)"
+  current="$(printenv XDG_CURRENT_DESKTOP 2>/dev/null || true) $(printenv XDG_SESSION_DESKTOP 2>/dev/null || true) $(printenv DESKTOP_SESSION 2>/dev/null || true)"
   if [[ "$DESKTOP" == auto ]]; then
     case "$current" in
       *XFCE*|*xfce*) DESKTOP=xfce ;;
