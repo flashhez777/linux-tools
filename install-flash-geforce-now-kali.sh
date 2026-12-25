@@ -90,8 +90,9 @@ if [ "$UNINSTALL" -eq 1 ]; then
     if [ -f "$MENU_FILE" ] && grep -Fq 'X-FLASH-GFN-Managed=true' "$MENU_FILE"; then rm -f -- "$MENU_FILE"; fi
     if [ -f "$DESKTOP_FILE" ] && grep -Fq 'X-FLASH-GFN-Managed=true' "$DESKTOP_FILE"; then rm -f -- "$DESKTOP_FILE"; fi
     if [ -f "$NATIVE_INTEGRATION_FILE" ] && grep -Fq '# FLASH_GFN_NATIVE_INTEGRATION_V1' "$NATIVE_INTEGRATION_FILE"; then
+        command -v python3 >/dev/null 2>&1 || fail "python3 is required to restore the NVIDIA menu entry safely."
         log "Restoring the original NVIDIA GeForce NOW application-menu entry."
-        python3 "$NATIVE_INTEGRATION_FILE" --remove || warn "Could not fully restore the NVIDIA desktop entry; inspect it before removing FLASH files."
+        python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."
     fi
     if [ -e "$BRIDGE_SERVICE_FILE" ] || [ -e "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]; then
         if [ -f "$BRIDGE_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_FILE"; then
