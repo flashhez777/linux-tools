@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 INSTALL_ID = "FLASH_KALI_SYSTEM_TUNER_V1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 CPU_TUNER = SCRIPT_DIR / "flash-performance-tuner.py"
@@ -33,6 +33,7 @@ HARDWARE_SCHEDULER = Path("/usr/local/bin/flash-hardware-scheduler")
 CPU_ENGINE = Path("/usr/local/bin/flash-cpu-engine")
 PROCESS_DIRECTOR = Path("/usr/local/bin/flash-process-director")
 LINUX_RUNTIME = Path("/usr/local/bin/flash-linux-runtime.py")
+OS_HARDWARE_TUNER = Path("/usr/local/sbin/flash-os-hardware-tuner")
 CONFIG_ROOT = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
 STATE_ROOT = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 FLASH_CONFIG_DIR = CONFIG_ROOT / "flash-kali-system-tuner"
@@ -67,6 +68,30 @@ def run_integrated_tool(executable: Path, arguments: Sequence[str], label: str) 
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"{label} could not start: {exc}", file=sys.stderr)
         return 126
+
+
+def run_os_hardware_tool(arguments: Sequence[str], label: str = "FLASH OS Hardware Tuner") -> int:
+    """Delegate fixed full-OS inventory/profile actions to the root-owned controller."""
+    candidates = (
+        shutil.which("flash-os-hardware-tuner"),
+        str(Path.home() / ".local/bin/flash-os-hardware-tuner"),
+        str(OS_HARDWARE_TUNER),
+    )
+    executable = next((item for item in candidates if item and Path(item).is_file() and os.access(item, os.X_OK)), None)
+    if executable is None:
+        print(f"{label} is unavailable. Reinstall the combined FLASH Kali System Tuner.", file=sys.stderr)
+        return 127
+    result = run([executable, *list(arguments)], timeout=90)
+    if result is None:
+        print(f"{label} timed out or could not start.", file=sys.stderr)
+        return 2
+    output = (result.stdout or "").strip()
+    error = (result.stderr or "").strip()
+    if output:
+        print(output)
+    if error:
+        print(error, file=sys.stderr)
+    return int(result.returncode)
 
 
 def read_text(path: Path, default: str = "") -> str:
@@ -1337,6 +1362,18 @@ def system_status() -> dict[str, Any]:
         "ssd_discard_devices": detect_ssd_devices(),
         "fstrim_timer": {"active": active, "enabled": enabled},
         "dwm_service": {"active": dwm_active, "enabled": dwm_enabled},
+        "os_hardware_tuner": {
+            "installed": any(
+                candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK)
+                for candidate in (
+                    shutil.which("flash-os-hardware-tuner"),
+                    str(Path.home() / ".local/bin/flash-os-hardware-tuner"),
+                    str(OS_HARDWARE_TUNER),
+                )
+            ),
+            "active": is_service_active("flash-os-hardware-tuner.service"),
+            "enabled": service_state("flash-os-hardware-tuner.service")[1],
+        },
         "hardware": discover_kali_hardware_status(),
         "power_managers": {
             name: is_service_active(name) for name in (
@@ -1366,6 +1403,8 @@ def print_status() -> None:
     print(f"fstrim.timer: active={trim['active']} enabled={trim['enabled']}")
     dwm_service = status["dwm_service"]
     print(f"DWM user service: active={dwm_service['active']} enabled={dwm_service['enabled']}")
+    os_hardware = status["os_hardware_tuner"]
+    print(f"FLASH OS Hardware Tuner: installed={os_hardware['installed']} service_active={os_hardware['active']} service_enabled={os_hardware['enabled']}")
     managers = [name for name, active in status["power_managers"].items() if active]
     print(f"External power managers: {', '.join(managers) if managers else 'none detected'}")
     hardware = status["hardware"]
@@ -1402,15 +1441,21 @@ def apply(args: argparse.Namespace) -> int:
             print("Picom was not started because the FLASH profile is unavailable or user-owned.")
     else:
         print("DWM not active; no DWM/Picom configuration was changed.")
+    tune_status = 0
     if args.hardware_profile:
-        print("Native device-power profile:")
+        print("Native PCIe/USB/SATA/Ethernet device-power profile:")
         print(request_hardware_apply(args.hardware_profile))
+        print("Full-OS block-I/O/kernel queue profile:")
+        storage_result = run_os_hardware_tool(["apply", "--profile", args.hardware_profile])
+        if storage_result != 0:
+            print("Full-OS hardware profile did not complete cleanly; inspect the controller report.", file=sys.stderr)
+            tune_status = 2
     if args.enable_trim:
         print(enable_trim())
     else:
         print("Storage policy unchanged. Use --enable-trim to opt in to systemd's weekly SSD trim timer.")
     print("No packages, kernel modules, bootloader settings, /etc/fstab, permanent sysctl files, or DWM source files were changed.")
-    return 0
+    return tune_status
 
 
 def restore(args: argparse.Namespace) -> int:
@@ -1425,6 +1470,10 @@ def restore(args: argparse.Namespace) -> int:
         hardware_result = _run_hardware_root_helper("restore")
         if hardware_result != 0:
             print("Hardware restore did not complete cleanly; keep FLASH installed and resolve the recovery conflicts.", file=sys.stderr)
+            return 2
+        storage_result = run_os_hardware_tool(["restore"])
+        if storage_result != 0:
+            print("Full-OS storage restore did not complete cleanly; keep FLASH installed and resolve the recovery conflicts.", file=sys.stderr)
             return 2
     if args.cpu:
         if is_service_active("flash-performance-tuner.service"):
@@ -1443,13 +1492,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH Kali native system, hardware and game-performance tuner.")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("status", help="Read-only hardware, power, storage and DWM report")
-    apply_parser = sub.add_parser("apply", help="Apply safe tuning through the existing FLASH tuner and optional DWM profile")
+    apply_parser = sub.add_parser("apply", help="Apply CPU, device-power and full-OS queue tuning through installed FLASH components")
     apply_parser.add_argument("--skip-cpu", action="store_true", help="Do not delegate to the CPU/swap tuner")
     apply_parser.add_argument("--backend", choices=("auto", "glx", "xrender"), default="auto")
     apply_parser.add_argument("--start-picom", action="store_true", help="Start Picom only if DWM is active and no other compositor is running")
     apply_parser.add_argument("--enable-trim", action="store_true", help="Opt in to systemd weekly SSD trim, saving prior timer state")
     apply_parser.add_argument("--hardware-profile", choices=("gaming", "low-latency"), default=None, help="Opt in to reversible PCIe/USB/SATA/Ethernet latency tuning (uses sudo)")
-    autotune_parser = sub.add_parser("autotune", help="Run the unified gaming-oriented Kali tuning pass; automatic services continue at boot")
+    autotune_parser = sub.add_parser("autotune", help="Run the unified CPU, device-power and full-OS hardware tuning pass; automatic services continue at boot")
     autotune_parser.add_argument("--skip-cpu", action="store_true", help="Do not ask the adaptive CPU service to apply its current policy")
     autotune_parser.add_argument("--backend", choices=("auto", "glx", "xrender"), default="auto")
     autotune_parser.add_argument("--start-picom", action="store_true", help="Start Picom only when DWM is active and no other compositor owns the session")
@@ -1465,9 +1514,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     mmcss_parser.add_argument("mmcss_args", nargs=argparse.REMAINDER)
     runtime_parser = sub.add_parser("runtime", help="Inspect Linux session runtime and systemd service-host grouping")
     runtime_parser.add_argument("runtime_args", nargs=argparse.REMAINDER)
-    restore_parser = sub.add_parser("restore", help="Restore FLASH-owned DWM/Picom and optional trim changes")
+    restore_parser = sub.add_parser("restore", help="Restore FLASH-owned DWM/Picom, trim and optional full hardware profile")
     restore_parser.add_argument("--cpu", action="store_true", help="Also ask the existing CPU tuner to restore its saved policy")
-    restore_parser.add_argument("--hardware", action="store_true", help="Also restore FLASH-owned USB/PCIe/SATA/Ethernet power values (uses sudo)")
+    restore_parser.add_argument("--hardware", action="store_true", help="Also restore FLASH-owned USB/PCIe/SATA/Ethernet and block-I/O hardware values (uses sudo)")
     dwm_parser = sub.add_parser("dwm", help="Generate/launch the isolated low-effects Picom profile for DWM")
     dwm_parser.add_argument("--backend", choices=("auto", "glx", "xrender"), default="auto")
     dwm_parser.add_argument("--start", action="store_true", help="Start Picom after config generation if no compositor exists")
