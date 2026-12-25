@@ -803,7 +803,8 @@ prepare_magisk_app() {
 
   say ''
   say 'ROOT SETUP STATUS:'
-  say 'The Magisk manager APK is installed; this does not mean Android has been rooted.'
+  say 'Opening Android Package Installer is not proof of installation; the Magisk manager APK and device root are separate.'
+  warn 'Installing the APK alone does NOT install root and does NOT justify an automatic reboot.'
   say 'Initial root still requires an unlocked bootloader, the exact matching stock firmware image, Magisk image patching, and a device-specific flash procedure.'
   say 'The script will not silently grant unknown-app permission, unlock the bootloader, erase user data, guess a partition, flash an image, or reboot.'
   say 'After a matching image is safely patched and flashed by the documented device-specific method, reopen Magisk and complete its requested environment setup.'
