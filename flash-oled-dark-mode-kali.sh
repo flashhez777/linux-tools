@@ -90,6 +90,8 @@ Design language:
   Windows 10 icons: the original FLASH Metro-style SVG theme. Windows-style cursor: 24px.
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
   Desktop icons: Home, This PC, Recycle Bin and attached drives on supported Xfce sessions.
+  File Explorer and Task Manager: native desktop entries; Task Manager uses Ctrl+Shift+Esc.
+  These application entries never add, remove, reorder or replace any existing panel items.
   Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
   dark text (#1F1F1F), classic blue (#0078D7), pale-blue selection (#CDE8FF) and square controls.
 
