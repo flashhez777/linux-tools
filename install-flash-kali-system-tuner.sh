@@ -41,6 +41,8 @@ FLASH // Kali System & DWM Tuner installer
 Install automatically (run as your normal desktop user):
   curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash
 
+When started from the FLASH root-default terminal opened via sudo, the installer validates a fresh copy and re-runs as the original desktop user identified by SUDO_UID. Direct root logins without an identifiable desktop user are refused.
+
 Options:
   --no-cpu-service  Install the CLI but do not install/enable the CPU tuning service.
   --no-picom        Do not install Picom utilities or start the DWM Picom profile.
@@ -119,6 +121,83 @@ fetch_file() {
         --output "$destination"
     [[ -s "$destination" ]] || fail "Downloaded file is empty: $relative_path"
 }
+
+
+run_as_original_desktop_user() {
+    (( EUID == 0 )) || return 0
+
+    local target_uid="${SUDO_UID:-}" target_record target_user target_gid target_home
+    local runtime_dir candidate display_value result=0
+    [[ "$target_uid" =~ ^[1-9][0-9]*$ ]] ||
+        fail "Root terminal detected without a non-root SUDO_UID. Run this installer as the desktop user, or enter root with sudo -i from that user."
+    target_record="$(getent passwd "$target_uid" 2>/dev/null)" ||
+        fail "Could not resolve the original desktop account for SUDO_UID=$target_uid."
+    IFS=: read -r target_user _ resolved_uid target_gid _ target_home _ <<< "$target_record"
+    [[ "$resolved_uid" == "$target_uid" && "$target_uid" != 0 && -n "$target_home" && -d "$target_home" ]] ||
+        fail "SUDO_UID does not identify a valid non-root desktop account."
+    command -v runuser >/dev/null 2>&1 || fail "runuser is required to hand installation back to the desktop user."
+
+    validate_raw_base
+    TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-kali-installer-user.XXXXXX")" ||
+        fail "Could not create a temporary directory for the user-context installer."
+    local installer_copy="$TMP_DIR/install-flash-kali-system-tuner.sh"
+    fetch_file "install-flash-kali-system-tuner.sh" "$installer_copy"
+    grep -Fqx '# FLASH_KALI_SYSTEM_TUNER_INSTALLER_V1' "$installer_copy" ||
+        fail "Re-downloaded installer identity check failed."
+    bash -n "$installer_copy" || fail "Re-downloaded installer failed Bash syntax validation."
+    chown -R "$target_uid:$target_gid" "$TMP_DIR" ||
+        fail "Could not grant the desktop user access to the validated temporary installer."
+
+    local -a target_environment=(
+        "HOME=$target_home"
+        "USER=$target_user"
+        "LOGNAME=$target_user"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$target_home/.local/bin"
+        "FLASH_RAW_BASE=$RAW_BASE"
+    )
+    local variable
+    for variable in DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP DESKTOP_SESSION; do
+        if [[ -n "${!variable:-}" ]]; then
+            target_environment+=("$variable=${!variable}")
+        fi
+    done
+
+    runtime_dir="/run/user/$target_uid"
+    if [[ -d "$runtime_dir" && "$(stat -c '%u' "$runtime_dir" 2>/dev/null || true)" == "$target_uid" ]]; then
+        target_environment+=("XDG_RUNTIME_DIR=$runtime_dir")
+        if [[ -S "$runtime_dir/bus" ]]; then
+            target_environment+=("DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime_dir/bus")
+        fi
+        if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
+            for candidate in "$runtime_dir"/wayland-*; do
+                if [[ -S "$candidate" ]]; then
+                    target_environment+=("WAYLAND_DISPLAY=${candidate##*/}")
+                    break
+                fi
+            done
+        fi
+    fi
+
+    if [[ -n "${XAUTHORITY:-}" && -f "$XAUTHORITY" &&
+          "$(stat -c '%u' "$XAUTHORITY" 2>/dev/null || true)" == "$target_uid" ]]; then
+        target_environment+=("XAUTHORITY=$XAUTHORITY")
+    elif [[ -f "$target_home/.Xauthority" ]]; then
+        target_environment+=("XAUTHORITY=$target_home/.Xauthority")
+    fi
+    if [[ -z "${DISPLAY:-}" ]] && command -v loginctl >/dev/null 2>&1; then
+        display_value="$(loginctl show-user "$target_uid" -p Display --value 2>/dev/null || true)"
+        [[ "$display_value" =~ ^:[0-9]+([.][0-9]+)?$ ]] && target_environment+=("DISPLAY=$display_value")
+    fi
+
+    log "Root terminal detected; re-running the validated installer as $target_user (UID $target_uid)."
+    if runuser -u "$target_user" -- env "${target_environment[@]}" bash "$installer_copy" "$@"; then
+        result=0
+    else
+        result=$?
+    fi
+    exit "$result"
+}
+
 
 service_unit_exists() {
     [[ -f "/etc/systemd/system/$SYSTEM_SERVICE" ]] ||
@@ -664,6 +743,7 @@ uninstall_app() {
 
 main() {
     parse_args "$@"
+    run_as_original_desktop_user "$@"
     require_user
     validate_raw_base
     if (( UNINSTALL )); then
