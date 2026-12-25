@@ -296,9 +296,10 @@ updates = {
     "cursor-theme-name": "FLASH-Windows10-Cursors",
     "cursor-theme-size": "24",
     "background": background,
+    "user-background": "false",
     "font-name": font,
     "xft-antialias": "true",
-    "xft-hintstyle": "hintslight",
+    "xft-hintstyle": "slight",
     "xft-rgba": "rgb",
 }
 text = path.read_text(encoding="utf-8")
