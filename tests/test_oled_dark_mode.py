@@ -374,7 +374,7 @@ with log.open("a", encoding="utf-8") as handle:
 """, encoding="utf-8")
             fake_panel.chmod(0o755)
             fake_xdg_dir = fake_bin / "xdg-user-dir"
-            fake_xdg_dir.write_text("#!/bin/sh\nprintf '%s/Desktop\\n' \"$HOME\"\\n", encoding="utf-8")
+            fake_xdg_dir.write_text("#!/bin/sh\nprintf '%s/Desktop\\n' \"$HOME\"\n", encoding="utf-8")
             fake_xdg_dir.chmod(0o755)
             for executable in ("thunar", "xfce4-taskmanager", "xfce4-terminal"):
                 fake = fake_bin / executable
