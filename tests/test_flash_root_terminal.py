@@ -101,6 +101,21 @@ class UniversalRootTerminalTests(unittest.TestCase):
         self.assertIn("FLASH_ROOT_TERMINAL_COMMAND_V2", self.cli)
         self.assertIn('exec /usr/local/bin/flash-root-terminal "$@"', self.cli)
 
+    def test_python_components_compile_and_cli_help(self):
+        compile_result = subprocess.run(
+            [__import__("sys").executable, "-m", "py_compile", str(CLI), str(WRAPPER)],
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(compile_result.returncode, 0, compile_result.stderr)
+        help_result = subprocess.run(
+            [__import__("sys").executable, str(CLI), "--help"],
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("user-shell", help_result.stdout)
+
     def test_shell_installer_parses(self):
         result = subprocess.run(
             ["bash", "-n", str(INSTALLER)], text=True, capture_output=True
