@@ -6024,7 +6024,7 @@ apply_theme() {
   apply_motion_profile
 
   install -d -m 0700 "$STATE_DIR"
-  printf '%s\n' "FLASH_ARCH_KALI_MINT_OLED_V1" > "$ARCH_KALI_MINT_PROFILE_MARKER_FILE"
+  printf 'FLASH_ARCH_KALI_MINT_OLED_V1\nDESKTOP=%s\nMOTION=%s\n' "$SELECTED_DESKTOP" "$MOTION_PROFILE" > "$ARCH_KALI_MINT_PROFILE_MARKER_FILE"
   chmod 0600 "$ARCH_KALI_MINT_PROFILE_MARKER_FILE"
 
   info "FLASH Arch × Kali × Linux Mint true OLED dark mode applied."
@@ -6152,29 +6152,33 @@ repair_theme() {
 }
 
 performance_status() {
-  local session selected gtk_theme="$NATIVE_GTK_THEME" icon_theme="$NATIVE_ICON_THEME"
+  local session selected applied_desktop applied_motion
+  local gtk_theme="$NATIVE_GTK_THEME" icon_theme="$NATIVE_ICON_THEME"
   local terminal="$HOME/.config/xfce4/terminal/terminalrc"
   local gtk3="$HOME/.config/gtk-3.0/gtk.css"
   local mousepad="$HOME/.local/share/gtksourceview-3.0/styles/flash-arch-kali-mint-oled.xml"
   local wallpaper="$ARCH_KALI_MINT_WALLPAPER"
 
-  session="\${XDG_CURRENT_DESKTOP:-} \${XDG_SESSION_DESKTOP:-} \${DESKTOP_SESSION:-}"
+  session="\${XDG_CURRENT_DESKTOP-} \${XDG_SESSION_DESKTOP-} \${DESKTOP_SESSION-}"
   [[ -n "\${session// /}" ]] || session=unknown
   selected="$(detect_desktop)"
+  applied_desktop="$(grep -m1 '^DESKTOP=' "$ARCH_KALI_MINT_PROFILE_MARKER_FILE" 2>/dev/null | cut -d= -f2- || true)"
+  applied_motion="$(grep -m1 '^MOTION=' "$ARCH_KALI_MINT_PROFILE_MARKER_FILE" 2>/dev/null | cut -d= -f2- || true)"
+  [[ -n "$applied_desktop" ]] || applied_desktop="$selected"
+  [[ -n "$applied_motion" ]] || applied_motion=unknown
 
   if command -v xfconf-query >/dev/null 2>&1; then
     gtk_theme="$(xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || printf '%s' "$NATIVE_GTK_THEME")"
     icon_theme="$(xfconf-query -c xsettings -p /Net/IconThemeName 2>/dev/null || printf '%s' "$NATIVE_ICON_THEME")"
-  elif command -v gsettings >/dev/null 2>&1; then
-    if gsettings list-schemas 2>/dev/null | grep -Fxq org.gnome.desktop.interface; then
-      gtk_theme="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null | tr -d "'" || printf '%s' "$NATIVE_GTK_THEME")"
-      icon_theme="$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null | tr -d "'" || printf '%s' "$NATIVE_ICON_THEME")"
-    fi
+  elif command -v gsettings >/dev/null 2>&1 &&
+       gsettings list-schemas 2>/dev/null | grep -Fxq org.gnome.desktop.interface; then
+    gtk_theme="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null | tr -d "'" || printf '%s' "$NATIVE_GTK_THEME")"
+    icon_theme="$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null | tr -d "'" || printf '%s' "$NATIVE_ICON_THEME")"
   fi
 
   printf 'FLASH Arch × Kali × Linux Mint true OLED profile v%s\n' "$ARCH_KALI_MINT_OLED_VERSION"
   printf '  User: %s\n' "$(id -un)"
-  printf '  Session: %s (%s)\n' "$session" "$selected"
+  printf '  Session: %s (%s)\n' "$session" "$applied_desktop"
   printf '  Profile marker: %s\n' "$([[ -f "$ARCH_KALI_MINT_PROFILE_MARKER_FILE" ]] && echo active || echo not-applied)"
   printf '  GTK theme: %s\n' "$gtk_theme"
   printf '  Icon theme: %s\n' "$icon_theme"
@@ -6184,15 +6188,14 @@ performance_status() {
   printf '  OLED wallpaper: %s\n' "$([[ -s "$wallpaper" ]] && grep -Fq 'stop-color="#000000"' "$wallpaper" && echo verified || echo not-verified)"
   printf '  Xfwm4 control panel: %s\n' "$([[ -x "$HOME/.local/bin/flash-dwm" ]] && echo installed || echo not-installed)"
   printf '  First-run backup: %s\n' "$([[ -f "$MANIFEST" ]] && echo available || echo not-created)"
-  printf '  Motion profile: %s\n' "$MOTION_PROFILE"
+  printf '  Motion profile: %s\n' "$applied_motion"
   if command -v xfconf-query >/dev/null 2>&1 && [[ "$selected" == xfce ]]; then
     printf '  Xfwm4 compositor: %s\n' "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || echo unavailable)"
     printf '  Xfwm4 VBlank: %s\n' "$(xfconf-query -c xfwm4 -p /general/vblank_mode 2>/dev/null || echo unavailable)"
   fi
   printf '\n'
   performance_status
-}
-status() {
+}status() {
   local session="$XDG_CURRENT_DESKTOP"
   [[ -n "$session" ]] || session="$XDG_SESSION_DESKTOP"
   [[ -n "$session" ]] || session="unknown"
