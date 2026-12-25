@@ -1,7 +1,8 @@
-/* FLASH_THUNAR_EVENT_SOUND_MODULE_V1
- * User-scoped GTK 3 module: play the imported Windows navigation click when
- * Thunar activates a row/icon or a navigation control. It does not hook other
- * applications. The module is GPL-3.0-or-later.
+/* FLASH_THUNAR_EVENT_SOUND_MODULE_V2
+ * User-scoped GTK 3 module: play the Windows-style navigation click when the
+ * user clicks or activates a file row/icon in Thunar. It does not hook toolbar
+ * buttons; libcanberra supplies generic GTK control feedback without overlap.
+ * The module is GPL-3.0-or-later.
  */
 #include <gtk/gtk.h>
 #include <gmodule.h>
@@ -52,9 +53,8 @@ flash_play_navigation_sound (void)
   if (theme == NULL || *theme == '\0')
     theme = "FLASH-Windows10";
 
-  /* Use a separate event from GTK's canberra-gtk-module button-pressed
-   * hook. Otherwise the same toolbar click can produce two overlapping ticks.
-   */
+  /* This event is reserved for Thunar's file-list navigation. */
+
   ca_context_play (flash_sound_context, 0,
                    CA_PROP_EVENT_ID, "window-inactive-click",
                    CA_PROP_CANBERRA_XDG_THEME_NAME, theme,
@@ -99,11 +99,11 @@ gtk_module_init (gint *argc,
   if (signal_id != 0)
     g_signal_add_emission_hook (signal_id, 0, flash_on_activated, NULL, NULL);
 
-  signal_id = g_signal_lookup ("clicked", GTK_TYPE_BUTTON);
+  signal_id = g_signal_lookup ("button-press-event", GTK_TYPE_TREE_VIEW);
   if (signal_id != 0)
     g_signal_add_emission_hook (signal_id, 0, flash_on_activated, NULL, NULL);
 
-  signal_id = g_signal_lookup ("clicked", GTK_TYPE_TOOL_BUTTON);
+  signal_id = g_signal_lookup ("button-press-event", GTK_TYPE_ICON_VIEW);
   if (signal_id != 0)
     g_signal_add_emission_hook (signal_id, 0, flash_on_activated, NULL, NULL);
 
