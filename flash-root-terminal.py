@@ -168,7 +168,7 @@ def _write_root_state(state: dict) -> None:
             os.fsync(handle.fileno())
         os.chmod(temporary, 0o600)
         _run_privileged([
-            "install", "-o", "root", "-g", "root", "-m", "0600",
+            "install", "-o", "root", "-g", "root", "-m", "0644",
             str(temporary), str(_state_path(uid)),
         ])
     finally:
