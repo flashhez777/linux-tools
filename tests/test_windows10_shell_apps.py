@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Contract tests for the FLASH Windows 10 native desktop applications."""
 import ast
-import re
 import unittest
 from pathlib import Path
 
@@ -48,19 +47,21 @@ class Windows10ShellAppsTests(unittest.TestCase):
         ):
             self.assertIn(value, source)
 
-    def test_file_explorer_supports_navigation_history_selection_and_shortcuts(self):
+    def test_file_explorer_supports_history_multiselect_and_keyboard_shortcuts(self):
         source = self.read_app("flash_explorer.py")
         for value in (
             "self.history_back",
             "self.history_forward",
             "Gtk.SelectionMode.MULTIPLE",
-            "Alt_L",
-            "Control_L",
-            "Shift_L",
+            "Gdk.ModifierType.CONTROL_MASK",
+            "Gdk.ModifierType.MOD1_MASK",
+            "Gdk.ModifierType.SHIFT_MASK",
             "F2",
-            "Delete",
+            "F5",
+            "BackSpace",
             "Return",
             "Home",
+            "Delete",
             "Downloads",
             "Pictures",
             "Music",
@@ -99,7 +100,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
         self.assertNotIn("os.system(", source)
         self.assertNotIn("sudo ", source)
 
-    def test_winver_reports_real_linux_identity_and_windows_style_profile(self):
+    def test_winver_reports_real_linux_identity_and_profile_without_faking_windows(self):
         source = self.read_app("flash_winver.py")
         for value in (
             "FLASH_WINDOWS10_WINVER_V1",
@@ -107,9 +108,11 @@ class Windows10ShellAppsTests(unittest.TestCase):
             "/etc/os-release",
             "platform.release()",
             "platform.machine()",
-            "Kali Linux",
-            "FLASH Windows 10",
-            "Windows 10-style session",
+            "Operating system",
+            "Distribution",
+            "Version",
+            "FLASH Windows 10 Light desktop profile",
+            "Windows 10-inspired Linux desktop profile",
         ):
             self.assertIn(value, source)
         self.assertNotIn("Microsoft Windows 10 is installed", source)
@@ -137,7 +140,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
         source = self.read_app("flash_media_player.py")
         for value in (
             "FLASH_WINDOWS10_MEDIA_PLAYER_V1",
-            "gi.require_version(\"Gst\", \"1.0\")",
+            'gi.require_version("Gst", "1.0")',
             'Gst.ElementFactory.make("playbin"',
             'Gst.ElementFactory.make("gtksink"',
             'Gst.ElementFactory.make("autovideosink"',
@@ -217,7 +220,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
         ):
             self.assertIn(value, self.profile)
 
-    def test_shell_apps_have_desktop_entries_with_correct_names_and_mime_defaults(self):
+    def test_shell_apps_have_expected_desktop_names_and_mime_defaults(self):
         for value in (
             '"File Explorer"',
             '"Task Manager"',
