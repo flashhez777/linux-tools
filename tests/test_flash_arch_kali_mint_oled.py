@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = ROOT / "flash-oled-dark-mode-kali.sh"
+INSTALLER = ROOT / "install-flash-oled-kali.sh"
 LEGACY_PROFILE = ROOT / "flash-windows10-light-oled-legacy.sh"
 
 
@@ -25,6 +26,8 @@ class ArchKaliMintOledTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = PROFILE.read_text(encoding="utf-8")
+        cls.installer = INSTALLER.read_text(encoding="utf-8")
+        cls.legacy = LEGACY_PROFILE.read_text(encoding="utf-8")
 
     def test_profile_parses_and_describes_the_hybrid_identity(self):
         syntax = subprocess.run(["bash", "-n", str(PROFILE)], capture_output=True, text=True)
@@ -50,9 +53,7 @@ class ArchKaliMintOledTests(unittest.TestCase):
     def test_apply_path_uses_native_kali_desktop_without_windows_shell_replacement(self):
         body = function_body(self.source, "apply_theme")
         for token in (
-            "write_arch_kali_mint_gtk3",
-            "write_arch_kali_mint_gtk4",
-            "write_arch_kali_mint_gtk2",
+            "write_gtk_profile",
             "write_kali_terminal",
             "write_arch_kali_mint_mousepad",
             "apply_arch_kali_mint_desktop",
@@ -73,7 +74,8 @@ class ArchKaliMintOledTests(unittest.TestCase):
         for forbidden in ("xfce4-panel --quit", "xfce4-panel --restart", "tint2", "plugin-ids", "xfce4-panel|"):
             self.assertNotIn(forbidden, body)
         self.assertIn("Xfce native panel and Kali menu layout are preserved", self.source)
-        self.assertIn("stop_windows10_tint2_taskbar", self.source)
+        self.assertIn("stop_windows10_tint2_taskbar", self.legacy)
+        self.assertIn("migrate_legacy_windows_profile", self.installer)
 
     def test_terminal_uses_a_kali_dark_palette_and_preserves_terminal_workflow(self):
         body = function_body(self.source, "write_kali_terminal")
@@ -134,14 +136,21 @@ class ArchKaliMintOledTests(unittest.TestCase):
             self.assertIn(token, targets)
         self.assertIn("extend_file_backup_manifest", self.source)
         self.assertIn("restore_xfconf", self.source)
-        self.assertIn("restore_gsettings_appearance_backup", self.source)
+        self.assertIn("restore_gsettings()", self.source)
 
-    def test_theme_application_migrates_old_windows_profile_and_restores_native_panel(self):
-        body = function_body(self.source, "migrate_windows10_profile")
-        for token in ("restore_theme", "restart_xfce_panel", "WINDOWS10_TINT2_MARKER"):
+    def test_installer_restores_the_legacy_windows_shell_before_applying_the_native_theme(self):
+        body = function_body(self.installer, "migrate_legacy_windows_profile")
+        for token in ('bash "$LEGACY_DOWNLOAD" restore', "LEGACY_STATE", "OLED_MARKER_FILE",
+                      "Legacy profile restore did not finish cleanly"):
             self.assertIn(token, body)
-        apply_body = function_body(self.source, "apply_theme")
-        self.assertIn("migrate_windows10_profile", apply_body)
+        legacy_restore = function_body(self.legacy, "restore_theme")
+        self.assertIn("stop_windows10_tint2_taskbar", legacy_restore)
+        self.assertIn("restart_xfce_panel", legacy_restore)
+        self.assertIn("WINDOWS10_TINT2_MARKER", self.legacy)
+        installer_main = function_body(self.installer, "main")
+        self.assertIn("migrate_legacy_windows_profile", installer_main)
+        self.assertLess(installer_main.index("migrate_legacy_windows_profile"),
+                        installer_main.index('"$PROFILE_PATH" install'))
 
     def test_apply_and_restore_are_idempotent_and_user_scoped(self):
         with tempfile.TemporaryDirectory() as directory:
