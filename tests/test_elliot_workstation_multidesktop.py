@@ -7,6 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LINUX_SCRIPT = ROOT / "flash-oled-dark-mode-kali.sh"
+LINUX_INSTALLER = ROOT / "install-flash-oled-kali.sh"
 LEGACY_PROFILE = ROOT / "flash-windows10-light-oled-legacy.sh"
 WINDOWS_SCRIPT = ROOT / "windows" / "flash-oled-dark-mode-windows11.ps1"
 
@@ -36,7 +37,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         for value in (
             "detect_desktop",
             "apply_arch_kali_mint_desktop",
-            "write_arch_kali_mint_kde_colorscheme",
+            "write_kde_color_scheme",
             "FLASH-Arch-Kali-Mint-OLED.colors",
             "plasma-apply-colorscheme",
             "plasma-apply-wallpaperimage",
@@ -53,9 +54,9 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
     def test_true_oled_palette_is_used_by_active_gtk_terminal_and_editor_profiles(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         expected = (
-            "write_arch_kali_mint_gtk3",
-            "write_arch_kali_mint_gtk4",
-            "write_arch_kali_mint_gtk2",
+            "gtk3_css() {",
+            "gtk4_css() {",
+            "write_gtk_profile",
             "write_kali_terminal",
             "write_arch_kali_mint_mousepad",
             "#000000",
@@ -63,9 +64,9 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
             "#38BDF8",
             "#87CF3E",
             "#E6EDF3",
-            "FLASH_ARCH_KALI_MINT_OLED_GTK3_BEGIN",
-            "FLASH_ARCH_KALI_MINT_OLED_GTK4_BEGIN",
-            "TERMINAL_TITLE_REPLACE",
+            "FLASH_KALI_OLED_BEGIN",
+            "FLASH_KALI_OLED_END",
+            "TitleInitial 'Kali Linux Terminal'",
             "flash-arch-kali-mint-oled",
         )
         for value in expected:
@@ -74,9 +75,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         apply_end = source.index("\n}\n", apply_start)
         active_apply = source[apply_start:apply_end]
         for value in (
-            "write_arch_kali_mint_gtk3",
-            "write_arch_kali_mint_gtk4",
-            "write_arch_kali_mint_gtk2",
+            "write_gtk_profile",
             "write_kali_terminal",
             "write_arch_kali_mint_mousepad",
             "apply_arch_kali_mint_desktop",
@@ -97,6 +96,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         body = source[function_start:function_end]
         for phrase in (
             "Xfce native panel and Kali menu layout are preserved",
+            "does not replace Kali's panel",
             "does not replace Kali's panel",
             "does not replace the icon pack",
             "does not replace the sound theme",
@@ -139,10 +139,10 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
             ".local/share/color-schemes/FLASH-Arch-Kali-Mint-OLED.colors",
             ".local/lib/flash-arch-kali-mint/apps/flash_dwm.py",
             ".local/bin/flash-dwm",
-            ".local/share/applications/flash-kali-xfwm-tuner.desktop",
+            ".local/share/applications/flash-dwm.desktop",
             "extend_file_backup_manifest",
             "restore_xfconf",
-            "restore_gsettings_appearance_backup",
+            "restore_gsettings",
         ):
             self.assertIn(value, source)
 
@@ -152,8 +152,13 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         self.assertIn("FLASH Windows 10 Light OLED", legacy)
         self.assertIn("write_windows10_tint2_taskbar", legacy)
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
-        self.assertIn("migrate_windows10_profile() {", source)
-        self.assertIn("restore_theme", source[source.index("migrate_windows10_profile() {"):])
+        installer = LINUX_INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("migrate_legacy_windows_profile() {", installer)
+        migration = installer[installer.index("migrate_legacy_windows_profile() {"):]
+        self.assertIn('bash "$LEGACY_DOWNLOAD" restore', migration)
+        self.assertIn("LEGACY_PROFILE_URL", installer)
+        self.assertIn("FLASH_OLED_DARK_MODE_KALI_V1", installer)
+        self.assertNotIn("migrate_windows10_profile", source)
 
     def test_package_has_no_windows_or_powershell_companion(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8").lower()
