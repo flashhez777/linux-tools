@@ -54,6 +54,19 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/m
 
 The installer checks existing package state first and skips APT entirely when the selected tools are already installed. See [the full guide](docs/FLASH-MRROBOT-APPLICATION-SUITE.md).
 
+### Ventoy bootable USB manager
+
+Install the official Linux Ventoy application and create a Desktop shortcut plus an Applications-menu entry:
+
+```bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-ventoy-kali.sh \
+  -o /tmp/install-flash-ventoy-kali.sh && \
+bash /tmp/install-flash-ventoy-kali.sh install
+```
+
+The installer fetches the latest stable release, verifies its published SHA-256 digest, and updates a versioned installation under `/opt/flash-ventoy`. It does not write to a USB drive; selecting and confirming a target USB remains a separate action in Ventoy. See [the guide](docs/FLASH-VENTOY-KALI.md).
+
 The repository is actively evolving. This README describes functionality that is present in the repository today.
 
 ## // Tool inventory
@@ -72,6 +85,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_gfn_unified_hid.py</code> / <code>tests/test_flash_gfn_controller_bridge_install.py</code> / <code>tests/test_flash_gfn_ultimate_network.py</code> | HID descriptor/report, standard button/axis mapping, profile validation, hotplug resync, installer, Ultimate bandwidth and network-diagnostics regression tests | Available |
 | <code>tests/test_flash_geforcenow_kali.py</code> / <code>tests/test_flash_geforcenow_kali_install.py</code> | Unit and installer-contract regression tests for the FLASH GeForce NOW Kali integration | Available |
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
+| <code>install-flash-ventoy-kali.sh</code> | Official latest-release Ventoy downloader with SHA-256 and archive validation, versioned install, and Desktop/application-menu GUI shortcuts; never writes to USB during OS install | Available |
+| <code>docs/FLASH-VENTOY-KALI.md</code> / <code>tests/test_flash_ventoy_installer.py</code> | Installation instructions, release verification, desktop integration, and USB safety contract tests | Available |
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
 | <code>install-flash-mrrobot-app-suite.sh</code> / <code>flash_mrrobot_apps.py</code> | Inventory-first Kali application installer and dedicated Mr. Robot menu with launchers for recon, web, network, wireless, forensics, reverse engineering, Android, and defensive tools | Available |
 | <code>docs/FLASH-MRROBOT-APPLICATION-SUITE.md</code> / <code>tests/test_flash_mrrobot_apps.py</code> | Installation guide, package behavior, XDG menu lifecycle, and regression tests | Available |
