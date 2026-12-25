@@ -605,7 +605,7 @@ else:
             self.assertTrue(this_pc.is_file())
             self.assertTrue(recycle_bin.is_file())
             self.assertIn("Name=This PC", this_pc.read_text(encoding="utf-8"))
-            self.assertIn("Exec=flash-explorer /", this_pc.read_text(encoding="utf-8"))
+            self.assertIn(f"Exec={home / '.local/bin/flash-explorer'} /", this_pc.read_text(encoding="utf-8"))
             self.assertIn("Name=Recycle Bin", recycle_bin.read_text(encoding="utf-8"))
             self.assertIn("Exec=thunar trash:///", recycle_bin.read_text(encoding="utf-8"))
             # Existing menu plugins retain their IDs/order; only their menu
