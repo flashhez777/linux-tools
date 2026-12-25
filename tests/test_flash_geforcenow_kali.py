@@ -253,5 +253,159 @@ class SafeTuningTests(unittest.TestCase):
         self.assertNotIn("ip spoof", source)
 
 
+
+
+class NetworkQualityDiagnosticsTests(unittest.TestCase):
+    def test_parses_wifi_retry_failure_and_average_signal_counters(self):
+        output = (
+            "signal avg: -54 dBm\n"
+            "tx retries: 17\n"
+            "tx failed: 2\n"
+            "rx drop misc: 4\n"
+        )
+        self.assertEqual(app.parse_iw_station_stats(output), {
+            "signal_avg_dbm": -54.0,
+            "tx_retries": 17,
+            "tx_failed": 2,
+            "rx_drop_misc": 4,
+        })
+
+    def test_missing_wifi_station_counters_remain_unknown_not_zero(self):
+        self.assertEqual(app.parse_iw_station_stats(""), {
+            "signal_avg_dbm": None,
+            "tx_retries": None,
+            "tx_failed": None,
+            "rx_drop_misc": None,
+        })
+
+    def test_parses_qdisc_drops_overlimits_requeues_and_backlog(self):
+        result = app.parse_qdisc_stats(
+            "qdisc cake 7e57: root dropped 3, overlimits 8 requeues 1\n"
+            " Sent 1000 bytes 20 pkt (dropped 3, overlimits 8 requeues 1) backlog 4Kb 2p"
+        )
+        self.assertEqual(result["dropped"], 3)
+        self.assertEqual(result["overlimits"], 8)
+        self.assertEqual(result["requeues"], 1)
+        self.assertEqual(result["backlog"], 4096)
+
+    def test_read_interface_counters_rejects_unsafe_interface_names(self):
+        self.assertEqual(app.read_interface_counters("../eth0"), {})
+        self.assertEqual(app.read_interface_counters("eth0;touch /tmp/nope"), {})
+
+    def test_network_optimizer_applies_wifi_adjustment_and_adaptive_qos_without_guessed_rates(self):
+        with patch.object(app, "detect_default_interface", return_value={"interface": "wlan0"}), \
+             patch.object(app, "is_wireless", return_value=True), \
+             patch.object(app, "apply_wifi_low_latency", return_value="Wi-Fi power save disabled; backup saved.") as wifi, \
+             patch.object(app, "run_qos_installer", return_value="FLASH CAKE/fq_codel scheduler installed.") as qos:
+            report = app.apply_network_optimizations()
+        wifi.assert_called_once_with()
+        qos.assert_called_once_with()
+        self.assertIn("Wi-Fi power save disabled", report)
+        self.assertIn("adaptive", report.lower())
+        self.assertIn("Max bit rate on Auto", report)
+        self.assertIn("Optimal Latency", report)
+        self.assertIn("Optimal Quality", report)
+        self.assertIn("L4S", report)
+        self.assertIn("--restore-wifi", report)
+        self.assertIn("--remove-qos-scheduler", report)
+        self.assertNotIn("FLASH_QOS_UPLOAD_KBIT=", report)
+        self.assertNotIn("bandwidth 100", report.lower())
+
+    def test_network_optimizer_does_not_change_wifi_state_on_wired_connections(self):
+        with patch.object(app, "detect_default_interface", return_value={"interface": "enp3s0"}), \
+             patch.object(app, "is_wireless", return_value=False), \
+             patch.object(app, "apply_wifi_low_latency") as wifi, \
+             patch.object(app, "run_qos_installer", return_value="QoS installed."):
+            report = app.apply_network_optimizations()
+        wifi.assert_not_called()
+        self.assertIn("Wired/other interface detected", report)
+
+    def test_network_optimizer_reports_qos_failure_without_claiming_it_was_installed(self):
+        with patch.object(app, "detect_default_interface", return_value={"interface": "eth0"}), \
+             patch.object(app, "is_wireless", return_value=False), \
+             patch.object(app, "run_qos_installer", side_effect=RuntimeError("policy authorization denied")):
+            report = app.apply_network_optimizations()
+        self.assertIn("Adaptive QoS was not installed", report)
+        self.assertIn("authorization denied", report)
+        self.assertIn("left as they were", report)
+
+
+
+
+
+class GamescopeUpscalingTests(unittest.TestCase):
+    def test_parses_active_xrandr_resolution(self):
+        output = "Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 16384 x 16384"
+        self.assertEqual(app.parse_display_resolution(output), (1920, 1080))
+
+    def test_parses_active_wlr_randr_mode(self):
+        output = 'DP-1 "Display"\n  Enabled: yes\n  Modes:\n    2560x1440 px, 144.000 Hz (current)\n'
+        self.assertEqual(app.parse_display_resolution(output), (2560, 1440))
+
+    def test_parses_active_kscreen_doctor_mode(self):
+        output = "Output: 1 DP-1 enabled connected\nModes: 1920x1080@60.00* 1280x720@60.00"
+        self.assertEqual(app.parse_display_resolution(output), (1920, 1080))
+
+    def test_dynamic_render_resolution_preserves_aspect_ratio_at_two_thirds_scale(self):
+        self.assertEqual(app.choose_upscale_render_resolution(1920, 1080), (1280, 720))
+        self.assertEqual(app.choose_upscale_render_resolution(2560, 1440), (1704, 960))
+        self.assertEqual(app.choose_upscale_render_resolution(3840, 2160), (2560, 1440))
+
+    def test_rejects_small_or_invalid_display_resolutions(self):
+        with self.assertRaisesRegex(ValueError, "outside the supported"):
+            app.choose_upscale_render_resolution(320, 200)
+
+    def test_gamescope_prefix_uses_nested_output_sizes_and_selected_upscaler(self):
+        with patch.object(app.shutil, "which", return_value="/usr/bin/gamescope"):
+            command = app.gamescope_upscale_prefix("nis", (1920, 1080))
+        self.assertEqual(command[0], "/usr/bin/gamescope")
+        self.assertEqual(command[1:9], ["-w", "1280", "-h", "720", "-W", "1920", "-H", "1080"])
+        self.assertEqual(command[9:], ["-F", "nis", "-f"])
+
+    def test_gamescope_prefix_requires_the_gamescope_executable(self):
+        with patch.object(app.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "sudo apt install gamescope"):
+                app.gamescope_upscale_prefix("fsr", (1920, 1080))
+
+    def test_gamescope_upscaled_browser_uses_an_isolated_profile_and_keeps_native_launch_untouched(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp) / "flash-profile"
+            def which(name):
+                return {
+                    "chromium": "/usr/bin/chromium",
+                    "gamescope": "/usr/bin/gamescope",
+                }.get(name)
+            with patch.object(app, "BROWSER_PROFILE_DIR", profile), \
+                 patch.object(app, "detect_display_resolution", return_value=(1920, 1080)), \
+                 patch.object(app.shutil, "which", side_effect=which), \
+                 patch.object(app.subprocess, "Popen") as popen:
+                message = app.launch_flash_browser(upscaler_filter="fsr")
+            args = popen.call_args.args[0]
+            self.assertEqual(args[0], "/usr/bin/gamescope")
+            self.assertIn("-F", args)
+            self.assertIn("fsr", args)
+            self.assertIn("--", args)
+            chromium_index = args.index("/usr/bin/chromium")
+            self.assertIn("--app=" + app.WEB_CLIENT_URL, args[chromium_index:])
+            profile_arg = next(item for item in args if item.startswith("--user-data-dir="))
+            self.assertIn("upscaled-fsr", profile_arg)
+            self.assertIn("1280x720", message)
+            self.assertIn("1920x1080", message)
+            self.assertIn("spatial GPU upscaling", message)
+
+    def test_native_flatpak_can_launch_inside_gamescope_nis(self):
+        with patch.object(app, "flatpak_installed", return_value=True), \
+             patch.object(app.shutil, "which", return_value="/usr/bin/gamescope"), \
+             patch.object(app, "detect_display_resolution", return_value=(2560, 1440)), \
+             patch.object(app.subprocess, "Popen") as popen:
+            message = app.launch_native(upscaler_filter="nis")
+        args = popen.call_args.args[0]
+        self.assertEqual(args[0], "/usr/bin/gamescope")
+        self.assertIn("-F", args)
+        self.assertIn("nis", args)
+        self.assertIn(["flatpak", "run", app.APP_ID], [args[i:i+3] for i in range(len(args) - 2)])
+        self.assertIn("NIS upscaling", message)
+
+
 if __name__ == "__main__":
     unittest.main()

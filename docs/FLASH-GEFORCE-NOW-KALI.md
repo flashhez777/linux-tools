@@ -40,8 +40,13 @@ flash-geforce-now-kali --install-native
 flash-geforce-now-kali --launch
 flash-geforce-now-kali --web
 flash-geforce-now-kali --browser
+flash-geforce-now-kali --upscaled-native --upscaler fsr
+flash-geforce-now-kali --upscaled-browser --upscaler fsr
+flash-geforce-now-kali --upscaled-native --upscaler nis
+flash-geforce-now-kali --upscaled-browser --upscaler nis
 flash-geforce-now-kali --network-test
 flash-geforce-now-kali --speed-test
+flash-geforce-now-kali --network-optimize
 flash-geforce-now-kali --gamepad-test
 flash-geforce-now-kali --install-controller-bridge
 flash-geforce-now-kali --remove-controller-bridge
@@ -61,7 +66,9 @@ flash-geforce-now-kali --restore-wifi
 - Dedicated FLASH Chromium browser window for https://play.geforcenow.com/mall/, using a private per-app profile under ~/.local/share/flash-geforce-now-kali/chromium-profile. It does not open the system default browser or share the user's normal browser cookies, extensions, or profile.
 - Gamepad discovery from Linux input devices and a loopback-only browser Gamepad API tester. NVIDIA explicitly lists Xbox and DualSense/DualShock 4 controllers; additional controllers may work depending on Linux kernel and browser support.
 - Linux evdev-to-uinput compatibility bridge for the case where a controller works in Linux but Chromium does not expose it through the Gamepad API. The main installer enables it by default and installs its Python/system dependencies; use the main installer's `--no-controller-bridge` option to skip it.
-- Network checks for the active interface, Wi-Fi signal/frequency/transmit bitrate, Ethernet link speed where available, local reference ping/loss, NVIDIA web-host DNS/HTTPS reachability, active qdisc and TCP congestion-control label, plus an opt-in bounded 8 MB Cloudflare throughput test.
+- Optional Gamescope FSR 1.0 / NVIDIA Image Scaling (NIS) output upscaling. The launcher detects the active monitor resolution, chooses a 2/3-size nested client mode and scales the output to the current monitor size. The normal direct launch is unchanged; use `--upscaled-native` or `--upscaled-browser` explicitly. The installer installs Gamescope when the configured APT repositories provide it.
+- Network diagnostics for gateway and public-reference ping, packet loss/jitter, Wi-Fi average signal/retries/failures, interface RX/TX errors and drops, qdisc drop/overlimit/backlog counters, negotiated link rates, NVIDIA web reachability and an opt-in bounded 8 MB throughput sample.
+- Explicit `--network-optimize` workflow: reversible Wi-Fi power-save disable (with saved restore state) plus the existing ownership-checked adaptive CAKE/fq_codel scheduler. It does not guess a fixed WAN bitrate or replace a pre-existing custom qdisc.
 - Optional integration with FLASH's separate adaptive CAKE/fq_codel scheduler. The GUI/CLI can install it, show its status, or remove it and restore only its still-owned queue disciplines.
 - Optional temporary Wi-Fi power-save disable. The original state is recorded in ~/.local/state/flash-geforce-now-kali/wifi-power-save.json; --restore-wifi replays that state. It is not enabled automatically and may increase battery use.
 - Shortcuts to NVIDIA's regional membership pages, system requirements, official network-test guide, and server-location guide.
@@ -84,9 +91,27 @@ If Linux sees the controller but the browser tester remains empty, the FLASH con
 flash-geforce-now-kali --install-controller-bridge
 ~~~~
 
-The bridge installer requests administrator authorization and installs `python3-evdev` plus `kmod` if missing, loads the kernel's `uinput` module, persists module loading across boots, and enables `flash-geforce-now-controller-bridge.service`. The bridge requires systemd and a kernel with `CONFIG_INPUT_UINPUT`. It does not add the account to the broad `input` group. The service only selects devices with both joystick-style axes and gamepad-button codes; keyboard and mouse devices are excluded. The main FLASH installer's `--no-controller-bridge` option skips automatic service installation.
+The bridge installer requests administrator authorization and installs `python3-evdev` plus `kmod` if missing, loads the kernel's `uinput` module, persists module loading across boots, and enables `flash-geforce-now-controller-bridge.service`. The bridge requires systemd and a kernel with `CONFIG_INPUT_UINPUT`. It does not add the account to the broad `input` group. Keyboard, mouse and touchpad collections are excluded. The main FLASH installer's `--no-controller-bridge` option skips automatic service installation.
 
-**Input ownership:** while the bridge is active, it takes an exclusive grab on each selected physical controller and forwards its key/axis events to a virtual Xbox-compatible device. This avoids duplicate physical/virtual input reaching a game, but other local applications will see the virtual device rather than the physical one. Stop and remove the bridge with:
+### Canonical HID / XInput mapping and right-stick correction
+
+The bridge no longer copies arbitrary raw axis numbers directly. It classifies common Linux gamepad and legacy joystick event nodes, then builds a canonical virtual gamepad with independent `ABS_X/ABS_Y` and `ABS_RX/ABS_RY` stick pairs, two 0–255 trigger axes, D-pad hat axes, the standard face/shoulder/menu/thumb buttons, and additional legacy joystick buttons.
+
+Each physical axis is normalized using its own Linux `AbsInfo` minimum/maximum. This fixes controllers with ranges such as 0–255 or 0–1023, keeps stick centers at zero, and ensures the right stick remains mapped to RX/RY instead of being mistaken for triggers. A centered legacy Z/RZ pair is recognized as a possible second stick; non-centered Z/RZ and the Linux HAT1/GAS/BRAKE trigger layouts are treated as analog triggers. D-pad digital buttons and HAT0 axes are both retained when present. Input event frames are forwarded immediately and synchronized at the source `SYN_REPORT`; the worker waits on file-descriptor readiness rather than sleeping between events. The hot-plug scan interval is 0.5 seconds, but that interval does not delay an already-connected controller's input.
+
+The output follows the Linux gamepad specification and the XInput-shaped controller data model: four signed stick values and two analog triggers. Linux/browser Y polarity is deliberately preserved (negative is up, positive is down); a Linux `uinput` device is not a Windows XInput device, so applying Windows' Y sign convention inside this Linux layer would invert browser input. ViGEm/XOutput were research references only: ViGEmBus is archived/retired, and XOutput documents its ViGEm dependency as deprecated/unsupported. FLASH therefore uses Linux `uinput` rather than attempting to install a Windows kernel driver on Kali.
+
+Inspect the controller inventory and the exact mapping selected for each event node with:
+
+~~~~bash
+sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_controller_bridge.py --list
+systemctl status flash-geforce-now-controller-bridge.service
+journalctl -u flash-geforce-now-controller-bridge.service -b
+~~~~
+
+Some composite controllers expose buttons and axes as separate Linux event nodes. The service groups recognized nodes by their physical HID path (not by controller name alone), combines their capabilities, and exposes one aggregate virtual gamepad. Nodes without a physical path remain separate rather than risking accidental merging of two controllers with the same model/name. Vendor-specific HID layouts with undocumented controls, force-feedback/rumble, gyro sensors, touch surfaces, or proprietary calibration still need device-specific work. This bridge broadens generic gamepad compatibility but cannot promise every auxiliary feature on every controller without a hardware test.
+
+**Input ownership:** while the bridge is active, it takes an exclusive grab on each selected physical event node and forwards its gamepad controls to the virtual Xbox-compatible device. This avoids duplicate physical/virtual input reaching a game, but other local applications will see the virtual device instead of that grabbed physical node. Stop and remove the bridge with:
 
 ~~~~bash
 flash-geforce-now-kali --remove-controller-bridge
@@ -103,13 +128,60 @@ The bridge is a root-owned input-forwarding service with no network access. The 
 
 ## Network tuning limits
 
-The FLASH Chromium instance uses a clean, isolated profile with browser sync and extensions disabled to avoid unrelated profile activity. Chromium retains its normal platform GPU, video-decoder, WebRTC and QUIC selection; the launcher does not force unverified codec or GPU flags. The tool does not blindly rewrite DNS, routes, MTU, TCP sysctls, congestion-control settings, firewall policy, or queue disciplines. Such changes can reduce performance or disrupt other applications, and TCP tuning does not guarantee improvement to a real-time stream that may use UDP/QUIC. The optional Wi-Fi power-save toggle is narrow, temporary and reversible.
+The FLASH Chromium instance uses a clean, isolated profile with browser sync and extensions disabled to avoid unrelated profile activity. Chromium retains its normal platform GPU, video-decoder, WebRTC and QUIC selection; the launcher does not force unverified codec or GPU flags. FLASH does not rewrite DNS, routes, MTU, TCP sysctls, congestion-control settings, firewall policy, or arbitrary queue disciplines.
 
-For diagnosed bufferbloat, the GUI links to the existing FLASH QoS scheduler guide. That separate root-owned service uses CAKE or fq_codel where available, and should only be installed/configured after measuring sustainable WAN upload and download rates. Do not copy example rates blindly; an incorrect shaper can reduce throughput. It is not installed automatically by this launcher.
+Run the explicit, reversible optimization workflow:
 
-The network report now also records Wi-Fi signal level, frequency and transmit bitrate when available, negotiated Ethernet link speed when exposed by sysfs, the active root queue discipline (for example CAKE or fq_codel), and the TCP congestion-control name. These are inspection-only values. FLASH does not automatically change route, MTU, DNS, qdisc, TCP congestion control, CPU governor or GPU decoder flags.
+~~~~bash
+flash-geforce-now-kali --network-optimize
+flash-geforce-now-kali --network-test
+flash-geforce-now-kali --speed-test
+~~~~
 
-Local ping to 1.1.1.1, a Cloudflare throughput test, and HTTPS setup time for play.geforcenow.com are not measurements of the selected NVIDIA streaming data center. Use the actual network test inside GeForce NOW to measure the service path. In the native client, open the top-left menu → Settings → TEST NETWORK. NVIDIA publishes a target of less than 80 ms to its data center and recommends wired Ethernet or 5 GHz Wi-Fi. NVIDIA also documents a Server Location selector in the client (Settings → Server Location), defaulting to Auto; a user can select another available service region there and then run the in-client test. This is a genuine service preference, not country spoofing, and it does not change account country, billing country, or partner eligibility.
+On Wi-Fi, this workflow saves the original power-save state and temporarily disables Wi-Fi power save. On wired connections it does not touch Wi-Fi settings. It then invokes the existing FLASH QoS installer; that service uses CAKE when available and fq_codel only as its safe fallback, checks existing qdisc ownership, and attempts CAKE `autorate-ingress` for download traffic where it can install the required IFB/ingress path. The default configuration does not impose a guessed fixed upload/download cap. If an existing root qdisc is custom or cannot be proven safe to replace, the scheduler relinquishes control instead of taking it over. QoS changes require administrator authorization. This helps address local queue buildup/bufferbloat; it cannot repair congestion or packet loss deeper in the ISP or NVIDIA network.
+
+Restore only the reversible changes FLASH owns:
+
+~~~~bash
+flash-geforce-now-kali --restore-wifi
+flash-geforce-now-kali --remove-qos-scheduler
+~~~~
+
+The expanded network report includes gateway and public-reference ping loss/jitter, Wi-Fi average signal, transmit retries/failures and receive-drop counters when the driver exposes them, interface RX/TX error/drop counters, qdisc dropped/overlimit/requeue/backlog counters, and the active qdisc. These are diagnostic samples, not measurements of the selected NVIDIA data center. A clean gateway test and bad public-reference test suggests a problem beyond the local Wi-Fi hop; drops/retries already present on the local interface point to the local link, driver, access point or cable. A public ping can also be deprioritized by a router; do not treat ICMP loss alone as proof that the GeForce NOW UDP stream loses the same percentage.
+
+For GeForce NOW streaming quality, use the NVIDIA client's own controls:
+- Keep **Max bit rate** on **Auto**, which NVIDIA recommends. Do not force a fixed high bitrate if the WAN path cannot sustain it.
+- Use **Optimal Latency** under *Adjust for network conditions* when responsiveness is the priority, or **Optimal Quality** when image fidelity is the priority. Adaptive resolution changes can occur during temporary network trouble.
+- Use NVIDIA's **HUD Sharpness Filter** when available on an eligible Ultimate client. This sharpens the HUD; it is not general video super-resolution.
+- Enable **L4S** only when both the ISP path and router/network equipment support L4S/ECN. Otherwise NVIDIA says it has no effect.
+- Prefer wired Ethernet; otherwise use a clean 5 GHz Wi-Fi link with strong signal and no congested repeater hop.
+
+Local gateway ping, a Cloudflare throughput test, and HTTPS setup time for play.geforcenow.com are not substitutes for the NVIDIA streaming-path test. In the native client, open the top-left menu → Settings → TEST NETWORK. NVIDIA's test checks bandwidth, packet loss, jitter and round-trip ping to its data center. Use its result to choose the right service region and stream profile.
+
+### Dynamic upscaling and image-quality limits
+
+FLASH provides an optional local GPU upscaling path through Valve's **Gamescope** compositor. It does not intercept the protected stream or copy decoded frames through a second process.
+
+Launch with FSR 1.0:
+
+~~~~bash
+flash-geforce-now-kali --upscaled-native --upscaler fsr
+flash-geforce-now-kali --upscaled-browser --upscaler fsr
+~~~~
+
+Or use NVIDIA Image Scaling (NIS):
+
+~~~~bash
+flash-geforce-now-kali --upscaled-native --upscaler nis
+flash-geforce-now-kali --upscaled-browser --upscaler nis
+~~~~
+
+The launcher reads the current output mode with `wlr-randr`, `kscreen-doctor`, or `xrandr`, chooses a nested render size at approximately two-thirds of the monitor dimensions, and asks Gamescope to upscale to the detected output resolution. The upscaled Chromium launch uses a separate profile so it cannot collide with an already-running direct Chromium session. The native NVIDIA Flatpak can also run inside Gamescope. The main installer adds Gamescope to the APT install set when it is available from the configured repositories. Direct launch remains the default and is the fallback when Gamescope is unavailable.
+
+FSR 1.0 and NIS are **spatial shader upscalers**, not neural super-resolution. They can improve edge definition and perceived sharpness when the stream is rendered below the monitor's native size; they cannot restore detail already destroyed by video compression, raise NVIDIA's encoded bitrate, or repair packet loss. They may also add GPU/compositor work and a small amount of display-path latency. Compare the direct and Gamescope paths on the actual GPU; keep the direct path when latency or GPU headroom is more important than sharpness. The Linux client feature matrix still lists NVIDIA AI Scaling as unavailable, and FLASH does not claim to implement DLSS/AI reconstruction without an exposed NVIDIA frame-processing API.
+
+For stream artifacts caused by congestion, keep Max bit rate on Auto, use NVIDIA's Optimal Quality network-adaptation setting when the path is stable, and use the in-client network test. Use the HUD Sharpness Filter only as a separate HUD-specific control where exposed; it is not a full-frame upscaler.
+
 
 
 ## FLASH Chromium engine browser
@@ -253,6 +325,28 @@ curl -fsSL --retry 3 \
 ~~~~
 
 The uninstaller does not remove other Flatpak apps or global system settings.
+
+## Controller/HID engineering references
+
+- [Linux Gamepad Specification](https://docs.kernel.org/input/gamepad.html): standard face-button positions, D-pad button/hat behavior, ABS_X/ABS_Y and ABS_RX/ABS_RY stick pairs, and analog trigger conventions.
+- [Linux input event codes](https://docs.kernel.org/input/event-codes.html): EV_KEY/EV_ABS event definitions and axis semantics.
+- [Linux uinput documentation](https://docs.kernel.org/input/uinput.html): supported userspace virtual input-device interface.
+- [python-evdev API and tutorial](https://python-evdev.readthedocs.io/en/latest/tutorial.html): AbsInfo ranges and explicit UInput capability creation.
+- [Microsoft XINPUT_GAMEPAD](https://learn.microsoft.com/en-us/windows/win32/api/xinput/ns-xinput-xinput_gamepad): canonical digital button bitmask, 0–255 analog triggers and signed 16-bit stick values.
+- [Microsoft HID architecture](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/hid-architecture) and [Virtual HID Framework](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/virtual-hid-framework--vhf-): HID class/transport abstraction and virtual HID source-driver architecture on Windows.
+- [Microsoft Windows HID minidriver sample](https://github.com/microsoft/Windows-driver-samples/tree/main/hid/vhidmini2): source-level example of a virtual HID minidriver and report descriptor handling.
+- [USB-IF HID Usage Tables](https://usb.org/document-library/hid-usage-tables-17): standardized HID usages and collections for game controllers and generic desktop controls.
+- [Valve Gamescope](https://github.com/ValveSoftware/gamescope): nested output sizing, FSR/NIS spatial filters and compositor behavior.
+- [ViGEmBus](https://github.com/nefarius/ViGEmBus): archived/retired Windows kernel virtual gamepad bus; studied as a report-model reference, not installed on Linux.
+- [XOutput](https://github.com/csutorasa/XOutput): DirectInput-to-XInput project; its own README marks the 3.x dependency path unsupported and ViGEmBus deprecated.
+
+## Network/streaming references
+
+- [NVIDIA: GeForce NOW network test](https://nvidia.custhelp.com/app/answers/detail/a_id/5224): data-center bandwidth, packet loss, jitter and ping test.
+- [NVIDIA: Custom Streaming Quality](https://nvidia.custhelp.com/app/answers/detail/a_id/5340): Max bit rate Auto recommendation, resolution, HUD sharpness and network-adaptation controls.
+- [NVIDIA: L4S](https://nvidia.custhelp.com/app/answers/detail/a_id/5522): requires compatible ISP and network equipment.
+- [Linux CAKE manual](https://manpages.ubuntu.com/manpages/noble/man8/tc-cake.8.html): fair queueing, AQM, bandwidth shaping and autorate-ingress limitations.
+- [WebRTC inbound-stream statistics](https://www.w3.org/TR/2025/CRD-webrtc-stats-20250925/): packet, jitter-buffer and dropped-frame statistics when exposed by the active WebRTC implementation.
 
 ## Official NVIDIA references
 

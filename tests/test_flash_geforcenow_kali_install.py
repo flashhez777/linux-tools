@@ -30,6 +30,13 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('Exec="$BIN_FILE" --browser', self.source)
         self.assertIn("dedicated FLASH Chromium app profile", self.source)
 
+
+    def test_installer_adds_gamescope_only_when_the_package_is_available(self):
+        self.assertIn("apt-cache show gamescope", self.source)
+        self.assertIn("add_missing gamescope", self.source)
+        self.assertIn("optional FSR/NIS upscaling runtime", self.source)
+        self.assertIn("Gamescope is not available in the configured APT repositories", self.source)
+
     def test_installer_prints_optional_controller_bridge_info_line(self):
         self.assertIn(
             'log "Optional controller compatibility bridge is bundled but not enabled; '

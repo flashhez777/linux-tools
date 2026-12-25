@@ -193,6 +193,66 @@ def parse_ping_summary(output: str) -> dict[str, float | None]:
         "rtt_deviation_ms": float(rtt.group(4)) if rtt else None,
     }
 
+def parse_iw_station_stats(output: str) -> dict[str, int | float | None]:
+    """Parse counters exposed by the active Wi-Fi station, without changing it."""
+    fields: dict[str, int | float | None] = {
+        "signal_avg_dbm": None,
+        "tx_retries": None,
+        "tx_failed": None,
+        "rx_drop_misc": None,
+    }
+    patterns = {
+        "signal_avg_dbm": (r"\bsignal avg:\s*(-?\d+(?:\.\d+)?)\s*dBm", float),
+        "tx_retries": (r"\btx retries:\s*(\d+)", int),
+        "tx_failed": (r"\btx failed:\s*(\d+)", int),
+        "rx_drop_misc": (r"\brx drop misc:\s*(\d+)", int),
+    }
+    for key, (pattern, cast) in patterns.items():
+        match = re.search(pattern, output, re.IGNORECASE)
+        if match:
+            fields[key] = cast(match.group(1))
+    return fields
+
+
+def parse_qdisc_stats(output: str) -> dict[str, int | str | None]:
+    """Extract qdisc drop/overlimit/backlog counters for diagnosis only."""
+    result: dict[str, int | str | None] = {
+        "dropped": None,
+        "overlimits": None,
+        "requeues": None,
+        "backlog": None,
+    }
+    for key in ("dropped", "overlimits", "requeues"):
+        match = re.search(rf"\b{key}\s+(\d+)", output, re.IGNORECASE)
+        if match:
+            result[key] = int(match.group(1))
+    backlog = re.search(r"\bbacklog\s+(\d+)([KMG]?b)", output, re.IGNORECASE)
+    if backlog:
+        multiplier = {"b": 1, "kb": 1024, "mb": 1024 ** 2, "gb": 1024 ** 3}
+        result["backlog"] = int(backlog.group(1)) * multiplier[backlog.group(2).lower()]
+    return result
+
+
+def read_interface_counters(interface: str) -> dict[str, int]:
+    """Read Linux per-interface RX/TX error and drop counters from sysfs."""
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,32}", interface):
+        return {}
+    base = Path("/sys/class/net") / interface / "statistics"
+    names = (
+        "rx_errors", "tx_errors", "rx_dropped", "tx_dropped",
+        "rx_missed_errors", "rx_fifo_errors", "tx_fifo_errors",
+        "collisions", "rx_packets", "tx_packets",
+    )
+    values: dict[str, int] = {}
+    for name in names:
+        try:
+            values[name] = int((base / name).read_text(encoding="ascii").strip())
+        except (OSError, ValueError):
+            continue
+    return values
+
+
+
 
 def parse_wifi_link(output: str) -> dict[str, int | float | None]:
     """Extract useful Wi-Fi link properties from iw output."""
@@ -511,6 +571,43 @@ def apply_wifi_low_latency() -> str:
     return f"Disabled Wi-Fi power save on {interface}. This may reduce some Wi-Fi latency spikes but increases power use and is not guaranteed to improve every connection. Restore with --restore-wifi."
 
 
+def apply_network_optimizations() -> str:
+    """Apply reversible client-side latency measures and ownership-safe adaptive QoS.
+
+    No fixed WAN bitrate is guessed. Wi-Fi power-save is backed up before it is
+    changed; the QoS installer only takes over qdiscs it can verify as safe.
+    """
+    route = detect_default_interface()
+    interface = route.get("interface")
+    if not interface:
+        raise RuntimeError("No active default-route interface was found. No network settings were changed.")
+
+    messages = [f"FLASH network optimization on {interface}"]
+    if is_wireless(interface):
+        try:
+            messages.append(apply_wifi_low_latency())
+        except RuntimeError as exc:
+            messages.append(f"Wi-Fi adjustment not applied: {exc}")
+    else:
+        messages.append("Wired/other interface detected; no wireless power settings were changed.")
+
+    messages.append("Adaptive CAKE/fq_codel QoS: installing with the existing ownership and rollback checks.")
+    try:
+        messages.append(run_qos_installer())
+    except RuntimeError as exc:
+        messages.append(f"Adaptive QoS was not installed: {exc}")
+        messages.append("Existing qdisc and WAN rate settings were left as they were.")
+
+    messages.extend([
+        "GeForce NOW client: keep Max bit rate on Auto (NVIDIA's recommendation).",
+        "Choose Optimal Latency for responsiveness or Optimal Quality for visual fidelity in Adjust for network conditions.",
+        "Enable L4S only when the ISP and router explicitly support L4S/ECN; otherwise it has no effect.",
+        "This host cannot eliminate packet loss or congestion beyond the local link. Run GeForce NOW's in-client network test for the actual NVIDIA path.",
+        "Undo: use --restore-wifi and --remove-qos-scheduler.",
+    ])
+    return "\n".join(messages)
+
+
 def restore_wifi_power_save() -> str:
     if not WIFI_STATE_FILE.is_file():
         return "No FLASH Wi-Fi power-save backup exists; nothing was changed."
@@ -550,11 +647,16 @@ def network_diagnostics(include_speed: bool = False) -> dict[str, Any]:
         "cloudflare_download_mbps": None,
         "important_limit": "Cloudflare/gateway measurements are local reference diagnostics, not latency measurements to an NVIDIA GeForce NOW data center.",
     }
+    if interface:
+        report["link_counters"] = read_interface_counters(str(interface))
     if is_wireless(interface) and interface:
         report["wifi_power_save"] = current_wifi_power_save(interface) or "unknown"
         iw_link = run_command(["iw", "dev", interface, "link"]) if shutil.which("iw") else None
         if iw_link and iw_link.returncode == 0:
             report.update(parse_wifi_link(iw_link.stdout))
+        station = run_command(["iw", "dev", interface, "station", "dump"], timeout=8) if shutil.which("iw") else None
+        if station and station.returncode == 0:
+            report.update(parse_iw_station_stats(station.stdout))
     if interface and re.fullmatch(r"[A-Za-z0-9_.:-]{1,32}", str(interface)):
         speed_file = Path("/sys/class/net") / str(interface) / "speed"
         try:
@@ -563,8 +665,9 @@ def network_diagnostics(include_speed: bool = False) -> dict[str, Any]:
         except (OSError, ValueError):
             report["link_speed_mbps"] = None
         if shutil.which("tc"):
-            qdisc = run_command(["tc", "qdisc", "show", "dev", str(interface)])
+            qdisc = run_command(["tc", "-s", "qdisc", "show", "dev", str(interface)])
             report["active_qdisc"] = parse_qdisc(qdisc.stdout) if qdisc.returncode == 0 else "unavailable"
+            report["qdisc_stats"] = parse_qdisc_stats(qdisc.stdout) if qdisc.returncode == 0 else {}
         else:
             report["active_qdisc"] = "tc not installed"
     try:
@@ -572,7 +675,11 @@ def network_diagnostics(include_speed: bool = False) -> dict[str, Any]:
     except OSError:
         report["tcp_congestion_control"] = "unavailable"
     if shutil.which("ping"):
-        ping = run_command(["ping", "-n", "-c", "8", "-W", "2", "1.1.1.1"], timeout=22)
+        gateway = route.get("gateway")
+        if isinstance(gateway, str) and re.fullmatch(r"[0-9a-fA-F:.]+", gateway):
+            ping_gateway = run_command(["ping", "-n", "-c", "8", "-W", "1", gateway], timeout=12)
+            report["gateway_reference_ping"] = parse_ping_summary(ping_gateway.stdout + "\n" + ping_gateway.stderr)
+        ping = run_command(["ping", "-n", "-c", "10", "-i", "0.2", "-W", "2", "1.1.1.1"], timeout=22)
         report["local_reference_ping"] = parse_ping_summary(ping.stdout + "\n" + ping.stderr)
     try:
         socket.getaddrinfo("play.geforcenow.com", 443, type=socket.SOCK_STREAM)
@@ -740,7 +847,92 @@ def find_chromium_executable() -> str | None:
     return None
 
 
-def launch_flash_browser(url: str = WEB_CLIENT_URL) -> str:
+def parse_display_resolution(output: str) -> tuple[int, int] | None:
+    """Parse the active mode from wlr-randr, KScreen or xrandr output."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    # xrandr reports minimum and current sizes on the same Screen 0 line.
+    for line in lines:
+        if line.startswith("Screen 0:"):
+            current = re.search(r"\bcurrent\s+(\d{3,5})\s*x\s*(\d{3,5})", line, re.IGNORECASE)
+            if current:
+                return int(current.group(1)), int(current.group(2))
+    candidates: list[tuple[int, int, bool]] = []
+    for line in lines:
+        match = re.search(r"(?<!\d)(\d{3,5})\s*[xX×]\s*(\d{3,5})(?!\d)", line)
+        if not match:
+            continue
+        width, height = int(match.group(1)), int(match.group(2))
+        if not (320 <= width <= 16384 and 200 <= height <= 16384):
+            continue
+        is_current = bool(re.search(r"\bcurrent\b|\*", line, re.IGNORECASE))
+        candidates.append((width, height, is_current))
+    if not candidates:
+        return None
+    for width, height, is_current in candidates:
+        if is_current:
+            return width, height
+    return candidates[0][0], candidates[0][1]
+
+
+def detect_display_resolution() -> tuple[int, int]:
+    """Read the current desktop output size without changing display modes."""
+    probes = (
+        ["wlr-randr"],
+        ["kscreen-doctor", "-o"],
+        ["xrandr", "--current"],
+    )
+    for command in probes:
+        if not shutil.which(command[0]):
+            continue
+        try:
+            result = run_command(command, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode == 0:
+            dimensions = parse_display_resolution(result.stdout)
+            if dimensions:
+                return dimensions
+    raise RuntimeError(
+        "Could not detect the active monitor resolution. Install/use wlr-randr, "
+        "kscreen-doctor or xrandr, then retry the Gamescope upscaling launch."
+    )
+
+
+def choose_upscale_render_resolution(output_width: int, output_height: int) -> tuple[int, int]:
+    """Choose a 2/3-size nested render mode while preserving the monitor aspect ratio."""
+    if not (640 <= output_width <= 16384 and 360 <= output_height <= 16384):
+        raise ValueError("The detected monitor resolution is outside the supported Gamescope range.")
+    render_width = max(640, ((output_width * 2 // 3) // 8) * 8)
+    render_height = max(360, ((output_height * 2 // 3) // 8) * 8)
+    if render_width >= output_width or render_height >= output_height:
+        raise ValueError("The current display is too small to benefit from the optional upscaler.")
+    return render_width, render_height
+
+
+def gamescope_upscale_prefix(
+    upscaler_filter: str = "fsr",
+    display_resolution: tuple[int, int] | None = None,
+) -> list[str]:
+    """Build a bounded Gamescope FSR/NIS command prefix for the detected display."""
+    if upscaler_filter not in {"fsr", "nis"}:
+        raise ValueError("Upscaler must be 'fsr' or 'nis'.")
+    gamescope = shutil.which("gamescope")
+    if not gamescope:
+        raise RuntimeError("Gamescope is required for FSR/NIS upscaling. Install it with: sudo apt install gamescope")
+    output_width, output_height = display_resolution or detect_display_resolution()
+    render_width, render_height = choose_upscale_render_resolution(output_width, output_height)
+    return [
+        gamescope,
+        "-w", str(render_width),
+        "-h", str(render_height),
+        "-W", str(output_width),
+        "-H", str(output_height),
+        "-F", upscaler_filter,
+        "-f",
+    ]
+
+
+def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None = None) -> str:
     """Launch a dedicated Chromium app window with its own FLASH-only profile."""
     parsed = urlsplit(url)
     local_gamepad = (
@@ -758,7 +950,11 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL) -> str:
             "FLASH Engine Browser requires Chromium. Run the FLASH installer to install "
             "the dedicated Chromium runtime, or install the Kali package: sudo apt install chromium."
         )
+    if upscaler_filter is not None and upscaler_filter not in {"fsr", "nis"}:
+        raise ValueError("Upscaler must be 'fsr' or 'nis'.")
     profile = BROWSER_PROFILE_DIR
+    if upscaler_filter:
+        profile = BROWSER_PROFILE_DIR.with_name(BROWSER_PROFILE_DIR.name + f"-upscaled-{upscaler_filter}")
     if profile.is_symlink():
         raise RuntimeError(f"Refusing a symbolic link FLASH browser profile: {profile}")
     profile.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -773,6 +969,14 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL) -> str:
         "--disable-extensions",
         "--disable-sync",
     ]
+    if upscaler_filter:
+        output_width, output_height = detect_display_resolution()
+        render_width, render_height = choose_upscale_render_resolution(output_width, output_height)
+        command = [
+            *gamescope_upscale_prefix(upscaler_filter, (output_width, output_height)),
+            "--",
+            *command,
+        ]
     subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
@@ -780,6 +984,12 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL) -> str:
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+    if upscaler_filter:
+        return (
+            f"Started FLASH Chromium inside Gamescope {upscaler_filter.upper()} upscaling. "
+            f"The client renders at {render_width}x{render_height} and is scaled to {output_width}x{output_height}. "
+            "This is spatial GPU upscaling, not AI reconstruction; direct browser launch remains available."
+        )
     return (
         "Started FLASH Chromium in a dedicated app window with an isolated profile. "
         "Browser sync and extensions are disabled for this streaming profile; "
@@ -792,10 +1002,19 @@ def open_flash_page(url: str) -> str:
     return launch_flash_browser(url)
 
 
-def launch_native() -> str:
+def launch_native(upscaler_filter: str | None = None) -> str:
     if not flatpak_installed():
-        return "The NVIDIA native app is not installed; " + launch_flash_browser(WEB_CLIENT_URL)
-    subprocess.Popen(["flatpak", "run", APP_ID], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        if upscaler_filter is None:
+            fallback = launch_flash_browser(WEB_CLIENT_URL)
+        else:
+            fallback = launch_flash_browser(WEB_CLIENT_URL, upscaler_filter)
+        return "The NVIDIA native app is not installed; " + fallback
+    command = ["flatpak", "run", APP_ID]
+    if upscaler_filter:
+        command = [*gamescope_upscale_prefix(upscaler_filter), "--", *command]
+    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if upscaler_filter:
+        return f"Started NVIDIA's official GeForce NOW Flatpak inside Gamescope {upscaler_filter.upper()} upscaling."
     return "Started NVIDIA's official GeForce NOW Flatpak."
 
 
@@ -848,9 +1067,26 @@ def open_gamepad_tester() -> tuple[ThreadingHTTPServer, str]:
 
 def format_network_report(report: dict[str, Any]) -> str:
     lines = ["FLASH // NETWORK DIAGNOSTICS", "=" * 32]
-    for key in ("timestamp", "os", "connection_type", "interface", "source_ip", "gateway", "wifi_power_save", "frequency_mhz", "signal_dbm", "tx_bitrate_mbps", "link_speed_mbps", "active_qdisc", "tcp_congestion_control"):
+    for key in (
+        "timestamp", "os", "connection_type", "interface", "source_ip", "gateway",
+        "wifi_power_save", "frequency_mhz", "signal_dbm", "signal_avg_dbm",
+        "tx_bitrate_mbps", "link_speed_mbps", "tx_retries", "tx_failed", "rx_drop_misc",
+        "active_qdisc", "tcp_congestion_control",
+    ):
         if report.get(key) is not None:
             lines.append(f"{key.replace('_', ' ').title()}: {report[key]}")
+    if report.get("link_counters"):
+        counters = report["link_counters"]
+        lines.append("\nInterface counters: " + ", ".join(f"{key}={value}" for key, value in counters.items()))
+    if report.get("qdisc_stats"):
+        qstats = report["qdisc_stats"]
+        lines.append("Qdisc counters: " + ", ".join(f"{key}={value}" for key, value in qstats.items() if value is not None))
+    gateway_ping = report.get("gateway_reference_ping", {})
+    if gateway_ping:
+        lines.append("\nGateway ping (LAN path):")
+        for key in ("rtt_avg_ms", "rtt_deviation_ms", "packet_loss_percent"):
+            if gateway_ping.get(key) is not None:
+                lines.append(f"  {key.replace('_', ' ')}: {gateway_ping[key]}")
     ping = report.get("local_reference_ping", {})
     if ping:
         lines.append("\nLocal reference ping to 1.1.1.1:")
@@ -913,6 +1149,8 @@ class FlashApp:
         actions = [
             ("Launch FLASH Engine Browser", lambda: self._open_flash_browser()),
             ("Launch NVIDIA native app", self._launch_native),
+            ("Launch browser + FSR upscaling", lambda: self._open_flash_browser(upscaler_filter="fsr")),
+            ("Launch native app + FSR upscaling", lambda: self._launch_native(upscaler_filter="fsr")),
             ("Install / repair official app", lambda: self._background(install_official_client, "Install")),
             ("Network diagnostics", lambda: self._background(lambda: format_network_report(network_diagnostics()), "Network test")),
             ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
@@ -923,6 +1161,7 @@ class FlashApp:
             ("Install adaptive CAKE QoS", lambda: self._background(run_qos_installer, "QoS install")),
             ("QoS scheduler status", lambda: self._background(qos_scheduler_status, "QoS status")),
             ("Remove / restore QoS", self._remove_qos_with_confirmation),
+            ("Apply network optimizations", lambda: self._background(apply_network_optimizations, "Network optimization")),
             ("Wi-Fi low-latency mode", lambda: self._background(apply_wifi_low_latency, "Wi-Fi tuning")),
             ("Restore Wi-Fi setting", lambda: self._background(restore_wifi_power_save, "Wi-Fi restore")),
             ("Ultimate / memberships", lambda: open_flash_page(EU_MEMBERSHIPS_URL)),
@@ -970,15 +1209,15 @@ class FlashApp:
             self._write(f"[{kind.upper()}] {value}")
         self.root.after(120, self._drain_events)
 
-    def _open_flash_browser(self) -> None:
+    def _open_flash_browser(self, upscaler_filter: str | None = None) -> None:
         try:
-            self._write("[OK] " + launch_flash_browser())
+            self._write("[OK] " + launch_flash_browser(upscaler_filter=upscaler_filter))
         except Exception as exc:
             self._write(f"[ERROR] FLASH browser: {exc}")
 
-    def _launch_native(self) -> None:
+    def _launch_native(self, upscaler_filter: str | None = None) -> None:
         try:
-            message = launch_native()
+            message = launch_native(upscaler_filter=upscaler_filter)
             self._write(f"[OK] {message}")
         except Exception as exc:
             self._write(f"[ERROR] {exc}")
@@ -1026,8 +1265,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--launch", action="store_true", help="launch the official NVIDIA Flatpak client, falling back to FLASH Chromium")
     parser.add_argument("--web", action="store_true", help="open GeForce NOW in the dedicated FLASH Chromium browser")
     parser.add_argument("--browser", action="store_true", help="launch the dedicated FLASH Chromium browser")
+    parser.add_argument("--upscaled-browser", action="store_true", help="launch FLASH Chromium inside Gamescope FSR/NIS upscaling")
+    parser.add_argument("--upscaled-native", action="store_true", help="launch the NVIDIA Flatpak inside Gamescope FSR/NIS upscaling")
+    parser.add_argument("--upscaler", choices=("fsr", "nis"), default=None, help="Gamescope spatial upscaler for --upscaled-browser/--upscaled-native (default: fsr)")
     parser.add_argument("--install-native", action="store_true", help="install/update the official NVIDIA Flatpak for this user")
     parser.add_argument("--network-test", action="store_true", help="run network diagnostics")
+    parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
     parser.add_argument("--gamepad-test", action="store_true", help="open the browser Gamepad API tester")
     parser.add_argument("--install-controller-bridge", action="store_true", help="install the optional evdev/uinput bridge (run from a terminal)")
@@ -1041,6 +1284,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--restore-wifi", action="store_true", help="restore the saved Wi-Fi power-save state")
     parser.add_argument("--gui", action="store_true", help="open the graphical launcher (default when no action is selected)")
     args = parser.parse_args(argv)
+    if args.upscaler and not (args.upscaled_browser or args.upscaled_native):
+        parser.error("--upscaler requires --upscaled-browser or --upscaled-native.")
     selected = any(vars(args).values())
     if not selected or args.gui:
         try:
@@ -1056,6 +1301,10 @@ def main(argv: list[str] | None = None) -> int:
             print(launch_native())
         if args.web or args.browser:
             print(launch_flash_browser(WEB_CLIENT_URL))
+        if args.upscaled_browser:
+            print(launch_flash_browser(WEB_CLIENT_URL, args.upscaler or "fsr"))
+        if args.upscaled_native:
+            print(launch_native(args.upscaler or "fsr"))
         if args.install_qos_scheduler or args.remove_qos_scheduler:
             print(run_qos_installer(uninstall=args.remove_qos_scheduler))
         if args.qos_status:
@@ -1094,6 +1343,8 @@ def main(argv: list[str] | None = None) -> int:
             except KeyboardInterrupt:
                 server.shutdown()
                 server.server_close()
+        if args.network_optimize:
+            print(apply_network_optimizations())
         if args.wifi_low_latency:
             print(apply_wifi_low_latency())
         if args.restore_wifi:

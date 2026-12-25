@@ -146,5 +146,230 @@ class NetworkDetailsTests(unittest.TestCase):
         self.assertEqual(app.parse_qdisc("qdisc pfifo_fast 0: root"), "pfifo_fast")
 
 
+
+
+class ControllerMappingRegressionTests(unittest.TestCase):
+    class AbsInfo:
+        def __init__(self, value=0, minimum=-32768, maximum=32767, fuzz=0, flat=0, resolution=0):
+            self.value = value
+            self.min = minimum
+            self.max = maximum
+            self.fuzz = fuzz
+            self.flat = flat
+            self.resolution = resolution
+
+    class MappedFakeDevice:
+        def __init__(self, name, capabilities, ranges=None, phys="usb-2/input0"):
+            self.name = name
+            self.phys = phys
+            self._capabilities = capabilities
+            self._ranges = ranges or {}
+
+        def capabilities(self, absinfo=False):
+            if not absinfo:
+                return self._capabilities
+            return {
+                event_type: [
+                    (code, self._ranges.get(code, ControllerMappingRegressionTests.AbsInfo()))
+                    for code in codes
+                ] if event_type == bridge.EV_ABS else codes
+                for event_type, codes in self._capabilities.items()
+            }
+
+        def absinfo(self, code):
+            return self._ranges.get(code, ControllerMappingRegressionTests.AbsInfo())
+
+    def test_detects_legacy_joystick_button_codes_and_standard_axis_pairs(self):
+        device = self.MappedFakeDevice(
+            "Generic USB Joystick",
+            {bridge.EV_KEY: [0x120, 0x121, 0x130, 0x131], bridge.EV_ABS: [0, 1, 3, 4]},
+        )
+        self.assertTrue(bridge.is_gamepad_device(device))
+
+    def test_recognizes_split_controller_event_nodes_without_requiring_axes_and_buttons_together(self):
+        buttons = self.MappedFakeDevice("Xbox Wireless Controller", {bridge.EV_KEY: [0x130, 0x131]})
+        axes = self.MappedFakeDevice("Xbox Wireless Controller", {bridge.EV_ABS: [0, 1, 3, 4]})
+        self.assertTrue(bridge.is_gamepad_device(buttons))
+        self.assertTrue(bridge.is_gamepad_device(axes))
+
+    def test_rejects_mouse_touchpad_and_keyboard_even_if_the_name_contains_controller_like_text(self):
+        keyboard = self.MappedFakeDevice("AT Translated Set 2 keyboard", {bridge.EV_KEY: [30, 31, 32], bridge.EV_ABS: [0, 1]})
+        touchpad = self.MappedFakeDevice("Precision Touchpad", {bridge.EV_KEY: [0x14A], bridge.EV_ABS: [0, 1]})
+        mouse = self.MappedFakeDevice("USB Mouse", {bridge.EV_KEY: [0x110, 0x111], bridge.EV_ABS: [0, 1]})
+        self.assertFalse(bridge.is_gamepad_device(keyboard))
+        self.assertFalse(bridge.is_gamepad_device(touchpad))
+        self.assertFalse(bridge.is_gamepad_device(mouse))
+
+    def test_right_stick_x_and_y_are_mapped_to_their_own_canonical_axes_at_full_range(self):
+        device = self.MappedFakeDevice(
+            "Generic Gamepad",
+            {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 3, 4]},
+            {
+                0: self.AbsInfo(512, 0, 1023),
+                1: self.AbsInfo(512, 0, 1023),
+                3: self.AbsInfo(512, 0, 1023),
+                4: self.AbsInfo(512, 0, 1023),
+            },
+        )
+        mapping = bridge.ControllerMapping(device)
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RX, 1023), (bridge.EV_ABS, bridge.ABS_RX, 32767))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RY, 0), (bridge.EV_ABS, bridge.ABS_RY, -32768))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RX, 512), (bridge.EV_ABS, bridge.ABS_RX, 0))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RY, 512), (bridge.EV_ABS, bridge.ABS_RY, 0))
+
+    def test_asymmetric_stick_ranges_normalize_without_center_bias(self):
+        self.assertEqual(bridge.normalize_stick_axis(-1000, -1000, 3000), -32768)
+        self.assertEqual(bridge.normalize_stick_axis(1000, -1000, 3000), 0)
+        self.assertEqual(bridge.normalize_stick_axis(3000, -1000, 3000), 32767)
+
+    def test_analog_trigger_ranges_normalize_to_zero_through_255(self):
+        device = self.MappedFakeDevice(
+            "Generic Gamepad",
+            {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 3, 4, 2, 5]},
+            {
+                code: self.AbsInfo(0, 0, 1023)
+                for code in (0, 1, 3, 4, 2, 5)
+            },
+        )
+        mapping = bridge.ControllerMapping(device)
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_Z, 0), (bridge.EV_ABS, bridge.ABS_Z, 0))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_Z, 1023), (bridge.EV_ABS, bridge.ABS_Z, 255))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RZ, 1023), (bridge.EV_ABS, bridge.ABS_RZ, 255))
+
+    def test_legacy_centered_z_rz_pair_becomes_the_right_stick_not_two_triggers(self):
+        device = self.MappedFakeDevice(
+            "Legacy Gamepad",
+            {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 2, 5]},
+            {
+                0: self.AbsInfo(32767, -32768, 32767),
+                1: self.AbsInfo(-32768, -32768, 32767),
+                2: self.AbsInfo(32767, -32768, 32767),
+                5: self.AbsInfo(-32768, -32768, 32767),
+            },
+        )
+        mapping = bridge.ControllerMapping(device)
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_Z, 255), (bridge.EV_ABS, bridge.ABS_RX, 32767))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RZ, 0), (bridge.EV_ABS, bridge.ABS_RY, -32768))
+
+    def test_dpad_hat_and_digital_dpad_buttons_are_preserved(self):
+        device = self.MappedFakeDevice(
+            "Gamepad",
+            {bridge.EV_KEY: [0x130, 0x131, bridge.BTN_DPAD_UP], bridge.EV_ABS: [0, 1, 16, 17]},
+            {
+                16: self.AbsInfo(0, -1, 1),
+                17: self.AbsInfo(0, -1, 1),
+            },
+        )
+        mapping = bridge.ControllerMapping(device)
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_HAT0X, 1), (bridge.EV_ABS, bridge.ABS_HAT0X, 1))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_HAT0Y, -1), (bridge.EV_ABS, bridge.ABS_HAT0Y, -1))
+        self.assertEqual(mapping.map_event(bridge.EV_KEY, bridge.BTN_DPAD_UP, 1), (bridge.EV_KEY, bridge.BTN_DPAD_UP, 1))
+
+    def test_legacy_joystick_buttons_are_exposed_as_additional_gamepad_buttons(self):
+        device = self.MappedFakeDevice(
+            "Generic Joystick",
+            {bridge.EV_KEY: [0x120, 0x121, 0x130, 0x131], bridge.EV_ABS: [0, 1]},
+        )
+        mapping = bridge.ControllerMapping(device)
+        self.assertEqual(mapping.map_event(bridge.EV_KEY, 0x120, 1), (bridge.EV_KEY, bridge.BTN_TRIGGER_HAPPY1, 1))
+        self.assertEqual(mapping.map_event(bridge.EV_KEY, 0x121, 0), (bridge.EV_KEY, bridge.BTN_TRIGGER_HAPPY1 + 1, 0))
+
+    def test_uinput_capabilities_expose_canonical_xinput_axes_and_buttons(self):
+        device = self.MappedFakeDevice(
+            "Generic Gamepad",
+            {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 3, 4]},
+        )
+        mapping = bridge.ControllerMapping(device)
+        capabilities = mapping.output_capabilities(self.AbsInfo)
+        self.assertEqual(set(capabilities[bridge.EV_ABS][i][0] for i in range(len(capabilities[bridge.EV_ABS]))), set(bridge.STANDARD_AXES))
+        for button in (bridge.BTN_SOUTH, bridge.BTN_EAST, bridge.BTN_TL, bridge.BTN_TR, bridge.BTN_START, bridge.BTN_SELECT, bridge.BTN_THUMBL, bridge.BTN_THUMBR):
+            self.assertIn(button, capabilities[bridge.EV_KEY])
+
+
+    def test_linux_gamepad_hat1_pressure_axes_are_normalized_as_analog_triggers(self):
+        device = self.MappedFakeDevice(
+            "Gamepad",
+            {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 3, 4, 18, 19]},
+            {
+                18: self.AbsInfo(0, 0, 255),
+                19: self.AbsInfo(0, 0, 255),
+            },
+        )
+        mapping = bridge.ControllerMapping(device)
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_HAT1Y, 255), (bridge.EV_ABS, bridge.ABS_Z, 255))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_HAT1X, 128), (bridge.EV_ABS, bridge.ABS_RZ, 128))
+
+    def test_separate_brake_and_gas_triggers_survive_a_legacy_z_rz_right_stick(self):
+        device = self.MappedFakeDevice(
+            "Legacy Gamepad",
+            {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 2, 5, 9, 10]},
+            {
+                0: self.AbsInfo(32767, -32768, 32767),
+                1: self.AbsInfo(-32768, -32768, 32767),
+                2: self.AbsInfo(32767, -32768, 32767),
+                5: self.AbsInfo(-32768, -32768, 32767),
+                9: self.AbsInfo(0, 0, 255),
+                10: self.AbsInfo(0, 0, 255),
+            },
+        )
+        mapping = bridge.ControllerMapping(device)
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_BRAKE, 255), (bridge.EV_ABS, bridge.ABS_Z, 255))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_GAS, 255), (bridge.EV_ABS, bridge.ABS_RZ, 255))
+
+
+
+    def test_split_buttons_and_axes_event_nodes_group_into_one_physical_gamepad(self):
+        buttons = self.MappedFakeDevice(
+            "Xbox Wireless Controller",
+            {bridge.EV_KEY: [0x130, 0x131, 0x136, 0x137]},
+            phys="usb-2/input0",
+        )
+        axes = self.MappedFakeDevice(
+            "Xbox Wireless Controller",
+            {bridge.EV_ABS: [0, 1, 3, 4]},
+            {
+                0: self.AbsInfo(512, 0, 1023),
+                1: self.AbsInfo(512, 0, 1023),
+                3: self.AbsInfo(512, 0, 1023),
+                4: self.AbsInfo(512, 0, 1023),
+            },
+            phys="usb-2/input1",
+        )
+        self.assertTrue(bridge.is_gamepad_device(buttons))
+        self.assertTrue(bridge.is_gamepad_device(axes))
+        self.assertEqual(
+            bridge.controller_group_key(buttons, "/dev/input/event7"),
+            bridge.controller_group_key(axes, "/dev/input/event8"),
+        )
+        composite = bridge.CompositeInputDevice([buttons, axes])
+        mapping = bridge.ControllerMapping(composite)
+        self.assertEqual(mapping.map_event(bridge.EV_KEY, 0x130, 1), (bridge.EV_KEY, bridge.BTN_SOUTH, 1))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RX, 1023), (bridge.EV_ABS, bridge.ABS_RX, 32767))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RY, 0), (bridge.EV_ABS, bridge.ABS_RY, -32768))
+
+    def test_devices_without_a_physical_hid_path_are_not_grouped_by_name(self):
+        first = self.MappedFakeDevice("Xbox Wireless Controller", {bridge.EV_KEY: [0x130, 0x131]}, phys="")
+        second = self.MappedFakeDevice("Xbox Wireless Controller", {bridge.EV_KEY: [0x130, 0x131]}, phys="")
+        self.assertNotEqual(
+            bridge.controller_group_key(first, "/dev/input/event7"),
+            bridge.controller_group_key(second, "/dev/input/event8"),
+        )
+
+    def test_bridge_never_forwards_unmapped_motion_or_non_gamepad_event_types(self):
+        virtual = FakeVirtualDevice()
+        device = self.MappedFakeDevice(
+            "Generic Gamepad",
+            {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 3, 4]},
+        )
+        mapping = bridge.ControllerMapping(device)
+        self.assertFalse(bridge.forward_event(virtual, (bridge.EV_ABS, 40, 100), mapping))
+        self.assertFalse(bridge.forward_event(virtual, (4, 4, 7), mapping))
+        self.assertTrue(bridge.forward_event(virtual, (bridge.EV_ABS, bridge.ABS_RY, -1000), mapping))
+        self.assertTrue(bridge.forward_event(virtual, (bridge.EV_SYN, bridge.SYN_REPORT, 0), mapping))
+        self.assertEqual(virtual.events, [(bridge.EV_ABS, bridge.ABS_RY, -1000)])
+        self.assertEqual(virtual.sync_count, 1)
+
+
+
 if __name__ == "__main__":
     unittest.main()
