@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Persist per-controller FLASH kernel input profiles into the driver's sysfs ABI."""
 
+# FLASH_GFN_CONTROLLER_PROFILE_MANAGER
+
 from __future__ import annotations
 
 import argparse
