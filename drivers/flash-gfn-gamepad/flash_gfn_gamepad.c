@@ -555,19 +555,21 @@ static ssize_t button_map_store(struct device *device,
         return -ENOMEM;
     }
 
-    cursor = copy;
-    while ((token = strsep(&cursor, ", \n\t")) != NULL) {
-        char trailing;
-        if (!*token)
-            continue;
-        if (sscanf(token, "%u:%u%c", &source, &target, &trailing) != 2 ||
-            source >= KEY_CNT || target >= KEY_CNT ||
-            !test_bit(source, pad->handle.dev->keybit) ||
-            !flash_gfn_is_valid_output_button(target)) {
-            error = -EINVAL;
-            break;
+    cursor = strim(copy);
+    if (strcmp(cursor, "default") != 0) {
+        while ((token = strsep(&cursor, ", \n\t")) != NULL) {
+            char trailing;
+            if (!*token)
+                continue;
+            if (sscanf(token, "%u:%u%c", &source, &target, &trailing) != 2 ||
+                source >= KEY_CNT || target >= KEY_CNT ||
+                !test_bit(source, pad->handle.dev->keybit) ||
+                !flash_gfn_is_valid_output_button(target)) {
+                error = -EINVAL;
+                break;
+            }
+            new_map[source] = target;
         }
-        new_map[source] = target;
     }
 
     if (!error) {
