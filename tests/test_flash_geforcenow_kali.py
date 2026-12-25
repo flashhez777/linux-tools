@@ -82,11 +82,11 @@ class ControllerBridgeInfoTests(unittest.TestCase):
         self.assertIn("self._write(controller_bridge_startup_message())", inspect.getsource(app.FlashApp.__init__))
 
     def test_active_unified_controller_service_requires_published_readable_virtual_nodes(self):
-        proc_devices = (
-            'I: Bus=0006 Vendor=045e Product=028e Version=0114\\n'
-            'N: Name="FLASH GeForce NOW HID Controller"\\n'
-            'H: Handlers=event7 js0\\n'
-        )
+        proc_devices = "\n".join((
+            "I: Bus=0006 Vendor=045e Product=028e Version=0114",
+            'N: Name="FLASH GeForce NOW HID Controller"',
+            "H: Handlers=event7 js0",
+        ))
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
              patch.object(app, "run_command", return_value=type("R", (), {
                  "returncode": 0, "stdout": "active", "stderr": ""
@@ -113,10 +113,10 @@ class ControllerBridgeInfoTests(unittest.TestCase):
         self.assertIn("no FLASH virtual gamepad", message)
 
     def test_controller_status_warns_when_gamepad_nodes_are_not_readable(self):
-        proc_devices = (
-            'N: Name="FLASH GeForce NOW HID Controller"\\n'
-            'H: Handlers=event7 js0\\n'
-        )
+        proc_devices = "\n".join((
+            'N: Name="FLASH GeForce NOW HID Controller"',
+            "H: Handlers=event7 js0",
+        ))
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
              patch.object(app, "run_command", return_value=type("R", (), {
                  "returncode": 0, "stdout": "active", "stderr": ""
@@ -135,12 +135,13 @@ class ControllerBridgeInfoTests(unittest.TestCase):
 
 class ControllerPublicationTests(unittest.TestCase):
     def test_parses_flash_virtual_hid_event_and_joydev_handlers(self):
-        contents = (
-            'N: Name="FLASH GeForce NOW HID Controller"\\n'
-            'H: Handlers=kbd event7 js0\\n\\n'
-            'N: Name="Unrelated keyboard"\\n'
-            'H: Handlers=event1\\n'
-        )
+        contents = "\n".join((
+            'N: Name="FLASH GeForce NOW HID Controller"',
+            "H: Handlers=kbd event7 js0",
+            "",
+            'N: Name="Unrelated keyboard"',
+            "H: Handlers=event1",
+        ))
         self.assertEqual(
             app.parse_flash_virtual_gamepads(contents),
             [{
@@ -151,10 +152,10 @@ class ControllerPublicationTests(unittest.TestCase):
         )
 
     def test_ignores_flash_like_but_non_owned_virtual_names(self):
-        contents = (
-            'N: Name="FLASH Custom Keyboard"\\n'
-            'H: Handlers=event7 js0\\n'
-        )
+        contents = "\n".join((
+            'N: Name="FLASH Custom Keyboard"',
+            "H: Handlers=event7 js0",
+        ))
         self.assertEqual(app.parse_flash_virtual_gamepads(contents), [])
 
 
@@ -642,7 +643,7 @@ class GamescopeUpscalingTests(unittest.TestCase):
 
     def test_native_flatpak_direct_launch_passes_input_access(self):
         with patch.object(app, "flatpak_installed", return_value=True), \
-             patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
+             patch.object(app.shutil, "which", side_effect=lambda name: "/usr/bin/flatpak" if name == "flatpak" else None), \
              patch.object(app, "run_command", return_value=type("R", (), {
                  "returncode": 0, "stdout": "Flatpak 1.16.2", "stderr": ""
              })()), \
