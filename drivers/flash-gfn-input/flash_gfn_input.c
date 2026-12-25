@@ -946,10 +946,16 @@ static const struct attribute_group *flash_gfn_attribute_groups[] = {
 
 static void flash_setup_virtual_capabilities(struct input_dev *virtual)
 {
+	/*
+	 * Keep declaration order identical to Linux joydev's ascending key-code
+	 * enumeration used by Chromium's MapperXInputStyleGamepad:
+	 * South, East, North, West, TL, TR, Select, Start, Mode, ThumbL, ThumbR.
+	 * Trigger and D-pad controls are axes, not extra EV_KEY buttons.
+	 */
 	input_set_capability(virtual, EV_KEY, BTN_SOUTH);
 	input_set_capability(virtual, EV_KEY, BTN_EAST);
-	input_set_capability(virtual, EV_KEY, BTN_WEST);
 	input_set_capability(virtual, EV_KEY, BTN_NORTH);
+	input_set_capability(virtual, EV_KEY, BTN_WEST);
 	input_set_capability(virtual, EV_KEY, BTN_TL);
 	input_set_capability(virtual, EV_KEY, BTN_TR);
 	input_set_capability(virtual, EV_KEY, BTN_SELECT);
@@ -958,11 +964,16 @@ static void flash_setup_virtual_capabilities(struct input_dev *virtual)
 	input_set_capability(virtual, EV_KEY, BTN_THUMBL);
 	input_set_capability(virtual, EV_KEY, BTN_THUMBR);
 
+	/*
+	 * joydev enumerates ABS_* codes in numeric order. Chromium consumes
+	 * axes 0/1 as left stick, axis 2 as left trigger, 3/4 as right stick,
+	 * 5 as right trigger and 6/7 as D-pad HAT X/Y.
+	 */
 	input_set_abs_params(virtual, ABS_X, -32768, 32767, 16, 128);
 	input_set_abs_params(virtual, ABS_Y, -32768, 32767, 16, 128);
+	input_set_abs_params(virtual, ABS_Z, 0, 255, 0, 0);
 	input_set_abs_params(virtual, ABS_RX, -32768, 32767, 16, 128);
 	input_set_abs_params(virtual, ABS_RY, -32768, 32767, 16, 128);
-	input_set_abs_params(virtual, ABS_Z, 0, 255, 0, 0);
 	input_set_abs_params(virtual, ABS_RZ, 0, 255, 0, 0);
 	input_set_abs_params(virtual, ABS_HAT0X, -1, 1, 0, 0);
 	input_set_abs_params(virtual, ABS_HAT0Y, -1, 1, 0, 0);
