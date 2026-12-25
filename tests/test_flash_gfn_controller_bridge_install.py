@@ -67,7 +67,8 @@ class ControllerKernelInstallerTests(unittest.TestCase):
         self.assertIn('AUTOINSTALL="yes"', dkms)
 
     def test_installer_preserves_profile_config_and_installs_profile_daemon(self):
-        self.assertIn('PROFILE_CONFIG_FILE="/etc/flash-geforce-now-controller-bridge/profiles.json"', self.installer)
+        self.assertIn('PROFILE_CONFIG_DIR="/etc/flash-geforce-now-controller-bridge"', self.installer)
+        self.assertIn('PROFILE_CONFIG_FILE="$PROFILE_CONFIG_DIR/profiles.json"', self.installer)
         self.assertIn('Preserving existing per-controller keybind/calibration profiles', self.installer)
         self.assertIn('flash_gfn_input_profiles.py', self.installer)
         self.assertIn("flash-gfn-input-profiles.service", self.installer)
