@@ -774,6 +774,25 @@ The former Tkinter graphics control center is no longer installed or launched by
 
 This recreates supported Windows 10 appearance patterns through native Linux components. It does **not** install or run Microsoft's Windows shell binaries. Xfwm4/KWin remain the actual Linux window managers and Thunar/Dolphin/Nautilus remain the actual file managers.
 
+### Automated Xfce installer
+
+Install and apply the Windows 10 desktop profile from a Kali/Xfce session with one command:
+
+```bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-windows10-xfce.sh | bash
+```
+
+Run it as your normal desktop user, **not** with `sudo`. The installer checks the distribution and Xfce session, downloads and syntax-validates the latest FLASH profile, installs only missing prerequisites through apt (asking for administrator approval only when needed), installs the profile under `~/.local/bin`, and runs its persistent `install --desktop xfce` configuration. It downloads the Windows 10 Hero wallpaper and pinned cursor artwork through the profile's existing installer. To avoid package installation entirely, pass `--skip-dependencies` when all prerequisites are already installed.
+
+The installer configures the Windows 10 Start icon on an existing Whisker Menu or Applications Menu item and verifies the result. If no supported menu item exists, it installs the Whisker plugin package so it is available in Xfce's **Panel → Add New Items** list, but it does not add that item automatically. This preserves the existing panel inventory, order, geometry, launchers, tray and clock.
+
+The profile remains reversible:
+
+```bash
+~/.local/bin/flash-oled-dark-mode-kali.sh status
+~/.local/bin/flash-oled-dark-mode-kali.sh restore
+```
+
 ### Desktop coverage
 
 | Desktop / application | Native implementation |

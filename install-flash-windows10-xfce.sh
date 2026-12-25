@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# FLASH_WINDOWS10_XFCE_INSTALLER_V1
+# One-command installer for the FLASH Windows 10 Xfce desktop profile.
+set -Eeuo pipefail
+
+readonly RAW_PROFILE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh"
+readonly PROFILE_MARKER="# FLASH_OLED_DARK_MODE_KALI_V1"
+PROFILE_PATH="${HOME}/.local/bin/flash-oled-dark-mode-kali.sh"
+TMP_DIR=""
+
+log() { printf '[FLASH][INFO] %s\n' "$*"; }
+warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
+fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
+
+cleanup() {
+  [[ -z "$TMP_DIR" || ! -d "$TMP_DIR" ]] || rm -rf -- "$TMP_DIR"
+}
+trap cleanup EXIT
+
+usage() {
+  cat <<'HELP'
+FLASH WINDOWS 10 XFCE — AUTOMATED INSTALLER
+
+Usage:
+  curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-windows10-xfce.sh | bash
+  bash install-flash-windows10-xfce.sh [--skip-dependencies]
+
+What it does:
+  1. Checks that this is a Debian/Kali-family system running an Xfce session.
+  2. Installs only missing prerequisites through apt (never upgrades the system).
+  3. Downloads and validates the latest FLASH Windows 10 desktop profile.
+  4. Installs the profile under ~/.local/bin and applies it persistently.
+  5. Configures an already-existing Whisker/Applications Menu button with the
+     Windows 10 four-pane Start icon and verifies the result.
+
+Panel safety:
+  Existing panel geometry, plugin IDs, item order, launchers, tray and clock are
+  preserved. This installer never creates, deletes, moves, reorders or restarts
+  a panel item. If no menu item exists, the Whisker package may be installed,
+  but the installer will not add a new item to the panel.
+
+Options:
+  --skip-dependencies  Do not use apt/sudo; fail when a prerequisite is missing.
+  -h, --help           Show this help.
+HELP
+}
+
+require_user_and_xfce() {
+  (( EUID != 0 )) || fail "Run as your normal desktop user, never with sudo or as root."
+  [[ -n "${HOME:-}" && "$HOME" != "/" ]] || fail "HOME is missing or unsafe."
+  [[ -r /etc/os-release ]] || fail "Cannot identify the operating system."
+  [[ "$(uname -s)" == "Linux" ]] || fail "This installer supports Kali/Linux only."
+
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  case " ${ID:-} ${ID_LIKE:-} " in
+    *kali*|*debian*|*ubuntu*|*linuxmint*) ;;
+    *) fail "Unsupported distribution: ${PRETTY_NAME:-unknown}. Kali, Debian, Ubuntu and Linux Mint are supported." ;;
+  esac
+
+  local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+  if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
+     ! pgrep -x xfce4-panel >/dev/null 2>&1; then
+    fail "No active Xfce desktop session detected. Log in to Kali Xfce and run this installer from that desktop."
+  fi
+}
+
+package_installed() {
+  local package="$1"
+  command -v dpkg-query >/dev/null 2>&1 || return 1
+  [[ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)" == "installed" ]]
+}
+
+install_missing_packages() {
+  (($# > 0)) || return 0
+  local package
+  log "Installing missing prerequisites: $*"
+  command -v apt-get >/dev/null 2>&1 || fail "apt-get is unavailable; cannot install: $*"
+  command -v sudo >/dev/null 2>&1 || fail "sudo is required only to install missing packages."
+  sudo -v || fail "Administrator authentication was not granted."
+  sudo apt-get update || fail "apt package index refresh failed."
+  sudo apt-get install -y --no-install-recommends "$@" ||
+    fail "Could not install required packages: $*"
+}
+
+xfce_menu_plugins() {
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  local property plugin_id plugin_type
+  while IFS= read -r property; do
+    [[ "$property" =~ ^/plugins/plugin-([0-9]+)$ ]] || continue
+    plugin_id="${BASH_REMATCH[1]}"
+    plugin_type="$(xfconf-query -c xfce4-panel -p "$property" 2>/dev/null || true)"
+    plugin_type="$(printf '%s' "$plugin_type" | tr -d '\r\n')"
+    case "$plugin_type" in
+      whiskermenu|applicationsmenu)
+        printf '%s|%s\n' "$plugin_id" "$plugin_type"
+        ;;
+    esac
+  done < <(xfconf-query -c xfce4-panel -l 2>/dev/null || true)
+}
+
+ensure_dependencies() {
+  local skip="$1"
+  local -a missing=()
+  command -v xfconf-query >/dev/null 2>&1 || missing+=(xfconf)
+  command -v xfce4-panel >/dev/null 2>&1 || missing+=(xfce4-panel)
+  command -v gtk-update-icon-cache >/dev/null 2>&1 || missing+=(libgtk-3-bin)
+  if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+    missing+=(curl)
+  fi
+
+  if (("${#missing[@]}" > 0)); then
+    [[ "$skip" == false ]] || fail "Missing prerequisites: ${missing[*]}. Re-run without --skip-dependencies."
+    install_missing_packages "${missing[@]}"
+  fi
+
+  for command_name in xfconf-query xfce4-panel; do
+    command -v "$command_name" >/dev/null 2>&1 ||
+      fail "Required command is still missing after dependency installation: $command_name"
+  done
+
+  # If there is no existing supported menu item, make Whisker available in
+  # Xfce's Add New Items catalogue without altering the current panel.
+  if [[ -z "$(xfce_menu_plugins)" ]] && ! package_installed xfce4-whiskermenu-plugin; then
+    [[ "$skip" == false ]] || {
+      warn "No existing Whisker/Applications Menu item was found."
+      fail "The Whisker plugin package is missing. Re-run without --skip-dependencies."
+    }
+    install_missing_packages xfce4-whiskermenu-plugin
+    log "The Whisker package is installed, but no panel item was created; existing panel items remain untouched."
+  fi
+}
+
+download_profile() {
+  TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-windows10-xfce.XXXXXX")" ||
+    fail "Could not create a temporary download directory."
+  local downloaded="$TMP_DIR/flash-oled-dark-mode-kali.sh"
+
+  if command -v curl >/dev/null 2>&1; then
+    curl --fail --location --silent --show-error --retry 3 \
+      --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
+      -H 'Cache-Control: no-cache' "$RAW_PROFILE_URL" -o "$downloaded" ||
+      fail "Download failed: Windows 10 desktop profile."
+  else
+    wget --https-only --tries=3 --timeout=45 -O "$downloaded" "$RAW_PROFILE_URL" ||
+      fail "Download failed: Windows 10 desktop profile."
+  fi
+
+  [[ -s "$downloaded" ]] || fail "Downloaded profile is empty."
+  grep -Fqx -- "$PROFILE_MARKER" "$downloaded" ||
+    fail "Downloaded file does not have the expected FLASH profile identity."
+  grep -Fq 'xfce_menu_plugins() {' "$downloaded" ||
+    fail "Downloaded profile is missing Xfce menu detection."
+  grep -Fq 'apply_windows10_start_menu() {' "$downloaded" ||
+    fail "Downloaded profile is missing Windows 10 Start-menu configuration."
+  grep -Fq 'xfconf_set xfce4-panel "$root/button-icon" "start-here" string' "$downloaded" ||
+    fail "Downloaded profile is missing the Windows 10 Start icon."
+  grep -Fq 'xfconf_set xfce4-panel "$root/default-category" 0 int' "$downloaded" ||
+    fail "Downloaded profile is missing the modern Whisker Favorites default."
+  bash -n "$downloaded" || fail "Downloaded profile failed Bash syntax validation."
+}
+
+install_profile_file() {
+  local downloaded="$1"
+  [[ ! -L "$PROFILE_PATH" ]] || fail "Refusing to overwrite a symbolic-link profile path: $PROFILE_PATH"
+  if [[ -e "$PROFILE_PATH" ]] && ! grep -Fqx -- "$PROFILE_MARKER" "$PROFILE_PATH"; then
+    fail "Refusing to replace a non-FLASH file: $PROFILE_PATH"
+  fi
+
+  install -d -m 0755 "$(dirname "$PROFILE_PATH")"
+  local staged="$PROFILE_PATH.flash-new.$$"
+  [[ ! -e "$staged" && ! -L "$staged" ]] || fail "Temporary destination already exists: $staged"
+  install -m 0755 "$downloaded" "$staged" || fail "Could not stage the Windows 10 profile."
+  mv -f -- "$staged" "$PROFILE_PATH" || fail "Could not atomically install the Windows 10 profile."
+  log "Installed profile: $PROFILE_PATH"
+}
+
+verify_start_menu() {
+  local plugin_id plugin_type root icon rc_file verified=0
+  while IFS='|' read -r plugin_id plugin_type; do
+    root="/plugins/plugin-$plugin_id"
+    icon="$(xfconf-query -c xfce4-panel -p "$root/button-icon" 2>/dev/null || true)"
+    if [[ "$icon" == "start-here" ]]; then
+      verified=1
+      log "Start-menu configuration verified for existing $plugin_type plugin $plugin_id."
+      continue
+    fi
+
+    if [[ "$plugin_type" == "whiskermenu" ]]; then
+      rc_file="$HOME/.config/xfce4/panel/whiskermenu-$plugin_id.rc"
+      if [[ -f "$rc_file" && ! -L "$rc_file" ]] &&
+         grep -Fqx 'button-icon=start-here' "$rc_file"; then
+        verified=1
+        log "Legacy Whisker Start-menu configuration verified for plugin $plugin_id."
+      fi
+    fi
+  done < <(xfce_menu_plugins)
+
+  if (( verified )); then
+    return 0
+  fi
+  if [[ -z "$(xfce_menu_plugins)" ]]; then
+    warn "No existing Whisker/Applications Menu item was found."
+    warn "The desktop profile is installed, but no panel item was created. Add Whisker Menu once from Xfce Panel > Add New Items if you want a visible Start button."
+    return 0
+  fi
+  fail "The existing menu item did not report the Windows 10 Start icon after configuration. Check the Xfce panel and ~/.local/state/flash-oled-dark-mode/."
+}
+
+main() {
+  local skip_dependencies=false
+  while (($#)); do
+    case "$1" in
+      --skip-dependencies) skip_dependencies=true ;;
+      -h|--help|help) usage; return 0 ;;
+      *) fail "Unknown option: $1. Run with --help." ;;
+    esac
+    shift
+  done
+
+  require_user_and_xfce
+  ensure_dependencies "$skip_dependencies"
+  download_profile
+  install_profile_file "$TMP_DIR/flash-oled-dark-mode-kali.sh"
+
+  log "Applying and enabling the persistent Windows 10 Xfce profile."
+  "$PROFILE_PATH" install --desktop xfce
+  verify_start_menu
+  log "Windows 10 Xfce profile installation finished."
+  log "Status: $PROFILE_PATH status"
+  log "Restore: $PROFILE_PATH restore"
+}
+
+# This installer is designed to work both as a saved file and through curl | bash.
+main "$@"

@@ -63,10 +63,11 @@ Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
   Explorer navigation, a Windows 10 icon theme, Windows-style 24px cursor and desktop icons,
   plus the Windows 10 4K Hero wallpaper (3840x2160). GTK 2, GTK 3 and GTK 4 and Qt receive supported light surfaces.
-  On Xfce, the installer preserves the current panel exactly: it does not change panel position,
-  size, launchers, plugins, ordering, widgets or any panel settings. Xfwm4 remains the Linux-native
-  window manager and Thunar remains the file manager. Panel snapshots remain available only for
-  rollback compatibility with earlier FLASH versions. Other desktops keep their native shell
+  On Xfce, the installer preserves panel geometry, plugin IDs/order and unrelated items. It only
+  changes menu-owned settings on an existing Whisker/Applications Menu item to show the Windows 10
+  Start icon. It never creates, deletes, moves, reorders or restarts panel items. Xfwm4 remains the
+  Linux-native window manager and Thunar remains the file manager. Panel snapshots remain available
+  only for rollback compatibility with earlier FLASH versions. Other desktops keep their native shell
   structure and receive the supported light styling; no Windows binaries are installed.
 
 Responsive performance profile (opt-in):
@@ -82,7 +83,7 @@ Desktop selection:
   --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
   --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
   --desktop gnome      GNOME light preference and blue accent when supported.
-  --desktop xfce       Kali/Xfce desktop styling; the existing panel and every item stay untouched.
+  --desktop xfce       Kali/Xfce styling; panel layout/order stay fixed; an existing menu button is styled.
   --desktop mate       MATE appearance profile.
   --motion full        Enable GTK/shell animations and cursor blink (default).
   --motion balanced    Keep native animations with shorter UI transitions.
@@ -1814,10 +1815,10 @@ EOF
 }
 
 apply_xfce_windows10_taskbar() {
-  # The user explicitly wants their current panel and every panel item preserved.
-  # Do not create/reorder panels, rewrite plugin arrays, add launchers, or restart
-  # xfce4-panel. GTK styling may still give existing panel widgets the light theme.
-  info "Preserving the existing Xfce panel: position, size, launchers, plugins, ordering and settings are untouched."
+  # Keep the existing panel structure intact. The Start-menu button is configured
+  # separately through menu-owned plugin properties; never change panel geometry,
+  # plugin IDs/order, unrelated launchers, or restart xfce4-panel here.
+  info "Preserving the existing Xfce panel geometry and item inventory/order; existing menu-specific settings are managed separately."
   return 0
 }
 
@@ -3052,7 +3053,7 @@ apply_theme() {
   apply_motion_profile
 
   info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, square-corner controls and classic blue accents."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: Windows 10 GTK/Qt styling, native window manager, Explorer-equivalent file manager, icons, pointer, wallpaper and terminal/editor colors; existing panel settings are preserved."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: Windows 10 GTK/Qt styling, native window manager, Explorer-equivalent file manager, icons, pointer, wallpaper and terminal/editor colors; Xfce panel layout/order are preserved and existing menu-owned settings are managed."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -3201,7 +3202,7 @@ status() {
     printf '  Windows 10 icon theme: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/index.theme" ]] && echo present || echo missing )"
     printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
     if [[ "$(detect_desktop)" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
-      printf '  Existing Xfce panel: preserved (no panel settings changed)\n'
+      printf '  Existing Xfce panel: geometry and item order preserved; existing menu button settings are managed\n'
     fi
   else
     printf '  Theme backup: not created\n'
@@ -3211,10 +3212,17 @@ status() {
   performance_status
 }
 install_self() {
-  local source="${BASH_SOURCE[0]}"
+  local source="${BASH_SOURCE[0]}" source_real install_real
   if [[ -f "$source" ]]; then
+    source_real="$(readlink -f "$source")"
+    install_real="$(readlink -m "$INSTALL_PATH")"
+    if [[ "$source_real" == "$install_real" ]]; then
+      chmod 0755 "$INSTALL_PATH" || warn "Could not refresh executable permissions on $INSTALL_PATH."
+      info "Installed command is already running from its target path: $INSTALL_PATH"
+      return 0
+    fi
     install -d -m 0755 "$(dirname "$INSTALL_PATH")"
-    install -m 0755 "$(readlink -f "$source")" "$INSTALL_PATH"
+    install -m 0755 "$source_real" "$INSTALL_PATH"
     info "Installed command: $INSTALL_PATH"
   else
     warn "Could not locate the downloaded script to install a local copy. The theme is applied; rerun from a saved file to install the command."
