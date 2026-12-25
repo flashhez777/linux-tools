@@ -20,6 +20,7 @@ SOURCE_DIR="/usr/src/${PACKAGE_NAME}-${PACKAGE_VERSION}"
 MODULES_LOAD_FILE="/etc/modules-load.d/flash-gfn-gamepad.conf"
 UDEV_RULE_FILE="/etc/udev/rules.d/72-flash-gfn-gamepad.rules"
 LEGACY_BRIDGE_SERVICE="flash-geforce-now-controller-bridge.service"
+LEGACY_UHID_SERVICE="flash-geforce-now-controller.service"
 PROFILE_CONFIG_DIR="/etc/flash-geforce-now-gamepad"
 PROFILE_CONFIG_FILE="$PROFILE_CONFIG_DIR/profiles.json"
 PROFILE_MANAGER_DIR="/usr/local/lib/flash-geforce-now-gamepad"
@@ -85,10 +86,13 @@ done
 command -v systemctl >/dev/null 2>&1 || fail "systemctl is required to safely replace the legacy FLASH userspace controller bridge."
 
 if systemctl is-active --quiet "$LEGACY_BRIDGE_SERVICE" 2>/dev/null \
-   || systemctl is-enabled --quiet "$LEGACY_BRIDGE_SERVICE" 2>/dev/null; then
-    log "Stopping and disabling the legacy userspace controller bridge before loading the kernel input driver."
-    systemctl disable --now "$LEGACY_BRIDGE_SERVICE" || fail "Could not stop the legacy controller bridge; refusing to run two competing input owners."
-    systemctl daemon-reload || fail "Could not reload systemd after disabling the legacy controller bridge."
+   || systemctl is-enabled --quiet "$LEGACY_BRIDGE_SERVICE" 2>/dev/null \
+   || systemctl is-active --quiet "$LEGACY_UHID_SERVICE" 2>/dev/null \
+   || systemctl is-enabled --quiet "$LEGACY_UHID_SERVICE" 2>/dev/null; then
+    log "Stopping and disabling legacy FLASH userspace/UHID controller services before loading the kernel input driver."
+    systemctl disable --now "$LEGACY_BRIDGE_SERVICE" "$LEGACY_UHID_SERVICE" 2>/dev/null \
+        || fail "Could not stop legacy controller services; refusing to run competing physical-input owners."
+    systemctl daemon-reload || fail "Could not reload systemd after disabling legacy controller services."
 fi
 
 command -v dkms >/dev/null 2>&1 || {
