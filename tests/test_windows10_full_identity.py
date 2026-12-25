@@ -203,8 +203,10 @@ class Windows10SoundIntegrationTests(unittest.TestCase):
     def test_thunar_uses_a_separate_navigation_event_to_prevent_double_click_audio(self):
         self.assertIn('"window-inactive-click"', self.thunar)
         self.assertNotIn('CA_PROP_EVENT_ID, "button-pressed"', self.thunar)
-        for signal in ('"row-activated"', '"item-activated"', '"clicked"'):
+        for signal in ('"row-activated"', '"item-activated"', '"button-press-event"', '"activate"'):
             self.assertIn(signal, self.thunar)
+        self.assertNotIn('g_signal_lookup ("clicked", GTK_TYPE_BUTTON)', self.thunar)
+        self.assertNotIn('g_signal_lookup ("clicked", GTK_TYPE_TOOL_BUTTON)', self.thunar)
         self.assertIn("flash_is_thunar_process", self.thunar)
         self.assertIn("FLASH_WINDOWS10_NAV_SOUNDS", self.thunar)
 
