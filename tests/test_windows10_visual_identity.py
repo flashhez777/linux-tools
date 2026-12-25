@@ -297,17 +297,17 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         self.assertIn("save_xfconf_backup", self.source)
 
 
-    def test_start_logo_is_white_four_pane_mark_on_blue_tile(self):
-        start = self.source.index('    start)\n')
+    def test_start_logo_is_original_windows_10_transparent_white_mark(self):
+        start = self.source.index('    start)\\n')
         end = self.source.index('    ;;', start)
         artwork = self.source[start:end]
-        self.assertIn('fill="#0078D7"', artwork)
         self.assertIn('fill="#FFFFFF"', artwork)
+        self.assertNotIn('fill="#0078D7"', artwork)
         for pane in (
-            "M10 15 29 12v17H10z",
-            "M34 11 54 8v21H34z",
-            "M10 34h19v18l-19-3z",
-            "M34 34h20v22l-20-3z",
+            "M4 13 28 9v20H4z",
+            "M34 8 60 4v25H34z",
+            "M4 35h24v20L4 51z",
+            "M34 35h26v25l-26-5z",
         ):
             self.assertIn(pane, artwork)
 
