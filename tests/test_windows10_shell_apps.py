@@ -451,11 +451,13 @@ class Windows10ShellAppsTests(unittest.TestCase):
         self.assertIn("flash-task-manager", self.profile)
         self.assertIn("install_windows10_shell_apps", launcher)
 
-    def test_custom_xfwm_theme_preserves_panel_inventory(self):
+    def test_custom_xfwm_theme_preserves_panel_plugins_while_applying_taskbar(self):
         start = self.profile.index("apply_xfce_windows10_taskbar() {")
         end = self.profile.index("\n}\n", start)
         panel = self.profile[start:end]
-        self.assertIn("Preserving the existing Xfce panel", panel)
+        self.assertIn("Windows 10 taskbar applied", panel)
+        self.assertIn("xfce_panel_ids", panel)
+        self.assertIn("xfconf_set xfce4-panel", panel)
         self.assertNotIn("xfconf_array_set xfce4-panel", panel)
         self.assertNotIn("xfce4-panel --restart", panel)
 
