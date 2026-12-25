@@ -229,7 +229,8 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
         self.assertIn('"FLASH-Windows10"', source)
         self.assertIn("GTK_TYPE_TREE_VIEW", source)
         self.assertIn("GTK_TYPE_ICON_VIEW", source)
-        self.assertIn("GTK_TYPE_TOOL_BUTTON", source)
+        self.assertNotIn("GTK_TYPE_BUTTON", source)
+        self.assertNotIn("GTK_TYPE_TOOL_BUTTON", source)
 
     def test_thunar_module_is_user_scoped_and_loaded_after_login(self):
         self.assertIn('THUNAR_SOUND_MODULE="$HOME/.local/lib/gtk-3.0/modules/libflash-thunar-sound.so"', self.profile)
