@@ -736,6 +736,12 @@ else:
             repaired = subprocess.run(["bash", str(SCRIPT), "repair"], env=env,
                                       capture_output=True, text=True)
             self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not taskbar_pid_file.is_file():
+                time.sleep(0.05)
+            self.assertTrue(taskbar_pid_file.is_file(), repaired.stdout + repaired.stderr)
+            repaired_taskbar_pid = int(taskbar_pid_file.read_text(encoding="utf-8").strip())
+            os.kill(repaired_taskbar_pid, 0)
             repaired_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_EDITOR_GTK3_BEGIN", repaired_css)
             self.assertIn(original_css.strip(), repaired_css)
@@ -746,7 +752,7 @@ else:
             self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
             self.assertFalse(taskbar_pid_file.exists())
             with self.assertRaises(ProcessLookupError):
-                os.kill(taskbar_pid, 0)
+                os.kill(repaired_taskbar_pid, 0)
             self.assertNotIn("Unknown option --array", restored.stderr)
             self.assertNotIn("Could not restore Xfconf array", restored.stderr)
             self.assertEqual((home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"), original_css)
