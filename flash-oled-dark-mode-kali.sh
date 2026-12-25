@@ -1818,7 +1818,7 @@ apply_xfce_windows10_taskbar() {
   # Keep the existing panel structure intact. The Start-menu button is configured
   # separately through menu-owned plugin properties; never change panel geometry,
   # plugin IDs/order, unrelated launchers, or restart xfce4-panel here.
-  info "Preserving Xfce panel geometry and item inventory/order; existing menu-specific settings are managed separately."
+  info "Preserving the existing Xfce panel geometry and item inventory/order; existing menu-specific settings are managed separately."
   return 0
 }
 
