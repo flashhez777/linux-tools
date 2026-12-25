@@ -188,6 +188,14 @@ class StandardGamepadMappingTests(unittest.TestCase):
         controller.keys = {hid.BTN_DPAD_UP}
         self.assertEqual(unpack_report(controller.report_bytes())[1], 5)
 
+    def test_digital_dpad_is_forwarded_when_hat_axes_are_advertised_but_neutral(self):
+        controller = make_controller()
+        # A number of pads advertise ABS_HAT0X/Y but deliver actual D-pad
+        # presses through BTN_DPAD_* instead. Capability presence alone must
+        # not suppress the digital state.
+        controller.keys = {hid.BTN_DPAD_UP, hid.BTN_DPAD_RIGHT}
+        self.assertEqual(unpack_report(controller.report_bytes())[1], 1)
+
     def test_full_range_normalization_has_correct_endpoints_and_center(self):
         self.assertEqual(hid._normalise_stick(-32768, -32768, 32767, 0), -32768)
         self.assertEqual(hid._normalise_stick(0, -32768, 32767, 0), 0)
