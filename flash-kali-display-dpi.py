@@ -597,7 +597,7 @@ def apply_xrandr_full_stretch(state: dict[str, Any]) -> list[str]:
     if not executable:
         return ["xrandr is unavailable; driver-level full-stretch mode was not changed."]
 
-    result = run([executable, "--prop"], timeout=5)
+    result = run(["xrandr", "--prop"], timeout=5)
     if not result or result.returncode != 0:
         return ["Could not inspect XRandR output properties; driver-level full-stretch mode was not changed."]
 
@@ -624,7 +624,7 @@ def apply_xrandr_full_stretch(state: dict[str, Any]) -> list[str]:
             continue
 
         changed = run(
-            [executable, "--output", output, "--set", property_name, wanted],
+            ["xrandr", "--output", output, "--set", property_name, wanted],
             timeout=5,
         )
         if changed and changed.returncode == 0:
@@ -671,7 +671,7 @@ def restore_xrandr_output_scaling(state: dict[str, Any]) -> list[str]:
 
         original = str(entry.get("original", ""))
         restored = run(
-            [executable, "--output", output, "--set", property_name, original],
+            ["xrandr", "--output", output, "--set", property_name, original],
             timeout=5,
         )
         messages.append(
