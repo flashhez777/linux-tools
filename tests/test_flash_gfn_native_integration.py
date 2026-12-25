@@ -66,7 +66,7 @@ class NativeDesktopIntegrationTests(unittest.TestCase):
         result = self.install()
         installed = self.target_file.read_text(encoding="utf-8")
 
-        self.assertIn("automatic network + FSR", result.lower())
+        self.assertIn("automatic network + fsr", result.lower())
         self.assertIn(f'Exec="{self.launcher}" --launch', installed)
         self.assertIn("DBusActivatable=false", installed)
         self.assertIn("X-FLASH-GFN-Managed=true", installed)
