@@ -246,19 +246,20 @@ class ControllerMapping:
             self._map_axis(ABS_RX, ABS_RX, "stick")
             self._map_axis(ABS_RY, ABS_RY, "stick")
 
-        # Analog triggers: prefer the Linux gamepad specification's HAT1 axes
-        # only when Z/RZ have not been consumed as a legacy second stick.
+        # Analog triggers: standard Z/RZ where available; otherwise use the
+        # Linux gamepad HAT1 pressure axes or common GAS/BRAKE HID mappings.
+        # A legacy centered Z/RZ right stick may coexist with separate triggers.
         if ABS_Z in self.source_axes and ABS_Z not in self.axis_map:
             self._map_axis(ABS_Z, ABS_Z, "trigger")
+        elif ABS_BRAKE in self.source_axes:
+            self._map_axis(ABS_BRAKE, ABS_Z, "trigger")
+        elif ABS_HAT1Y in self.source_axes:
+            self._map_axis(ABS_HAT1Y, ABS_Z, "trigger")
         if ABS_RZ in self.source_axes and ABS_RZ not in self.axis_map:
             self._map_axis(ABS_RZ, ABS_RZ, "trigger")
-        if ABS_BRAKE in self.source_axes and ABS_Z not in self.axis_map:
-            self._map_axis(ABS_BRAKE, ABS_Z, "trigger")
-        if ABS_GAS in self.source_axes and ABS_RZ not in self.axis_map:
+        elif ABS_GAS in self.source_axes:
             self._map_axis(ABS_GAS, ABS_RZ, "trigger")
-        if ABS_HAT1Y in self.source_axes and ABS_Z not in self.axis_map:
-            self._map_axis(ABS_HAT1Y, ABS_Z, "trigger")
-        if ABS_HAT1X in self.source_axes and ABS_RZ not in self.axis_map:
+        elif ABS_HAT1X in self.source_axes:
             self._map_axis(ABS_HAT1X, ABS_RZ, "trigger")
 
         # Canonical D-pad axes are retained separately from its digital buttons.
