@@ -536,7 +536,7 @@ def _thermal_inventory(sys_root: Path) -> dict[str, Any]:
                 "temperature_c": round(milli / 1000, 1) if milli is not None else None,
                 "mode": _read(zone / "mode", "unavailable"),
                 "trip_points_read_only": [
-                    {"type": _read(item / "type"), "temperature_millic": _integer(item)}
+                    {"type": _read(zone / item.name.replace("_temp", "_type")), "temperature_millic": _integer(item)}
                     for item in sorted(zone.glob("trip_point_*_temp"))[:32]
                 ],
             })
