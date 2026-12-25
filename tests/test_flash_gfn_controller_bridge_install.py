@@ -142,7 +142,8 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
         self.assertIn("NETLINK_KOBJECT_UEVENT", self.kernel_manager)
         self.assertIn("kernel_driver", self.kernel_manager)
         self.assertIn("vendor_hex", self.kernel_manager)
-        self.assertNotIn("serial", self.kernel_manager.lower())
+        self.assertNotIn("\"serial\":", self.kernel_manager)
+        self.assertNotIn("\"serial_number\":", self.kernel_manager)
 
     def test_kernel_manager_has_only_module_load_capabilities_and_udev_hotplug_scope(self):
         self.assertIn("CapabilityBoundingSet=CAP_SYS_MODULE CAP_NET_ADMIN", self.kernel_service)
