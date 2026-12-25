@@ -59,6 +59,53 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
         self.assertIn("gtk-update-icon-cache", theme)
         self.assertIn("apply_windows10_start_menu", self.profile)
 
+    def test_icon_aliases_are_unique_and_every_artwork_kind_is_implemented(self):
+        theme_start = self.profile.index("write_windows10_icon_theme() {")
+        theme_end = self.profile.index("find_windows_media_dir() {", theme_start)
+        theme = self.profile[theme_start:theme_end]
+        match = re.search(
+            r"<<'WINDOWS10ICONLIST'\n(.*?)\nWINDOWS10ICONLIST",
+            theme,
+            flags=re.DOTALL,
+        )
+        self.assertIsNotNone(match, "theme must define its complete icon alias table")
+        aliases = [
+            line.split("|")
+            for line in match.group(1).splitlines()
+            if line.count("|") == 2
+        ]
+        self.assertGreaterEqual(len(aliases), 175)
+        self.assertTrue(all(len(item) == 3 for item in aliases))
+        keys = [(name, group) for name, kind, group in aliases]
+        self.assertEqual(len(keys), len(set(keys)), "icon alias names must be unique within each context")
+        self.assertTrue(all(group in {
+            "apps", "categories", "devices", "mimetypes",
+            "places", "actions", "status",
+        } for _, _, group in aliases))
+
+        generator_start = self.profile.index("write_windows10_svg_icon() {")
+        generator_end = self.profile.index("write_windows10_icon_theme() {", generator_start)
+        generator = self.profile[generator_start:generator_end]
+        artwork_kinds = set()
+        for match in re.finditer(r"^\s{4}([a-z][a-z|-]*)\)$", generator, flags=re.MULTILINE):
+            artwork_kinds.update(match.group(1).split("|"))
+        requested_kinds = {kind for _, kind, _ in aliases}
+        self.assertTrue(requested_kinds.issubset(artwork_kinds), (
+            "missing SVG artwork cases for: " + ", ".join(sorted(requested_kinds - artwork_kinds))
+        ))
+
+    def test_every_valid_windows_media_wav_is_imported_even_without_a_standard_event_mapping(self):
+        start = self.profile.index("write_windows10_sound_theme() {")
+        end = self.profile.index("write_windows10_thunar_sound_module() {", start)
+        sound_writer = self.profile[start:end]
+        self.assertIn("find_windows_media_dir", sound_writer)
+        self.assertIn("find \"$media\" -maxdepth 1 -type f -iname '*.wav' -print0", sound_writer)
+        self.assertIn('windows_wave_is_valid "$all_wav"', sound_writer)
+        self.assertIn("slug=", sound_writer)
+        self.assertIn("tr '[:upper:]' '[:lower:]'", sound_writer)
+        self.assertIn('install -m 0644 "$all_wav" "$root/stereo/$slug.wav"', sound_writer)
+        self.assertIn("These original Microsoft WAV files are user-local copies", sound_writer)
+
     def test_profile_defines_each_shell_function_and_main_only_once(self):
         function_prefix = "([A-Za-z_][A-Za-z0-9_]*)"
         names = re.findall("^" + function_prefix + re.escape("() {"), self.profile, re.MULTILINE)
