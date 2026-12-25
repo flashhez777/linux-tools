@@ -182,5 +182,10 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         self.assertIn("Inherits=DMZ-White,Adwaita", self.source)
 
 
+    def test_cursor_update_keeps_required_xfce_desktop_helpers(self):
+        for helper in ("apply_xfce_desktop_icons", "choose_existing_icon_theme"):
+            self.assertIn(helper + "() {", self.source)
+
+
 if __name__ == "__main__":
     unittest.main()
