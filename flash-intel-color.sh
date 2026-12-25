@@ -345,6 +345,71 @@ install_optional_amd_firmware() {
   }
 }
 
+install_optional_power_profiles_daemon() {
+  command -v systemctl >/dev/null 2>&1 || {
+    warn "systemctl is unavailable; automatic system power-profile management is not available."
+    return 0
+  }
+
+  local unit state candidate package_state
+  for unit in tlp.service auto-cpufreq.service; do
+    if systemctl is-active --quiet "$unit" 2>/dev/null; then
+      warn "$unit is active; leaving the existing power manager in control. FLASH will not install or compete with power-profiles-daemon."
+      return 0
+    fi
+    state="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
+    case "$state" in
+      enabled|enabled-runtime|linked|linked-runtime)
+        warn "$unit is enabled; preserving that power manager and skipping power-profiles-daemon."
+        return 0
+        ;;
+    esac
+  done
+
+  package_state="$(dpkg-query -W -f='${db:Status-Status}' power-profiles-daemon 2>/dev/null || true)"
+  if [[ "$package_state" != "installed" ]]; then
+    command -v apt-cache >/dev/null 2>&1 || {
+      warn "APT package metadata is unavailable; install power-profiles-daemon manually to expose the system performance profile."
+      return 0
+    }
+    candidate="$(apt-cache policy power-profiles-daemon 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }')"
+    if [[ -z "$candidate" || "$candidate" == "(none)" ]]; then
+      warn "No APT candidate for power-profiles-daemon; driver-level tuning remains available."
+      return 0
+    fi
+
+    local -a apt_cmd=(apt-get)
+    if (( EUID != 0 )); then
+      command -v sudo >/dev/null 2>&1 || {
+        warn "power-profiles-daemon is available but sudo is missing; install it manually if system power-profile control is required."
+        return 0
+      }
+      has_interactive_terminal || {
+        warn "power-profiles-daemon installation requires an interactive administrator session; skipping the optional package."
+        return 0
+      }
+      authorize_sudo
+      apt_cmd=(sudo -n apt-get)
+    fi
+    wait_for_package_manager
+    info "Installing power-profiles-daemon for reversible system performance-profile control..."
+    DEBIAN_FRONTEND=noninteractive "${apt_cmd[@]}" -o Dpkg::Use-Pty=0 install -y --no-install-recommends power-profiles-daemon || {
+      warn "power-profiles-daemon could not be installed; FLASH will keep its supported Intel driver-level tuning."
+      return 0
+    }
+  fi
+
+  if ! command -v powerprofilesctl >/dev/null 2>&1; then
+    warn "power-profiles-daemon is installed but powerprofilesctl is unavailable; system power-profile selection will be skipped."
+    return 0
+  fi
+  if ! run_privileged_command /usr/bin/systemctl enable --now power-profiles-daemon.service; then
+    warn "power-profiles-daemon could not be enabled; FLASH will report unavailable system power profiles."
+    return 0
+  fi
+  info "Enabled power-profiles-daemon; FLASH can now select and verify the performance profile."
+}
+
 install_dependencies() {
   # Complete package set for FLASH display, colour, gaming, telemetry and video features.
   # dpkg-query avoids unnecessary updates when every dependency is already present.
@@ -396,6 +461,7 @@ install_dependencies() {
     info "Checking optional vendor firmware, Gamescope and EVDI support..."
     install_optional_intel_graphics
     install_optional_amd_firmware
+    install_optional_power_profiles_daemon
     install_optional_gamescope
     install_optional_evdi
     info "All FLASH required and feature dependencies are already installed."
@@ -443,6 +509,7 @@ install_dependencies() {
   command -v systemctl >/dev/null 2>&1 || die "systemctl is unavailable; FLASH root inventory requires systemd tools."
   install_optional_intel_graphics
   install_optional_amd_firmware
+  install_optional_power_profiles_daemon
   install_optional_gamescope
   install_optional_evdi
 }
