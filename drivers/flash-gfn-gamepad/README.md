@@ -45,16 +45,16 @@ grep -l 'FLASH Steam Input Compatible Xbox 360 Gamepad' /sys/class/input/input*/
 For the matching input number (for example input17), its controls live at:
 
 ~~~~text
-/sys/class/input/input17/device/flash_gfn/
+/sys/class/input/input17/flash_gfn/
 ~~~~
 
 Read its profile and settings:
 
 ~~~~bash
-cat /sys/class/input/input17/device/flash_gfn/profile
-cat /sys/class/input/input17/device/flash_gfn/deadzone
-cat /sys/class/input/input17/device/flash_gfn/invert_axes
-cat /sys/class/input/input17/device/flash_gfn/button_map
+cat /sys/class/input/input17/flash_gfn/profile
+cat /sys/class/input/input17/flash_gfn/deadzone
+cat /sys/class/input/input17/flash_gfn/invert_axes
+cat /sys/class/input/input17/flash_gfn/button_map
 ~~~~
 
 Deadzone accepts 0..8192 normalized axis units; default is 1966 (about 6%). invert_axes is a bitmask: bit 0 = left X, bit 1 = left Y, bit 2 = right X, bit 3 = right Y. Example value 10 inverts left Y and right Y.
@@ -62,10 +62,10 @@ Deadzone accepts 0..8192 normalized axis units; default is 1966 (about 6%). inve
 Button remaps use decimal Linux evdev codes in source:target pairs separated by spaces or commas. Example:
 
 ~~~~bash
-echo '304:305 305:304' | sudo tee /sys/class/input/input17/device/flash_gfn/button_map
+echo '304:305 305:304' | sudo tee /sys/class/input/input17/flash_gfn/button_map
 ~~~~
 
-This swaps South/East for that controller only. Write an empty value to clear the custom map. These sysfs settings are runtime-only; a userspace profile manager can persist them across boots. They are per physical controller, not per game/process.
+This swaps South/East for that controller only. Write `default` to clear the custom map. The FLASH profile manager persists settings in `/etc/flash-geforce-now-gamepad/profiles.json` keyed by the driver's stable hashed `profile_id` and reapplies them automatically on hot-plug. The original controller serial is not exposed. Profiles are per physical controller, not per game/process.
 
 ## Input ownership
 
