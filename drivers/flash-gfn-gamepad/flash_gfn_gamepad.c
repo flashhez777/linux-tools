@@ -771,8 +771,10 @@ static int flash_gfn_connect(struct input_handler *handler,
     pad->deadzone = min(default_deadzone, FLASH_GFN_MAX_DEADZONE);
     pad->z_pair_is_right_stick = flash_gfn_z_pair_is_stick(source);
     pad->profile_id = flash_gfn_hash_identity(source);
-    for (index = 0; index < KEY_CNT; index++)
+    for (index = 0; index < KEY_CNT; index++) {
         pad->button_map[index] = FLASH_GFN_MAP_NONE;
+        pad->auto_button_map[index] = FLASH_GFN_MAP_NONE;
+    }
 
     pad->handle.dev = source;
     /*
