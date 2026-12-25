@@ -5486,6 +5486,7 @@ style "flash-arch-kali-mint-oled" {
 gtk-font-name = "Inter 10"
 class "*" style "flash-arch-kali-mint-oled"
 OLEDGTK2
+  sed -i "s/^gtk-font-name = .*/gtk-font-name = \\\"$UI_FONT 10\\\"/" "$style_tmp"
   merge_managed_block "$target" "$style_tmp" "# FLASH_ARCH_KALI_MINT_OLED_GTK2_BEGIN" "# FLASH_ARCH_KALI_MINT_OLED_GTK2_END"
 }
 
@@ -5661,6 +5662,7 @@ MOUSEPADOLED
 write_arch_kali_mint_kde_colorscheme() {
   local target="$HOME/.local/share/color-schemes/FLASH-Arch-Kali-Mint-OLED.colors"
   install -d -m 0700 "$(dirname "$target")"
+  [[ ! -L "$target" ]] || die "Refusing to overwrite a symbolic-link KDE color scheme."
   cat > "$target" <<'KDEOLED'
 [Colors:Button]
 BackgroundNormal=8,13,18
@@ -5755,13 +5757,26 @@ KDEOLED
   if command -v kwriteconfig6 >/dev/null 2>&1; then kwrite="kwriteconfig6"
   elif command -v kwriteconfig5 >/dev/null 2>&1; then kwrite="kwriteconfig5"; fi
   if [[ -n "$kwrite" ]]; then
-    "$kwrite" --file kdeglobals --group General --key ColorScheme "$ARCH_KALI_MINT_KDE_SCHEME" || warn "Could not select the FLASH KDE OLED color scheme."
-    "$kwrite" --file kdeglobals --group General --key AccentColor "23,147,209" || warn "Could not set the Arch blue Plasma accent."
-    "$kwrite" --file kdeglobals --group General --key Name "FLASH Arch Kali Mint OLED" || true
-    "$kwrite" --file kdeglobals --group KDE --key widgetStyle Breeze || true
+    "$kwrite" --file kdeglobals --group General --key ColorScheme "$ARCH_KALI_MINT_KDE_SCHEME" ||
+      warn "Could not select the FLASH KDE OLED color scheme."
+    "$kwrite" --file kdeglobals --group General --key AccentColor "23,147,209" ||
+      warn "Could not set the Plasma Arch-blue accent."
+    "$kwrite" --file kdeglobals --group Icons --key Theme "$NATIVE_ICON_THEME" ||
+      warn "Could not preserve/select the native KDE icon theme."
+    "$kwrite" --file kdeglobals --group General --key font "$UI_FONT,10,-1,5,50,0,0,0,0,0" ||
+      warn "Could not set the Plasma UI font."
+    "$kwrite" --file kdeglobals --group General --key fixed "$MONO_FONT,10,-1,5,50,0,0,0,0,0" ||
+      warn "Could not set the Plasma monospace font."
+    "$kwrite" --file kcminputrc --group Mouse --key cursorTheme "$NATIVE_CURSOR_THEME" ||
+      warn "Could not set the Plasma cursor theme."
+    "$kwrite" --file kcminputrc --group Mouse --key cursorSize 24 ||
+      warn "Could not set the Plasma cursor size."
+  fi
+  if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
+    plasma-apply-colorscheme "$ARCH_KALI_MINT_KDE_SCHEME" >/dev/null 2>&1 ||
+      warn "Could not activate the Plasma OLED color scheme."
   fi
 }
-
 
 install_kali_xfwm_control_panel() {
   local app_dir="$HOME/.local/lib/flash-arch-kali-mint/apps"
