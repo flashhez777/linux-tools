@@ -6221,7 +6221,7 @@ status() {
 }
 
 install_self() {
-  local source="\${BASH_SOURCE[0]}" source_real install_real
+  local source="$BASH_SOURCE" source_real install_real
   if [[ ! -f "$source" ]]; then
     warn "Could not locate the downloaded profile source; the appearance was applied but the CLI was not refreshed."
     return 0
