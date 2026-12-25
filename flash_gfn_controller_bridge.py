@@ -358,7 +358,10 @@ def is_bridge_device(device: Any) -> bool:
 
 def bridge_device_name(source_name: str) -> str:
     clean = re.sub(r"[^A-Za-z0-9 ._()+-]", "", source_name).strip()
-    return f"{BRIDGE_NAME_PREFIX} - {clean[:40] or 'Controller'}"
+    # Chrome's Linux gamepad mapper recognizes the Microsoft 045e:028e identity.
+    # The source name is retained for diagnostics, while the virtual identity and
+    # canonical controls remain the same for Xbox, DS4 and DualSense devices.
+    return f"{BRIDGE_NAME_PREFIX} - Xbox 360 Compatible - {clean[:20] or 'Controller'}"
 
 
 def normalize_stick_axis(value: int, minimum: int, maximum: int) -> int:
