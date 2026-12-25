@@ -812,6 +812,7 @@ def list_gamepads(config_path: str | Path = PROFILE_CONFIG_PATH) -> list[dict[st
     profile_config = load_profile_config(config_path)
     grouped: dict[str, list[Any]] = {}
     open_devices: list[Any] = []
+    found: list[dict[str, Any]] = []
     try:
         for path in evdev_list_devices():
             try:
@@ -837,7 +838,6 @@ def list_gamepads(config_path: str | Path = PROFILE_CONFIG_PATH) -> list[dict[st
             except (OSError, AttributeError, TypeError, ValueError):
                 continue
 
-        found: list[dict[str, Any]] = []
         for paths in grouped.values():
             composite = CompositeInputDevice(paths)
             mapping = ControllerMapping(composite, profile_config=profile_config)
