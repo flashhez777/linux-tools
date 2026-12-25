@@ -4,9 +4,14 @@ from __future__ import annotations
 import sys
 from datetime import datetime, timezone
 from typing import Any
+import math
+import os
+import re
+
 import flash_vain_viewer as core
 from flash_vain_viewer_advanced import collect_hwmon_tree
 from flash_vain_viewer_kernel import collect_power_supplies, collect_thermal
+from flash_vain_driver_inventory import collect_driver_inventory
 
 tk = core.tk
 ttk = None
@@ -24,6 +29,7 @@ PAGE_ROOTS = {
     "Sensors": ("sensors","live","advanced.hwmon","hardware.thermal","hardware.powercap","hardware.iio","hardware.power_supplies"),
     "Network": ("network",),
     "Storage": ("hardware.storage","hardware.nvme","advanced.storage_health"),
+    "Drivers": ("drivers","profiles.optional_tools","kernel.telemetry_modules","advanced.kernel_access"),
     "USB / HID": ("hardware.usb_devices","hardware.hid_input","hardware.buses","profiles.audio"),
     "PCI / Buses": ("profiles.pci_devices","advanced.pci_usb","hardware.buses","hardware.iommu_groups"),
     "Platform": ("platform","hardware.power_supplies","hardware.display_connectors","profiles.audio","hardware.kernel_environment"),
@@ -41,6 +47,7 @@ PAGE_DESCRIPTIONS = {
     "Sensors":"Live hwmon, thermal zones, fans, voltage, power and IIO sensors",
     "Network":"Interfaces, drivers, queues, offloads, rings, EEE and coalescing",
     "Storage":"Block devices, NVMe controllers and read-only SMART health",
+    "Drivers":"Loaded and available kernel drivers, device bindings and gated sensor modules",
     "USB / HID":"USB descriptors, interface drivers, HID and Linux input capabilities",
     "PCI / Buses":"PCI devices, bus topology, IOMMU groups and drivers",
     "Platform":"SMBIOS, ACPI, audio, power supplies and display connectors",
@@ -115,6 +122,45 @@ def flatten_snapshot_rows(snapshot: dict[str,Any],page: str="All Details",
         if len(output)>=maximum: break
     return output
 
+
+
+def update_sensor_history(
+    hwmon: list[dict[str, Any]],
+    history: dict[str, list[float]] | None = None,
+    max_samples: int = 120,
+) -> dict[str, list[float]]:
+    """Append one sensor snapshot to bounded min/avg/max-ready history series."""
+    target = history if history is not None else {}
+    maximum = max(1, min(int(max_samples), 2000))
+    for chip in hwmon if isinstance(hwmon, list) else []:
+        if not isinstance(chip, dict):
+            continue
+        chip_name = str(chip.get("chip", "hwmon"))
+        for channel in chip.get("channels", []):
+            if not isinstance(channel, dict):
+                continue
+            formatted = channel.get("formatted", {})
+            attributes = channel.get("attributes", {})
+            displayed = formatted.get("input") or attributes.get("input")
+            if displayed in (None, ""):
+                continue
+            try:
+                number = float(str(displayed).split()[0].replace(",", ""))
+            except (TypeError, ValueError, IndexError):
+                continue
+            if not math.isfinite(number):
+                continue
+            label = str(channel.get("label") or (
+                f"{channel.get('type', 'sensor')}{channel.get('index', '')}"
+            ))
+            key = f"{chip_name} / {label}"
+            values = target.setdefault(key, [])
+            values.append(number)
+            if len(values) > maximum:
+                del values[:-maximum]
+    return target
+
+
 def collect_live_telemetry() -> dict[str,Any]:
     """Fast sysfs-only sample; deliberately avoids privileged full scans."""
     return {"live":{
@@ -160,13 +206,13 @@ if tk is not None and ttk is not None and hasattr(core,"VainViewerApp"):
             tk.Label(logo,text="FLASH / LABS",bg=core.SIDEBAR,fg=core.ACCENT,
                 font=("DejaVu Sans",9,"bold")).pack(anchor="w")
             tk.Label(logo,text="VAIN",bg=core.SIDEBAR,fg=core.TEXT,
-                font=("DejaVu Sans",29,"bold")).pack(anchor="w",pady=(1,-3))
+                font=("DejaVu Sans",29,"bold")).pack(anchor="w",pady=(1,0))
             tk.Label(logo,text="HARDWARE EXPLORER",bg=core.SIDEBAR,fg=core.MUTED,
                 font=("DejaVu Sans",8,"bold")).pack(anchor="w",pady=(2,0))
             tk.Frame(sidebar,bg=core.BORDER,height=1).pack(fill="x",padx=16,pady=(0,12))
             self.nav_buttons={}
             pages=("Overview","CPU","GPU","Memory","Sensors","Network","Storage",
-                "USB / HID","PCI / Buses","Platform","Kernel","Safe Controls",
+                "Drivers","USB / HID","PCI / Buses","Platform","Kernel","Safe Controls",
                 "Governor","MSR","All Details")
             for page in pages:
                 button=tk.Button(sidebar,text=page.upper(),anchor="w",
@@ -215,6 +261,8 @@ if tk is not None and ttk is not None and hasattr(core,"VainViewerApp"):
             self.safe_control_action_buttons=[
                 self._button(actions,"SET CPU POLICY",self.set_cpu_policy,core.PANEL_2,core.TEXT),
                 self._button(actions,"SET PCI RUNTIME PM",self.set_pci_runtime_power,core.AMBER,core.BG)]
+            self.driver_action_buttons=[
+                self._button(actions,"LOAD TELEMETRY DRIVER",self.load_telemetry_driver,core.AMBER,core.BG)]
             self._button(actions,"EXPORT",self.export_report,core.PANEL_2,core.TEXT).pack(side="left",padx=3)
 
             metrics=tk.Frame(main,bg=core.BG)
@@ -282,8 +330,18 @@ if tk is not None and ttk is not None and hasattr(core,"VainViewerApp"):
             vertical.grid(row=0,column=1,sticky="ns")
             horizontal.grid(row=1,column=0,sticky="ew")
             self.output.bind("<<TreeviewSelect>>",self._show_inspector)
+            tk.Label(inspector,text="LIVE SENSOR HISTORY",bg=core.PANEL,fg=core.ACCENT,
+                font=("DejaVu Sans",9,"bold")).pack(anchor="w",padx=14,pady=(14,6))
+            self.sensor_chart=tk.Canvas(inspector,height=170,bg=core.PANEL_2,
+                highlightthickness=0,bd=0)
+            self.sensor_chart.pack(fill="x",padx=12,pady=(0,5))
+            self.sensor_stats_var=tk.StringVar(value="Waiting for live sensor samples")
+            tk.Label(inspector,textvariable=self.sensor_stats_var,bg=core.PANEL,
+                fg=core.MUTED,justify="left",anchor="w",wraplength=300,
+                font=("DejaVu Sans",7)).pack(fill="x",padx=14,pady=(0,8))
+            self.sensor_chart.bind("<Configure>",lambda _event:self._draw_sensor_chart())
             tk.Label(inspector,text="DETAIL INSPECTOR",bg=core.PANEL,fg=core.ACCENT,
-                font=("DejaVu Sans",9,"bold")).pack(anchor="w",padx=14,pady=(14,8))
+                font=("DejaVu Sans",9,"bold")).pack(anchor="w",padx=14,pady=(5,8))
             self.inspector_title=tk.Label(inspector,text="Select a hardware field",
                 bg=core.PANEL,fg=core.TEXT,justify="left",wraplength=310,anchor="w",
                 font=("DejaVu Sans",10,"bold"))
@@ -294,10 +352,18 @@ if tk is not None and ttk is not None and hasattr(core,"VainViewerApp"):
             self.inspector_text.pack(fill="both",expand=True,padx=12,pady=(0,12))
             self.inspector_text.configure(state="disabled")
             self.row_values={}
+            self.sensor_history: dict[str, list[float]] = {}
             self.show_page("Overview")
 
         def show_page(self,page):
             super().show_page(page)
+            for button in self.driver_action_buttons:
+                button.pack_forget()
+            if page == "Drivers":
+                for button in self.hardware_action_buttons + self.governor_action_buttons + self.safe_control_action_buttons:
+                    button.pack_forget()
+                for button in self.driver_action_buttons:
+                    button.pack(side="left",padx=3)
             if hasattr(self,"page_subtitle"):
                 self.page_subtitle.configure(text=PAGE_DESCRIPTIONS.get(page,"Hardware inventory"))
             self._update_metrics()
@@ -351,6 +417,97 @@ if tk is not None and ttk is not None and hasattr(core,"VainViewerApp"):
             hwmon=self.snapshot.get("live",{}).get("hwmon") or self.snapshot.get("advanced",{}).get("hwmon",[])
             count=sum(len(chip.get("channels",[])) for chip in hwmon if isinstance(chip,dict)) if isinstance(hwmon,list) else 0
             self.metric_values["sensors"].configure(text=f"{count} channel(s)")
+            self.sensor_history = update_sensor_history(hwmon, self.sensor_history)
+            self._draw_sensor_chart()
+
+
+        def _draw_sensor_chart(self):
+            if not hasattr(self,"sensor_chart"):
+                return
+            canvas=self.sensor_chart
+            canvas.delete("all")
+            width=max(220,canvas.winfo_width())
+            height=max(130,canvas.winfo_height())
+            left,right,top,bottom=34,width-10,10,height-30
+            for index in range(4):
+                y=top+(bottom-top)*index/3
+                canvas.create_line(left,y,right,y,fill=core.BORDER,width=1)
+            series=[(name,values) for name,values in self.sensor_history.items() if values]
+            series=series[-4:]
+            if not series:
+                canvas.create_text(width/2,height/2,text="Waiting for live samples",
+                    fill=core.MUTED,font=("DejaVu Sans",8))
+                self.sensor_stats_var.set("Live sensors are sampled every 3.2 seconds.")
+                return
+            all_values=[number for _name,values in series for number in values]
+            low=min(all_values); high=max(all_values)
+            if math.isclose(low,high):
+                low-=1.0; high+=1.0
+            palette=(core.ACCENT,core.GREEN,core.AMBER,"#93a9ff")
+            summaries=[]
+            for index,(name,values) in enumerate(series):
+                usable=values[-120:]
+                points=[]
+                for sample_index,number in enumerate(usable):
+                    x=left+(right-left)*(sample_index/max(1,len(usable)-1))
+                    y=bottom-(number-low)/(high-low)*(bottom-top)
+                    points.extend((x,y))
+                if len(points)>=4:
+                    canvas.create_line(*points,fill=palette[index%len(palette)],width=2,smooth=True)
+                latest=usable[-1]
+                average=sum(usable)/len(usable)
+                summaries.append(f"{name[-22:]}  {latest:.1f}  (min {min(usable):.1f} / avg {average:.1f} / max {max(usable):.1f})")
+                canvas.create_text(left+4,top+12*index,text=name[-24:],
+                    fill=palette[index%len(palette)],anchor="w",
+                    font=("DejaVu Sans",7,"bold"))
+            canvas.create_text(left,bottom+16,text=f"{low:.1f}",fill=core.MUTED,
+                anchor="w",font=("DejaVu Sans",7))
+            canvas.create_text(right,bottom+16,text=f"{high:.1f}",fill=core.MUTED,
+                anchor="e",font=("DejaVu Sans",7))
+            self.sensor_stats_var.set("\n".join(summaries[:4]))
+
+        def load_telemetry_driver(self):
+            catalog=self.snapshot.get("drivers",{}).get("telemetry_modules",{})
+            available=[
+                name for name,item in catalog.items()
+                if item.get("available") and item.get("loadable")
+            ]
+            if not available:
+                core.messagebox.showinfo(
+                    core.APP_NAME,
+                    "No additional allow-listed telemetry drivers are available for this kernel and CPU. "
+                    "Hardware-specific drivers remain visible in the inventory but are not loaded automatically.",
+                    parent=self,
+                )
+                return
+            selected=core.simpledialog.askstring(
+                core.APP_NAME,
+                "Select a supported telemetry driver to load for this boot session:\n"
+                + "\n".join(available),
+                initialvalue=available[0],
+                parent=self,
+            )
+            if selected is None:
+                return
+            selected=selected.strip()
+            if selected not in available:
+                core.messagebox.showerror(core.APP_NAME,"That module is not an available, allow-listed telemetry driver.",parent=self)
+                return
+            if not core.messagebox.askyesno(
+                core.APP_NAME,
+                f"Load the standard {selected} kernel telemetry driver?\n\n"
+                "This is an explicit, one-session operation. It uses the kernel's own driver "
+                "and sensor ABI; it does not write device registers or install a custom kernel module.",
+                parent=self,
+            ):
+                return
+
+            def work():
+                result=core.run_privileged_action("load-telemetry-driver",selected,timeout=25)
+                if not result.get("success"):
+                    raise RuntimeError(result.get("error","Could not load the requested telemetry driver."))
+                return {"drivers":collect_driver_inventory()}
+            self._start_worker(f"Loading allow-listed driver {selected} through PolicyKit…",work)
 
         def _show_inspector(self,_event=None):
             selected=self.output.selection()
@@ -382,8 +539,17 @@ def main():
         print("Tkinter is missing. On Kali/Debian install it with: sudo apt install python3-tk",
               file=sys.stderr)
         return 2
-    app=ModernVainViewerApp()
-    app.mainloop()
+    if os.geteuid() == 0:
+        print("FLASH VAIN Viewer must run as the desktop user, not as root. Start it normally; hardware probes request PolicyKit only after an explicit action.",
+              file=sys.stderr)
+        return 4
+    try:
+        app=ModernVainViewerApp()
+        app.mainloop()
+    except tk.TclError as exc:
+        print(f"FLASH VAIN Viewer could not initialize its desktop window: {exc}. Check DISPLAY/XWayland, Xauthority and python3-tk.",
+              file=sys.stderr)
+        return 3
     return 0
 
 if __name__=="__main__":

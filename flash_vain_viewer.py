@@ -13,6 +13,7 @@ import tempfile
 import subprocess
 import sys
 import threading
+import queue
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -79,6 +80,13 @@ except ImportError:
     from flash_vain_safe_controls import collect_safe_controls
 
 try:
+    from flash_vain_driver_inventory import collect_driver_inventory
+except ImportError:
+    from pathlib import Path as _DriverInventoryPath
+    sys.path.insert(0, str(_DriverInventoryPath(__file__).resolve().parent))
+    from flash_vain_driver_inventory import collect_driver_inventory
+
+try:
     import tkinter as tk
     from tkinter import filedialog, messagebox, simpledialog
     from tkinter.scrolledtext import ScrolledText
@@ -91,7 +99,7 @@ except ImportError:
 
 
 APP_NAME = "FLASH VAIN VIEWER"
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
 BG = "#07090c"
 SIDEBAR = "#0b0f13"
 PANEL = "#10161c"
@@ -105,6 +113,7 @@ AMBER = "#e7bd72"
 RED = "#e47e82"
 
 PRIV_HELPER = Path("/usr/libexec/flash-vain-viewer/root-helper.py")
+PRIV_HELPER_WRAPPER = Path("/usr/libexec/flash-vain-viewer/root-helper")
 
 
 def read_text(path: str | Path, limit: int = 200_000) -> str:
@@ -737,6 +746,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
         },
         "gpu": collect_gpu_info(),
         "hardware": kernel_hardware,
+        "drivers": collect_driver_inventory(),
         "profiles": collect_hardware_profiles(),
         "advanced": collect_advanced_inventory(privileged=False),
         "safe_controls": collect_safe_controls(),
@@ -767,26 +777,32 @@ def collect_basic_snapshot() -> dict[str, Any]:
 
 
 def helper_path() -> Path:
-    if PRIV_HELPER.exists():
+    """Prefer the fixed PolicyKit executable; source-tree runs use the Python helper."""
+    if PRIV_HELPER_WRAPPER.is_file():
+        return PRIV_HELPER_WRAPPER
+    if PRIV_HELPER.is_file():
         return PRIV_HELPER
     return Path(__file__).resolve().with_name("flash_vain_viewer_root.py")
 
 
 def run_privileged_action(action: str, *arguments: str, timeout: int = 30) -> dict[str, Any]:
-    """Call a fixed helper action through polkit; arguments are validated by the helper."""
+    """Run a fixed helper action; pkexec authorizes only the installed wrapper path."""
     helper = helper_path()
     if not helper.is_file():
         return {"error": f"Privileged helper not found: {helper}"}
 
-    python = "/usr/bin/python3"
-    if not Path(python).exists():
-        python = sys.executable
+    if helper.name == "root-helper":
+        argv = [str(helper), action, *[str(item) for item in arguments]]
+    else:
+        python = "/usr/bin/python3"
+        if not Path(python).exists():
+            python = sys.executable
+        argv = [python, str(helper), action, *[str(item) for item in arguments]]
 
-    argv = [python, str(helper), action, *[str(item) for item in arguments]]
     if os.geteuid() != 0:
         pkexec = shutil.which("pkexec")
         if not pkexec:
-            return {"error": "pkexec is unavailable. Install polkitd and pkexec, or run the fixed helper manually as root."}
+            return {"error": "pkexec is unavailable. Install polkitd and pkexec. The normal GUI does not require root."}
         argv.insert(0, pkexec)
 
     try:
@@ -807,7 +823,7 @@ def run_privileged_action(action: str, *arguments: str, timeout: int = 30) -> di
         return {"error": str(exc)}
 
     if result.returncode != 0 and not result.stdout.strip():
-        reason = result.stderr.strip() or "Authentication cancelled or privileged helper failed."
+        reason = result.stderr.strip() or "Authorization cancelled or the hardware helper failed."
         return {"error": reason}
     try:
         data = json.loads(result.stdout)
@@ -1654,11 +1670,12 @@ if tk is not None:
             self.snapshot: dict[str, Any] = {}
             self.current_page = "Overview"
             self.busy = False
-            self._auto_privileged_scan_pending = True
-            self._automatic_privileged_probe_attempted = False
-            self._automatic_privileged_probe_active = False
+            self._worker_results: queue.Queue[tuple[Any, str | None]] = queue.Queue()
             self.status_var = tk.StringVar(value="INITIALIZING")
             self._build_ui()
+            # Poll results from the main Tk event loop. Worker threads never touch Tk,
+            # including during the interval before mainloop() has started.
+            self.after(80, self._drain_worker_results)
             self.start_scan()
 
         def _build_ui(self) -> None:
@@ -1839,23 +1856,29 @@ if tk is not None:
                 except Exception as exc:
                     result = None
                     error = str(exc)
-                self.after(0, lambda: self._finish_worker(result, error))
+                # Queue is thread-safe; only the Tk main thread drains it.
+                self._worker_results.put((result, error))
 
-            threading.Thread(target=worker, daemon=True).start()
+            threading.Thread(target=worker, daemon=True, name="vain-hardware-probe").start()
+
+        def _drain_worker_results(self) -> None:
+            try:
+                while True:
+                    result, error = self._worker_results.get_nowait()
+                    self._finish_worker(result, error)
+            except queue.Empty:
+                pass
+            try:
+                self.after(80, self._drain_worker_results)
+            except tk.TclError:
+                # The window was closed while a hardware scan was still running.
+                return
 
         def _finish_worker(self, result: Any, error: str | None) -> None:
             self.busy = False
-            automatic_probe = self._automatic_privileged_probe_active
             if error:
-                if automatic_probe:
-                    self._automatic_privileged_probe_active = False
-                    self.set_status(
-                        "Basic inventory ready; automatic privileged probe unavailable: " + error,
-                        AMBER,
-                    )
-                else:
-                    self.set_status("Probe failed: " + error, RED)
-                    messagebox.showerror(APP_NAME, error)
+                self.set_status("Probe failed: " + error, RED)
+                messagebox.showerror(APP_NAME, error)
                 return
             if result is not None:
                 if not self.snapshot or result.get("_replace_snapshot"):
@@ -1863,30 +1886,18 @@ if tk is not None:
                     self.snapshot = result
                 else:
                     self.snapshot.update(result)
-                if automatic_probe:
-                    self._automatic_privileged_probe_active = False
                 self.set_status("Hardware snapshot updated", GREEN)
                 self.render()
-                if self._auto_privileged_scan_pending:
-                    self._auto_privileged_scan_pending = False
-                    self.after(350, self._start_automatic_privileged_probe)
 
-        def _start_automatic_privileged_probe(self) -> None:
-            if not self.busy and not self._automatic_privileged_probe_attempted:
-                self._automatic_privileged_probe_attempted = True
-                self.deep_probe(automatic=True)
-
-        def deep_probe(self, automatic: bool = False) -> None:
-            if not automatic and not messagebox.askyesno(
+        def deep_probe(self) -> None:
+            if not messagebox.askyesno(
                 APP_NAME,
-                "Request administrator approval for a read-only SMBIOS, sanitized full hardware inventory, automatic SPD scan and allow-listed MSR probe?\n\n"
-                "The helper loads only available standard SPD/MSR kernel drivers and reads kernel-exposed data. "
-                "It does not write SPD, MSRs, PCI configuration, ports, ACPI tables or memory. " 
-                "It also collects expanded CPU, GPU, sensor and storage telemetry using fixed read-only probes. Continue?",
+                "Request administrator approval for a read-only SMBIOS, sanitized full hardware inventory, SPD scan and allow-listed MSR telemetry?\n\n"
+                "The helper uses a fixed PolicyKit action and fixed read-only operations. It does not write SPD, MSRs, PCI configuration, ports, ACPI tables or memory. "
+                "The normal GUI and live monitoring remain unprivileged. Continue?",
+                parent=self,
             ):
                 return
-            if not automatic:
-                self._automatic_privileged_probe_attempted = True
 
             def work() -> dict[str, Any]:
                 data = run_privileged_action("inventory", timeout=75)
@@ -1928,12 +1939,10 @@ if tk is not None:
                     "advanced": data.get("advanced", {}),
                 }
 
-            self._automatic_privileged_probe_active = automatic
-            status = (
-                "Automatically probing SPD, MSR, read-only kernel driver and full hardware inventory…"
-                if automatic else "Waiting for administrator approval…"
+            self._start_worker(
+                "Waiting for PolicyKit authorization for read-only hardware probes…",
+                work,
             )
-            self._start_worker(status, work)
 
         def read_spd(self) -> None:
             if not messagebox.askyesno(
@@ -2285,11 +2294,17 @@ def main() -> int:
         print("Tkinter is missing. On Kali/Debian install it with: sudo apt install python3-tk",
               file=sys.stderr)
         return 2
-    if os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
-        # Tk supports XWayland; display errors are handled by Tk if unavailable.
-        pass
-    app = VainViewerApp()
-    app.mainloop()
+    if os.geteuid() == 0:
+        print("FLASH VAIN Viewer must run as the desktop user, not as root. Start it normally; privileged probes request PolicyKit authorization only when you select them.",
+              file=sys.stderr)
+        return 4
+    try:
+        app = VainViewerApp()
+        app.mainloop()
+    except tk.TclError as exc:
+        print(f"FLASH VAIN Viewer could not initialize its desktop window: {exc}. Check DISPLAY/XWayland and python3-tk.",
+              file=sys.stderr)
+        return 3
     return 0
 
 

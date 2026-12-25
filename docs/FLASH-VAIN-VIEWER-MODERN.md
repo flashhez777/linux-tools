@@ -31,14 +31,18 @@ The application aggregates read-only information exposed by Linux:
   interrupts, softirqs and firmware-facing interfaces exported by sysfs.
 
 The dashboard provides searchable hierarchical fields, a detail inspector, summary
-cards, live sysfs sampling, category navigation and JSON/CSV/HTML/text export.
+cards, live sysfs sampling, rolling sensor-history plots with min/average/max summaries,
+kernel-driver catalogue pages, category navigation and JSON/CSV/HTML/text export.
 Live sampling is bounded to cheap read-only hwmon, thermal, power-supply and CPU
 frequency interfaces; a full hardware scan does not run every few seconds.
 
 ## Access model
 
-The main GUI runs as the desktop user. The Deep Probe action requests PolicyKit
-approval for fixed, read-only privileged inventory (SMBIOS, sanitized lshw,
+The main GUI runs as the desktop user and performs no privileged action at startup.
+The Deep Probe and Load Telemetry Driver actions request PolicyKit approval only after
+the user explicitly selects them. A fixed wrapper executable is associated with a
+scoped PolicyKit action; the helper accepts only exact allow-listed arguments. Deep Probe
+requests fixed, read-only privileged inventory (SMBIOS, sanitized lshw,
 PCI/USB probes, optional SPD, allow-listed MSR telemetry and SMART reads). The
 optional flash_vain_ro kernel module remains a fixed allow-list read-only provider.
 
@@ -53,6 +57,12 @@ what the running kernel, device drivers, firmware and installed utilities expose
 Unsupported or restricted fields are shown as unavailable rather than guessed.
 Some firmware tables, SPD EEPROMs, GPU telemetry, SMART data, memory-controller
 timings and sensor channels are not exposed on every machine.
+
+The application intentionally does not clone proprietary binaries, names, UI assets or
+reverse-engineered private interfaces from HWiNFO or AIDA64. It builds an original,
+Linux-native feature set with comparable hardware inventory, live monitoring, sensor
+history, driver binding visibility and reports. The term `entimigs` could not be
+reliably identified as a hardware-monitoring product name.
 
 The application intentionally does not create a generic kernel backdoor or provide
 arbitrary MSR writes, port I/O, /dev/mem, unrestricted physical-memory mapping,

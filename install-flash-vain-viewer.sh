@@ -9,6 +9,7 @@ APP_DIR="/opt/flash-vain-viewer"
 HELPER_DIR="/usr/libexec/flash-vain-viewer"
 BIN="/usr/local/bin/flash-vain-viewer"
 DESKTOP_FILE="/usr/share/applications/flash-vain-viewer.desktop"
+POLICY_DIR="/usr/share/polkit-1/actions"
 
 log()  { printf '\033[1;36m[FLASH-VIEWER]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[FLASH-VIEWER][WARN]\033[0m %s\n' "$*" >&2; }
@@ -99,6 +100,9 @@ download() {
 }
 
 download "flash_vain_viewer.py"
+download "flash_vain_driver_inventory.py"
+download "scripts/flash-vain-viewer-root"
+download "polkit/org.flash.vain-viewer.policy"
 download "flash_vain_viewer_modern.py"
 download "flash_vain_viewer_core.py"
 download "flash_vain_viewer_kernel.py"
@@ -111,16 +115,19 @@ download "drivers/flash-vain-ro/flash_vain_ro.c"
 download "drivers/flash-vain-ro/Makefile"
 download "drivers/flash-vain-ro/dkms.conf"
 
-install -d -m 0755 "$APP_DIR" "$HELPER_DIR" "$(dirname "$BIN")" "$(dirname "$DESKTOP_FILE")"
+install -d -m 0755 "$APP_DIR" "$HELPER_DIR" "$POLICY_DIR" "$(dirname "$BIN")" "$(dirname "$DESKTOP_FILE")"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_kernel.py" "$APP_DIR/flash_vain_viewer_kernel.py"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_profiles.py" "$APP_DIR/flash_vain_viewer_profiles.py"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_advanced.py" "$APP_DIR/flash_vain_viewer_advanced.py"
 install -m 0644 "$TMP_DIR/flash_vain_hardware_access.py" "$APP_DIR/flash_vain_hardware_access.py"
 install -m 0644 "$TMP_DIR/flash_vain_safe_controls.py" "$APP_DIR/flash_vain_safe_controls.py"
+install -m 0644 "$TMP_DIR/flash_vain_driver_inventory.py" "$APP_DIR/flash_vain_driver_inventory.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer.py" "$APP_DIR/flash_vain_viewer.py"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_modern.py" "$APP_DIR/flash_vain_viewer_modern.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer_root.py" "$HELPER_DIR/root-helper.py"
+install -m 0755 "$TMP_DIR/scripts/flash-vain-viewer-root" "$HELPER_DIR/root-helper"
+install -m 0644 "$TMP_DIR/polkit/org.flash.vain-viewer.policy" "$POLICY_DIR/org.flash.vain-viewer.policy"
 
 # Build the independent, fixed-allowlist read-only MSR telemetry module with
 # DKMS when matching headers are installed. Never change Secure Boot policy.
@@ -242,6 +249,7 @@ log "Checking Python syntax."
   "$APP_DIR/flash_vain_viewer_advanced.py" \
   "$APP_DIR/flash_vain_hardware_access.py" \
   "$APP_DIR/flash_vain_safe_controls.py" \
+  "$APP_DIR/flash_vain_driver_inventory.py" \
   "$HELPER_DIR/root-helper.py"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -253,8 +261,8 @@ printf '\n'
 printf 'Launch from the application menu or run:\n'
 printf '  flash-vain-viewer\n\n'
 printf 'Desktop shortcut: FLASH VAIN Viewer.desktop (for the invoking user)\n\n'
-printf 'The main GUI runs unprivileged; fixed hardware probes request administrator authentication only when needed.\n'
-printf 'Modern searchable hardware explorer, live sensor sampling, USB/HID/input inventory, GPU-Z identity/VRAM/PCIe, CPU-Z/CPUID and read-only SMART data are enabled where drivers expose them.\n'
+printf 'The main GUI runs unprivileged; its fixed PolicyKit helper requests administrator authentication only after an explicit hardware action.\n'
+printf 'Modern hardware explorer, live sensor-history graph, USB/HID/input inventory, kernel driver catalogue, vendor-gated telemetry module loading, GPU/PCIe/VRAM data, CPUID and read-only SMART are enabled where drivers expose them.\n'
 printf 'Available standard MSR and SPD EEPROM telemetry modules are configured for automatic boot loading.\n'
 printf 'The optional flash_vain_ro DKMS module is auto-loaded only when it builds, passes kernel module policy and loads successfully.\n'
 printf 'The application does not configure startup services or persistent kernel parameters.\n'

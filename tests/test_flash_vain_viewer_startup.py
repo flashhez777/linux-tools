@@ -4,34 +4,28 @@ import contextlib
 import io
 import unittest
 from unittest import mock
+from pathlib import Path
 import flash_vain_viewer as core
 import flash_vain_viewer_modern as modern
 
-class FakeViewer:
-    def __init__(self):
-        self.busy=True
-        self.snapshot={}
-        self._automatic_privileged_probe_active=False
-        self._auto_privileged_scan_pending=True
-        self.after_calls=[]
-    def set_status(self,value,_color=None): self.status=value
-    def render(self): return None
-    def after(self,delay,callback): self.after_calls.append((delay,callback))
-    def _start_automatic_privileged_probe(self):
-        raise AssertionError("startup must never request administrator access")
-
 class StartupAndPrivilegeTests(unittest.TestCase):
-    def test_first_scan_completion_never_schedules_a_privileged_action(self):
-        app=FakeViewer()
-        core.VainViewerApp._finish_worker(app,{"cpu":{"ready":True}},None)
-        self.assertFalse(app.busy)
-        self.assertTrue(app.snapshot["cpu"]["ready"])
-        self.assertEqual(app.after_calls,[])
+    def test_worker_results_are_delivered_by_the_main_thread_queue(self):
+        source=Path(core.__file__).read_text(encoding="utf-8")
+        self.assertIn("self._worker_results.put((result, error))",source)
+        self.assertNotIn("self.after(0, lambda: self._finish_worker",source)
+        self.assertIn("def _drain_worker_results(self)",source)
 
-    def test_manual_deep_probe_is_the_only_root_inventory_entrypoint(self):
-        import inspect
-        signature=inspect.signature(core.VainViewerApp.deep_probe)
-        self.assertEqual(list(signature.parameters),["self"])
+    def test_initial_scan_does_not_schedule_a_privileged_action(self):
+        source=Path(core.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("_start_automatic_privileged_probe",source)
+        self.assertNotIn("deep_probe(automatic=True)",source)
+        self.assertNotIn("_auto_privileged_scan_pending",source)
+        self.assertIn("def deep_probe(self) -> None",source)
+
+    def test_manual_deep_probe_has_no_automatic_bypass_parameter(self):
+        source=Path(core.__file__).read_text(encoding="utf-8")
+        self.assertIn("def deep_probe(self) -> None",source)
+        self.assertNotIn("automatic: bool = False",source)
 
     def test_modern_logo_padding_is_valid_for_tk_geometry_managers(self):
         source=open(modern.__file__,encoding="utf-8").read().replace(" ","")
@@ -43,12 +37,33 @@ class StartupAndPrivilegeTests(unittest.TestCase):
         with (
             mock.patch.object(modern,"tk",fake_tk),
             mock.patch.object(modern,"ttk",object()),
-            mock.patch.object(modern,"ModernVainViewerApp",side_effect=RuntimeError("display unavailable")),
+            mock.patch.object(modern.core,"VainViewerApp",object,create=True),
+            mock.patch.object(modern,"ModernVainViewerApp",side_effect=RuntimeError("display unavailable"),create=True),
             contextlib.redirect_stderr(error),
         ):
             result=modern.main()
         self.assertEqual(result,3)
         self.assertIn("display unavailable",error.getvalue())
+
+
+    def test_privileged_action_uses_fixed_wrapper_instead_of_python_interpreter(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temporary:
+            wrapper=Path(temporary)/"root-helper"
+            wrapper.write_text("#!/bin/sh\nexit 0\n",encoding="utf-8")
+            wrapper.chmod(0o755)
+            completed=subprocess.CompletedProcess([],0,'{"success": true}',"")
+            with (
+                mock.patch.object(core,"PRIV_HELPER_WRAPPER",wrapper),
+                mock.patch.object(core.os,"geteuid",return_value=1000),
+                mock.patch.object(core.shutil,"which",return_value="/usr/bin/pkexec"),
+                mock.patch.object(core.subprocess,"run",return_value=completed) as run,
+            ):
+                result=core.run_privileged_action("inventory")
+        self.assertTrue(result["success"])
+        self.assertEqual(run.call_args.args[0],["/usr/bin/pkexec",str(wrapper),"inventory"])
 
     def test_installer_installs_scoped_polkit_action_and_fixed_root_wrapper(self):
         from pathlib import Path

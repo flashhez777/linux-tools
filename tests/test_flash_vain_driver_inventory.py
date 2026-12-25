@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from flash_vain_driver_inventory import collect_driver_inventory
+import flash_vain_viewer_root as root_helper
+from unittest import mock
 
 class DriverInventoryTests(unittest.TestCase):
     def write(self,root,relative,value=""):
@@ -51,6 +53,23 @@ class DriverInventoryTests(unittest.TestCase):
         self.assertTrue(result["read_only"])
         self.assertGreaterEqual(len(result["telemetry_modules"]),15)
         self.assertLessEqual(len(result["telemetry_modules"]),64)
+
+    def test_telemetry_module_loader_rejects_non_allowlisted_module(self):
+        with mock.patch.object(root_helper.os, "geteuid", return_value=0):
+            result=root_helper.load_telemetry_driver("arbitrary_kernel_module")
+        self.assertFalse(result["success"])
+        self.assertIn("allow-list", result["error"])
+
+    def test_cpu_telemetry_module_is_vendor_gated(self):
+        with (
+            mock.patch.object(root_helper.os, "geteuid", return_value=0),
+            mock.patch.object(root_helper, "cpu_identity", return_value=("AuthenticAMD", 25)),
+            mock.patch.object(root_helper.shutil, "which", return_value="/sbin/modprobe") as which,
+        ):
+            result=root_helper.load_telemetry_driver("coretemp")
+        self.assertFalse(result["success"])
+        self.assertIn("requires CPU vendor", result["error"])
+        which.assert_not_called()
 
 if __name__=="__main__":
     unittest.main()
