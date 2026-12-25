@@ -168,7 +168,7 @@ class OledDarkModeTests(unittest.TestCase):
 
     def test_xfce_panel_configuration_is_preserved_and_legacy_restore_remains(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
-        end = self.source.index("\\n}\\n", start)
+        end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
         for operation in ("xfconf_set xfce4-panel", "xfconf_array_set xfce4-panel",
                           "restart_xfce_panel", "write_windows10_xfce_launchers"):
@@ -501,7 +501,7 @@ else:
             xfconf_after_install = xfconf_store.read_text(encoding="utf-8")
             # All Xfce panel configuration and every existing item remain unchanged.
             self.assertIn("xfce4-panel|/panels|array:int|0", xfconf_after_install)
-            self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10\\x1f11", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10" + chr(31) + "11", xfconf_after_install)
             self.assertIn("old-launcher.desktop", xfconf_after_install)
             # This Kali/Linux appearance profile must not modify PowerShell files.
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
