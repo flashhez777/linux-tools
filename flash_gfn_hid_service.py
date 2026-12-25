@@ -586,22 +586,45 @@ class Controller:
                 )
             axis_targets[target] = source
 
+    def _automatic_button_map(self, profile: dict[str, Any]) -> dict[int, int]:
+        """Map every advertised physical button into the canonical 15-button HID."""
+        result: dict[int, int] = {}
+        preset = self._effective_preset(profile)
+        mode = profile.get("mode", "auto")
+        xinput_order = mode in ("auto", "xinput") and preset != "xbox"
+
+        # First preserve the standard Linux gamepad button meanings.
+        for source in HID_BUTTON_CODES:
+            if not _has_bit(self.key_bits, source):
+                continue
+            target = source
+            if xinput_order and source == BTN_NORTH:
+                target = BTN_WEST
+            elif xinput_order and source == BTN_WEST:
+                target = BTN_NORTH
+            result[source] = target
+
+        # Generic HID/DirectInput devices may expose BTN_0..BTN_9 or
+        # BTN_JOYSTICK codes instead of the standard BTN_GAMEPAD namespace.
+        used = set(result.values())
+        free_targets = [target for target in HID_BUTTON_CODES if target not in used]
+        extras = [
+            code for code in range(KEY_COUNT)
+            if _has_bit(self.key_bits, code)
+            and _is_supported_source_button(code)
+            and code not in result
+            and code not in DPAD_CODES
+        ]
+        for source, target in zip(extras, free_targets):
+            result[source] = target
+        return result
+
     def _button_target(self, code: int, profile: dict[str, Any] | None = None) -> int:
         active_profile = profile if profile is not None else self.profile
         explicit = active_profile["button_map"].get(code)
         if explicit is not None:
             return explicit
-        # Linux's generic HID gamepad mapping is positional: NORTH is the
-        # top button and WEST is the left button. The browser-facing XInput
-        # order expects X (left) before Y (top), so swap these codes for Sony
-        # and generic HID devices. xpad is the exception: it already reports
-        # physical Xbox X/Y using BTN_NORTH/BTN_WEST aliases, so preserve it.
-        if self.family != "xbox":
-            if code == BTN_NORTH:
-                return BTN_WEST
-            if code == BTN_WEST:
-                return BTN_NORTH
-        return code
+        return self._automatic_button_map(active_profile).get(code, code)
 
     def _mapped_axes(self) -> dict[int, tuple[int, int]]:
         defaults = _default_axis_map(self.abs_info)
@@ -615,7 +638,11 @@ class Controller:
 
     def report_bytes(self) -> bytes:
         button_bits = 0
-        effective_keys = {self._button_target(source) for source in self.keys}
+        effective_keys = {
+            self._button_target(source)
+            for source in self.keys
+            if source not in DPAD_CODES
+        }
         for target in effective_keys:
             index = BUTTON_INDEX.get(target)
             if index is not None:
@@ -646,18 +673,27 @@ class Controller:
             else:
                 axes_out[target] = result
 
-        # A digital D-pad is used only when a physical hat was not exposed.
-        has_hat_x = any(target == ABS_HAT0X for target, _ in mapped_axes.values())
-        has_hat_y = any(target == ABS_HAT0Y for target, _ in mapped_axes.values())
-        if not (has_hat_x and has_hat_y):
-            left = BTN_DPAD_LEFT in effective_keys
-            right = BTN_DPAD_RIGHT in effective_keys
-            up = BTN_DPAD_UP in effective_keys
-            down = BTN_DPAD_DOWN in effective_keys
-            if not has_hat_x:
-                hat_x = int(right) - int(left)
-            if not has_hat_y:
-                hat_y = int(down) - int(up)
+        # Prefer an active physical hat direction, but fall back per direction
+        # to EV_KEY D-pad controls. Do not let a neutral advertised hat mask
+        # digital D-pad events on controllers that publish both capabilities.
+        key_left = BTN_DPAD_LEFT in self.keys
+        key_right = BTN_DPAD_RIGHT in self.keys
+        key_up = BTN_DPAD_UP in self.keys
+        key_down = BTN_DPAD_DOWN in self.keys
+        if hat_x == 0:
+            hat_x = int(key_right) - int(key_left)
+        if hat_y == 0:
+            hat_y = int(key_down) - int(key_up)
+
+        # The four Generic Desktop D-pad HID usages become four Linux
+        # BTN_DPAD_* controls. Expose both button and hat representations:
+        # browser APIs often consume the former, while native SDL/evdev users
+        # may consume either form.
+        dpad_bits = 0
+        dpad_bits |= int(key_up or hat_y < 0) << 0
+        dpad_bits |= int(key_down or hat_y > 0) << 1
+        dpad_bits |= int(key_right or hat_x > 0) << 2
+        dpad_bits |= int(key_left or hat_x < 0) << 3
 
         lx = max(-32768, min(32767, axes_out[ABS_X]))
         ly = max(-32768, min(32767, axes_out[ABS_Y]))
@@ -665,8 +701,8 @@ class Controller:
         rx = max(-32768, min(32767, axes_out[ABS_RX]))
         ry = max(-32768, min(32767, axes_out[ABS_RY]))
         rt = max(0, min(255, axes_out[ABS_RZ]))
-        return b"\x01" + struct.pack("<HBhhBhhB",
-                                     button_bits, _hat_value(hat_x, hat_y),
+        return b"\x01" + struct.pack("<HBBhhBhhB",
+                                     button_bits, dpad_bits, _hat_value(hat_x, hat_y),
                                      lx, ly, lt, rx, ry, rt)
 
     def send_report(self) -> None:
@@ -716,7 +752,7 @@ class Controller:
                 continue
             if self.sync_lost:
                 continue
-            if event_type == EV_KEY:
+            if event_type == EV_KEY and _is_supported_source_button(code):
                 if value:
                     self.keys.add(code)
                 else:
@@ -759,7 +795,8 @@ def discover_gamepads() -> list[str]:
             if name == DEVICE_NAME or name.startswith("FLASH GeForce NOW HID"):
                 continue
             key_bits = _get_bits(fd, EV_KEY, (KEY_COUNT + 7) // 8)
-            if not _has_bit(key_bits, BTN_GAMEPAD):
+            abs_bits = _get_bits(fd, EV_ABS, (ABS_COUNT + 7) // 8)
+            if not _has_gamepad_capabilities(key_bits, abs_bits):
                 continue
             ev_bits = _get_bits(fd, 0, (EV_COUNT + 7) // 8)
             if not _has_bit(ev_bits, EV_KEY):
@@ -926,8 +963,8 @@ def self_test() -> int:
     assert _normalise_trigger(0, 0, 255) == 0
     assert _normalise_trigger(255, 0, 255) == 255
     assert [_hat_value(x, y) for x, y in ((0,-1),(1,-1),(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1),(0,0))] == list(range(9))
-    report = b"\x01" + struct.pack("<HBhhBhhB", 0xFFFF, 8, 0, 0, 0, 0, 0, 0)
-    assert len(report) == 14
+    report = b"\x01" + struct.pack("<HBBhhBhhB", 0xFFFF, 0x0F, 8, 0, 0, 0, 0, 0, 0)
+    assert len(report) == 15
     assert len(_create2.__name__) > 0
     print("[FLASH][HID] Static HID descriptor, report packing and mapping self-tests passed.")
     return 0
