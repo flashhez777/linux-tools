@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Regression tests for the complete Windows 10 Light OLED visual identity."""
+
+from pathlib import Path
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "flash-oled-dark-mode-kali.sh"
+README = ROOT / "README.md"
+
+
+class Windows10VisualIdentityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = SCRIPT.read_text(encoding="utf-8")
+        cls.readme = README.read_text(encoding="utf-8")
+
+    def test_installer_parses_and_describes_the_full_visual_identity(self):
+        syntax = subprocess.run(
+            ["bash", "-n", str(SCRIPT)], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        help_result = subprocess.run(
+            ["bash", str(SCRIPT), "help"], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        for value in ("Windows 10 icon theme", "cursor", "4K Hero wallpaper",
+                      "desktop icons", "Task Manager", "File Explorer"):
+            self.assertIn(value.lower(), help_result.stdout.lower())
+
+    def test_default_windows_10_hero_wallpaper_is_real_validated_4k_jpeg(self):
+        for value in (
+            "flash-windows10-default-hero-4k.jpg",
+            "img0_3840x2160.jpg",
+            "jpeg_is_3840x2160",
+            "3840",
+            "2160",
+            "WINDOWS10_DEFAULT_WALLPAPER_URL",
+            "create_windows10_light_oled_wallpaper",
+            "WINDOWS10_ACTIVE_WALLPAPER",
+            "WINDOWS10_DEFAULT_WALLPAPER_FILE",
+        ):
+            self.assertIn(value, self.source)
+        self.assertIn("The local SVG is used only as a network-failure fallback", self.source)
+
+    def test_installer_builds_a_complete_native_windows_10_icon_theme(self):
+        for value in (
+            "write_windows10_icon_theme",
+            "FLASH-Windows10-Light",
+            ".local/share/icons/FLASH-Windows10-Light",
+            "start-here|start|apps",
+            "system-file-manager|file-manager|apps",
+            "utilities-system-monitor|taskmgr|apps",
+            "utilities-terminal|terminal|apps",
+            "folder|folder|places",
+            "folder-open|folder-open|places",
+            "user-home|home|places",
+            "user-desktop|desktop|places",
+            "user-trash|trash|places",
+            "computer|computer|places",
+            "network-workgroup|network|places",
+            "drive-harddisk|drive|devices",
+            "drive-removable-media|usb|devices",
+            "application-pdf|pdf|mimetypes",
+            "image-x-generic|image|mimetypes",
+            "video-x-generic|video|mimetypes",
+            "audio-x-generic|audio|mimetypes",
+            "package-x-generic|package|mimetypes",
+            "gtk-update-icon-cache",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_windows_10_start_explorer_and_task_manager_use_the_custom_icons(self):
+        for value in (
+            "start-here|start|apps",
+            "Icon=system-file-manager",
+            "Icon=utilities-system-monitor",
+            "Icon=utilities-terminal",
+            "WINDOWS10_ICON_THEME",
+            "org.gnome.desktop.interface icon-theme",
+            "org.cinnamon.desktop.interface icon-theme",
+            "kwriteconfig6 --file kdeglobals --group Icons --key Theme",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_windows_pointer_theme_size_and_session_environment_are_applied(self):
+        for value in (
+            "write_windows10_cursor_theme",
+            "FLASH-Windows10-Cursors",
+            'local root="$HOME/.local/share/icons/$WINDOWS10_CURSOR_THEME"',
+            'cat > "$root/index.theme"',
+            "Xcursor.theme",
+            "Xcursor.size",
+            "XCURSOR_THEME=$WINDOWS10_CURSOR_THEME",
+            "XCURSOR_SIZE=$WINDOWS10_CURSOR_SIZE",
+            "/Gtk/CursorThemeName",
+            "/Gtk/CursorThemeSize",
+            "cursor-theme",
+            "cursor-size",
+            "cursorSize 24",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_xfce_desktop_shows_windows_style_system_icons_and_sizes(self):
+        for value in (
+            "apply_xfce_desktop_icons",
+            "/desktop-icons/style",
+            "/desktop-icons/icon-size",
+            "/desktop-icons/file-icons/show-home",
+            "/desktop-icons/file-icons/show-filesystem",
+            "/desktop-icons/file-icons/show-trash",
+            "/desktop-icons/file-icons/show-device-fixed",
+            "/desktop-icons/file-icons/show-device-removable",
+            "/desktop-icons/file-icons/show-network-removable",
+            "48 uint",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_all_new_user_asset_paths_are_backed_up_and_directory_restore_is_safe(self):
+        for value in (
+            ".local/share/icons/FLASH-Windows10-Light",
+            ".local/share/icons/FLASH-Windows10-Cursors",
+            ".config/environment.d/90-flash-windows10-cursor.conf",
+            ".Xresources",
+            ".local/share/backgrounds/flash-windows10-default-hero-4k.jpg",
+            'rm -rf -- "$target"',
+        ):
+            self.assertIn(value, self.source)
+
+
+    def test_existing_xfce_panel_and_all_items_are_left_untouched(self):
+        start = self.source.index("apply_xfce_windows10_taskbar() {")
+        end = self.source.index("\n}\n", start)
+        panel_function = self.source[start:end]
+        for operation in (
+            "xfconf_set xfce4-panel",
+            "xfconf_array_set xfce4-panel",
+            "restart_xfce_panel",
+            "write_windows10_xfce_launchers",
+        ):
+            self.assertNotIn(operation, panel_function)
+        self.assertIn("Preserving the existing Xfce panel", panel_function)
+        self.assertIn("return 0", panel_function)
+
+    def test_docs_describe_wallpaper_source_and_windows_10_icon_mouse_design(self):
+        for value in (
+            "Windows 10 Hero",
+            "3840×2160",
+            "Windows 10 icon theme",
+            "Windows-style pointer",
+            "24px",
+            "Recycle Bin",
+            "This PC",
+            "Microsoft",
+            "sunjw.us",
+        ):
+            self.assertIn(value.lower(), self.readme.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

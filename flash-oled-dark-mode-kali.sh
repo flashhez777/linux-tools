@@ -10,8 +10,15 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
-WINDOWS10_THEME_VERSION=1
+WINDOWS10_THEME_VERSION=2
 WINDOWS10_RELEASE="22H2"
+WINDOWS10_ICON_THEME="FLASH-Windows10-Light"
+WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
+WINDOWS10_CURSOR_SIZE=24
+WINDOWS10_DEFAULT_WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows10-default-hero-4k.jpg"
+WINDOWS10_DEFAULT_WALLPAPER_URL="https://www.sunjw.us/blog/wp-content/uploads/2018/11/img0_3840x2160.jpg"
+WINDOWS10_DEFAULT_WALLPAPER_MIRROR="https://www.deskmodder.de/blog/wp-content/uploads/2017/03/win10.jpg"
+WINDOWS10_ACTIVE_WALLPAPER=""
 PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
 WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows10-light-oled-wallpaper.svg"
 BACKUP_DIR="$STATE_DIR/original"
@@ -52,12 +59,12 @@ Usage:
 
 Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
-  Explorer navigation and a locally generated 4K wallpaper. GTK 2, GTK 3 and GTK 4 applications
-  plus Qt apps receive supported light surfaces. On Xfce, the installer creates the Windows 10 taskbar
-  and Start menu as a bottom panel with pinned File Explorer, Task Manager and Terminal launchers,
-  grouped window buttons, a system tray, clock and show-desktop control. Xfwm4 remains the
-  Linux-native window manager and Thunar remains the file manager. Panel arrays, plugin
-  settings and shortcuts are backed up for rollback. Other desktops keep their native shell
+  Explorer navigation, a Windows 10 icon theme, Windows-style 24px cursor and desktop icons,
+  plus the Windows 10 4K Hero wallpaper (3840x2160). GTK 2, GTK 3 and GTK 4 and Qt receive supported light surfaces.
+  On Xfce, the installer preserves the current panel exactly: it does not change panel position,
+  size, launchers, plugins, ordering, widgets or any panel settings. Xfwm4 remains the Linux-native
+  window manager and Thunar remains the file manager. Panel snapshots remain available only for
+  rollback compatibility with earlier FLASH versions. Other desktops keep their native shell
   structure and receive the supported light styling; no Windows binaries are installed.
 
 Responsive performance profile (opt-in):
@@ -73,13 +80,18 @@ Desktop selection:
   --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
   --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
   --desktop gnome      GNOME light preference and blue accent when supported.
-  --desktop xfce       Kali/Xfce with a Windows 10-style Start menu and bottom taskbar.
+  --desktop xfce       Kali/Xfce desktop styling; the existing panel and every item stay untouched.
   --desktop mate       MATE appearance profile.
   --motion full        Enable GTK/shell animations and cursor blink (default).
   --motion balanced    Keep native animations with shorter UI transitions.
   --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
+  Windows 10 icons: the original FLASH Metro-style SVG theme. Windows-style cursor: 24px.
+  Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
+  Desktop icons: Home, This PC, Recycle Bin and attached drives on supported Xfce sessions.
+  File Explorer and Task Manager: native desktop entries; Task Manager uses Ctrl+Shift+Esc.
+  These application entries never add, remove, reorder or replace any existing panel items.
   Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
   dark text (#1F1F1F), classic blue (#0078D7), pale-blue selection (#CDE8FF) and square controls.
 
@@ -91,7 +103,7 @@ Commands:
   performance enable      Install or update the adaptive performance service.
   performance status      Show service and hardware-tuner status.
   performance restore     Stop the service and restore its managed system settings.
-  restore                 Restore the original theme, panel layout and shortcut backup.
+  restore                 Restore the original theme and prior FLASH-managed appearance settings.
   repair                  Restore the saved pre-FLASH UI, then re-apply Windows 10 Light OLED.
   uninstall               Restore the theme and remove its CLI/autostart entry.
   status                  Show theme and performance service status.
@@ -151,6 +163,7 @@ target_files() {
     '.config/dolphinrc' \
     '.config/kwinrc' \
     '.config/kdeglobals' \
+    '.config/kcminputrc' \
     '.config/plasma-org.kde.plasma.desktop-appletsrc' \
     '.config/gtk-3.0/gtk.css' \
     '.config/gtk-3.0/settings.ini' \
@@ -158,6 +171,8 @@ target_files() {
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
     '.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml' \
+    '.config/environment.d/90-flash-windows10-cursor.conf' \
+    '.Xresources' \
     '.local/share/applications/flash-windows10-file-manager.desktop' \
     '.local/share/applications/flash-windows10-task-manager.desktop' \
     '.local/share/applications/flash-windows10-terminal.desktop' \
@@ -166,6 +181,9 @@ target_files() {
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows10-dark-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows10-light-oled-wallpaper.svg' \
+    '.local/share/backgrounds/flash-windows10-default-hero-4k.jpg' \
+    '.local/share/icons/FLASH-Windows10-Light' \
+    '.local/share/icons/FLASH-Windows10-Cursors' \
     '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
     '.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors' \
     '.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors' \
@@ -366,6 +384,7 @@ gsettings_appearance_targets() {
     'org.gnome.desktop.interface|gtk-theme' \
     'org.gnome.desktop.interface|icon-theme' \
     'org.gnome.desktop.interface|cursor-theme' \
+    'org.gnome.desktop.interface|cursor-size' \
     'org.gnome.desktop.interface|font-name' \
     'org.gnome.desktop.interface|monospace-font-name' \
     'org.gnome.desktop.interface|accent-color' \
@@ -373,6 +392,7 @@ gsettings_appearance_targets() {
     'org.cinnamon.desktop.interface|gtk-theme' \
     'org.cinnamon.desktop.interface|icon-theme' \
     'org.cinnamon.desktop.interface|cursor-theme' \
+    'org.cinnamon.desktop.interface|cursor-size' \
     'org.cinnamon.desktop.interface|font-name' \
     'org.cinnamon.desktop.interface|monospace-font-name' \
     'org.cinnamon.desktop.interface|enable-animations' \
@@ -388,6 +408,7 @@ gsettings_appearance_targets() {
     'org.mate.interface|gtk-theme' \
     'org.mate.interface|icon-theme' \
     'org.mate.interface|cursor-theme' \
+    'org.mate.interface|cursor-size' \
     'org.mate.interface|font-name' \
     'org.mate.interface|monospace-font-name' \
     'org.mate.background|picture-filename' \
@@ -446,6 +467,7 @@ xfconf_targets() {
     'xsettings|/Gtk/EnableAnimations' \
     'xsettings|/Gtk/CursorBlink' \
     'xsettings|/Gtk/CursorThemeName' \
+    'xsettings|/Gtk/CursorThemeSize' \
     'xsettings|/Net/ThemeName' \
     'xsettings|/Net/IconThemeName' \
     'xfwm4|/general/theme' \
@@ -519,6 +541,14 @@ xfconf_targets() {
     'xfce4-panel|/plugins/plugin-8/tooltip-format' \
     'xfce4-panel|/plugins/plugin-9' \
     'xfce4-keyboard-shortcuts|/commands/custom/<Primary><Shift>Escape' \
+    'xfce4-desktop|/desktop-icons/style' \
+    'xfce4-desktop|/desktop-icons/icon-size' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-home' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-filesystem' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-trash' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-device-fixed' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-device-removable' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-network-removable' \
     'xfwm4|/general/double_click_action' \
     'xfwm4|/general/raise_on_click' \
     'xfwm4|/general/snap_to_border' \
@@ -666,9 +696,262 @@ choose_existing_theme() {
   return 1
 }
 
+write_windows10_svg_icon() {
+  local target="$1" kind="$2" artwork
+  case "$kind" in
+    start)
+      artwork='<g fill="#0078D7"><path d="M5 10 29 6v23H5z"/><path d="M35 5 59 1v28H35z"/><path d="M5 35h24v23L5 54z"/><path d="M35 35h24v27l-24-4z"/></g>'
+      ;;
+    folder|folder-open|file-manager)
+      artwork='<path d="M4 13a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v27a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#F4B400"/><path d="M4 21h56v25a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#FFD65A"/><path d="M4 21h56" stroke="#E09A00" stroke-width="2"/>'
+      [[ "$kind" == folder-open ]] && artwork='<path d="M4 14a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v4H4z" fill="#F4B400"/><path d="m3 32 8-7h48l-8 26H8z" fill="#FFD65A" stroke="#E09A00" stroke-width="2"/><path d="m11 25-8 7 6 19" fill="none" stroke="#E09A00" stroke-width="2"/>'
+      ;;
+    home)
+      artwork='<path d="M4 29 32 6l28 23-5 6-5-4v24H14V31l-5 4z" fill="#0078D7"/><path d="M25 55V37h14v18" fill="#FFFFFF"/><path d="M18 29h28" stroke="#8BD3FF" stroke-width="3"/>'
+      ;;
+    desktop|computer)
+      artwork='<rect x="4" y="7" width="56" height="38" rx="3" fill="#0078D7"/><rect x="8" y="11" width="48" height="30" fill="#D9F0FF"/><path d="M32 45v9M20 55h24" stroke="#6B7280" stroke-width="4"/><path d="M8 36 56 13" stroke="#FFFFFF" stroke-width="2" opacity=".8"/>'
+      ;;
+    trash)
+      artwork='<path d="M15 19h34l-3 38H18z" fill="#AEBBC7" stroke="#64748B" stroke-width="2"/><path d="M11 13h42v6H11zM24 8h16l3 5H21z" fill="#64748B"/><path d="M26 26v24M38 26v24" stroke="#FFFFFF" stroke-width="3"/>'
+      ;;
+    network)
+      artwork='<g stroke="#0078D7" stroke-width="5" fill="#D9F0FF"><path d="M32 18 13 44M32 18l19 26M13 44h38" fill="none"/><circle cx="32" cy="14" r="9"/><circle cx="11" cy="49" r="9"/><circle cx="53" cy="49" r="9"/></g>'
+      ;;
+    drive|usb)
+      artwork='<rect x="5" y="12" width="54" height="42" rx="5" fill="#9AA7B4" stroke="#526273" stroke-width="2"/><rect x="11" y="18" width="42" height="27" fill="#E8F4FB"/><circle cx="47" cy="49" r="2" fill="#16A34A"/><path d="M18 27h28M18 33h28" stroke="#94A3B8" stroke-width="3"/>'
+      [[ "$kind" == usb ]] && artwork='<path d="M30 7h5v23h10l-6-6 4-4 14 14-14 14-4-4 6-6H32a7 7 0 0 1-7-7V17h-7v9h-6V17a6 6 0 0 1 6-6h13z" fill="#0078D7"/><circle cx="16" cy="42" r="6" fill="#60A5FA"/><path d="M32 48v8" stroke="#0078D7" stroke-width="4"/>'
+      ;;
+    taskmgr)
+      artwork='<rect x="5" y="7" width="54" height="50" rx="3" fill="#E8F4FB" stroke="#0078D7" stroke-width="3"/><path d="M14 46V34h8v12M28 46V21h8v25M42 46V28h8v18" fill="#0078D7"/><path d="M12 14h40" stroke="#9CCBE8" stroke-width="3"/>'
+      ;;
+    terminal)
+      artwork='<rect x="5" y="7" width="54" height="50" rx="3" fill="#1E293B" stroke="#0078D7" stroke-width="3"/><path d="m15 22 10 8-10 8M29 40h18" stroke="#FFFFFF" stroke-width="4" fill="none"/>'
+      ;;
+    settings)
+      artwork='<path d="m28 4 8 0 2 7 6 3 6-3 6 7-5 6 1 7 6 4-3 9-8-1-5 5-1 7h-9l-2-7-6-3-7 3-5-8 5-6-1-7-6-4 3-9 8 1 5-5z" fill="#AAB6C2"/><circle cx="32" cy="32" r="10" fill="#0078D7"/><circle cx="32" cy="32" r="4" fill="#D9F0FF"/>'
+      ;;
+    pdf)
+      artwork='<path d="M15 4h25l12 12v44H15z" fill="#FFFFFF" stroke="#C50F1F" stroke-width="3"/><path d="M40 4v13h12" fill="#FDE2E2"/><path d="M19 38h30v12H19z" fill="#C50F1F"/><path d="M24 47v-7h5q6 0 0 5h-2v2M35 47v-7h4q6 0 0 7z" fill="#FFFFFF"/>'
+      ;;
+    image)
+      artwork='<rect x="5" y="8" width="54" height="48" rx="3" fill="#D9F0FF" stroke="#0078D7" stroke-width="3"/><circle cx="43" cy="21" r="6" fill="#F4B400"/><path d="m9 49 15-17 10 10 8-9 13 16z" fill="#16A34A"/>'
+      ;;
+    video)
+      artwork='<rect x="5" y="10" width="54" height="44" rx="4" fill="#0078D7"/><path d="m25 20 18 12-18 12z" fill="#FFFFFF"/>'
+      ;;
+    audio)
+      artwork='<path d="M37 9v35a11 11 0 1 1-6-10V18l22-6v27a11 11 0 1 1-6-10V9z" fill="#0078D7"/><path d="M37 17 53 13" stroke="#60A5FA" stroke-width="4"/>'
+      ;;
+    package)
+      artwork='<path d="m32 5 25 13v28L32 60 7 46V18z" fill="#F4B400" stroke="#A16207" stroke-width="2"/><path d="m7 18 25 14 25-14M32 32v28" fill="none" stroke="#FFFFFF" stroke-width="3"/><path d="m19 11 25 14" stroke="#FFF1B8" stroke-width="4"/>'
+      ;;
+    document)
+      artwork='<path d="M15 4h25l12 12v44H15z" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/><path d="M40 4v13h12" fill="#D9F0FF"/><path d="M22 30h23M22 38h23M22 46h19" stroke="#0078D7" stroke-width="3"/>'
+      ;;
+    *)
+      artwork='<circle cx="32" cy="32" r="25" fill="#0078D7"/><path d="M32 17v30M17 32h30" stroke="#FFFFFF" stroke-width="5"/>'
+      ;;
+  esac
+  [[ ! -L "$target" ]] || { warn "Skipping symbolic-link icon asset: $target"; return 0; }
+  cat > "$target" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  $artwork
+</svg>
+EOF
+}
+
+write_windows10_icon_theme() {
+  local root="$HOME/.local/share/icons/$WINDOWS10_ICON_THEME"
+  local name kind group target
+  if [[ -L "$root" || -L "$root/scalable" || -L "$root/index.theme" ]]; then
+    warn "Refusing to overwrite a symbolic-link Windows 10 icon theme path: $root"
+    return 0
+  fi
+  for group in actions apps categories devices mimetypes places status; do
+    if [[ -L "$root/scalable/$group" ]]; then
+      warn "Refusing to write icons through a symbolic-link directory: $root/scalable/$group"
+      return 0
+    fi
+  done
+  install -d -m 0700 "$root"
+  for group in actions apps categories devices mimetypes places status; do
+    install -d -m 0755 "$root/scalable/$group"
+  done
+  cat > "$root/index.theme" <<'WINDOWS10ICONINDEX'
+[Icon Theme]
+Name=FLASH Windows 10 Light
+Comment=Original Windows 10 inspired Metro icon set
+Inherits=Adwaita,hicolor
+Directories=scalable/actions,scalable/apps,scalable/categories,scalable/devices,scalable/mimetypes,scalable/places,scalable/status
+
+[scalable/actions]
+Context=Actions
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/apps]
+Context=Applications
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/categories]
+Context=Categories
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/devices]
+Context=Devices
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/mimetypes]
+Context=MimeTypes
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/places]
+Context=Places
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/status]
+Context=Status
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+WINDOWS10ICONINDEX
+
+  while IFS='|' read -r name kind group; do
+    [[ -n "$name" && -n "$kind" && -n "$group" ]] || continue
+    target="$root/scalable/$group/$name.svg"
+    write_windows10_svg_icon "$target" "$kind"
+    chmod 0644 "$target"
+  done <<'WINDOWS10ICONLIST'
+start-here|start|apps
+system-file-manager|file-manager|apps
+utilities-system-monitor|taskmgr|apps
+utilities-terminal|terminal|apps
+preferences-system|settings|apps
+applications-system|settings|apps
+internet-web-browser|document|apps
+system-search|document|apps
+accessories-calculator|document|apps
+folder|folder|places
+folder-open|folder-open|places
+folder-home|folder|places
+folder-download|folder|places
+folder-documents|folder|places
+folder-pictures|folder|places
+folder-music|folder|places
+folder-videos|folder|places
+user-home|home|places
+user-desktop|desktop|places
+user-trash|trash|places
+user-trash-full|trash|places
+computer|computer|places
+network-workgroup|network|places
+drive-harddisk|drive|devices
+drive-removable-media|usb|devices
+drive-optical|drive|devices
+application-pdf|pdf|mimetypes
+text-x-generic|document|mimetypes
+image-x-generic|image|mimetypes
+video-x-generic|video|mimetypes
+audio-x-generic|audio|mimetypes
+package-x-generic|package|mimetypes
+application-zip|package|mimetypes
+view-refresh|document|actions
+system-shutdown|settings|actions
+system-reboot|settings|actions
+user-available|document|status
+WINDOWS10ICONLIST
+  if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t "$root" >/dev/null 2>&1 ||
+      warn "The Windows 10 icon theme was written, but GTK's icon cache could not be refreshed."
+  fi
+  info "Original FLASH Windows 10 icon theme installed at $root."
+}
+
+write_windows10_cursor_theme() {
+  local root="$HOME/.local/share/icons/$WINDOWS10_CURSOR_THEME"
+  local env_dir="$HOME/.config/environment.d"
+  local env_file="$env_dir/90-flash-windows10-cursor.conf"
+  local xrdb_tmp
+
+  # Do not follow user-controlled symlinks while writing theme or session files.
+  if [[ -L "$root" || -L "$root/index.theme" ]]; then
+    warn "Refusing to overwrite a symbolic-link Windows 10 cursor theme path: $root"
+    return 0
+  fi
+  if [[ -L "$env_dir" || -L "$env_file" ]]; then
+    warn "Refusing to overwrite a symbolic-link cursor environment path: $env_file"
+    return 0
+  fi
+
+  install -d -m 0700 "$root" "$env_dir"
+  cat > "$root/index.theme" <<'WINDOWS10CURSORS'
+[Icon Theme]
+Name=FLASH Windows 10 Cursors
+Comment=Windows-style white pointer with dark outline, using installed DMZ/Adwaita cursor assets
+Inherits=DMZ-White,Adwaita
+WINDOWS10CURSORS
+  chmod 0644 "$root/index.theme"
+  cat > "$env_file" <<EOF
+XCURSOR_THEME=$WINDOWS10_CURSOR_THEME
+XCURSOR_SIZE=$WINDOWS10_CURSOR_SIZE
+EOF
+  chmod 0644 "$env_file"
+
+  if [[ -L "$HOME/.Xresources" ]]; then
+    warn "The existing .Xresources is a symbolic link; cursor settings remain in environment.d and Xfconf."
+  else
+    xrdb_tmp="$(mktemp "$HOME/.Xresources.flash-XXXXXX")" || die "Could not create Xresources cursor settings."
+    cat > "$xrdb_tmp" <<EOF
+Xcursor.theme: $WINDOWS10_CURSOR_THEME
+Xcursor.size: $WINDOWS10_CURSOR_SIZE
+EOF
+    merge_managed_block "$HOME/.Xresources" "$xrdb_tmp" "! FLASH_WINDOWS10_CURSOR_BEGIN" "! FLASH_WINDOWS10_CURSOR_END"
+    if command -v xrdb >/dev/null 2>&1; then
+      printf 'Xcursor.theme: %s\nXcursor.size: %s\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE" |
+        xrdb -merge - >/dev/null 2>&1 ||
+          warn "Xresources cursor preferences were saved but could not be loaded into this X11 session."
+    fi
+  fi
+
+  export XCURSOR_THEME="$WINDOWS10_CURSOR_THEME"
+  export XCURSOR_SIZE="$WINDOWS10_CURSOR_SIZE"
+  info "Windows-style cursor preference installed (theme=$WINDOWS10_CURSOR_THEME, size=$WINDOWS10_CURSOR_SIZE)."
+}
+
+apply_xfce_desktop_icons() {
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  xfconf_set xfce4-desktop /desktop-icons/style 2 int || warn "Could not enable Xfce desktop icons."
+  xfconf_set xfce4-desktop /desktop-icons/icon-size 48 uint || warn "Could not set Windows 10 desktop icon size."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-home true bool || warn "Could not show Home on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-filesystem true bool || warn "Could not show This PC on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-trash true bool || warn "Could not show Recycle Bin on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-device-fixed true bool || warn "Could not show fixed drives on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-device-removable true bool || warn "Could not show removable drives on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-network-removable true bool || warn "Could not show network locations on the desktop."
+}
+
 choose_existing_icon_theme() {
   local candidate directory
-  for candidate in "Papirus" "Tela" "Adwaita" "Yaru" "Mint-Y" "Breeze" "hicolor"; do
+  for candidate in "FLASH-Windows10-Light" "Papirus" "Tela" "Adwaita" "Yaru" "Mint-Y" "Breeze" "hicolor"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -680,7 +963,7 @@ choose_existing_icon_theme() {
 
 choose_existing_cursor_theme() {
   local candidate directory
-  for candidate in "Bibata-Modern-Ice" "Bibata-Modern-Classic" "Adwaita" "DMZ-White"; do
+  for candidate in "FLASH-Windows10-Cursors" "DMZ-White" "Adwaita" "Bibata-Modern-Ice" "Bibata-Modern-Classic"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -711,6 +994,10 @@ apply_xfce_appearance() {
   xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" || warn "Could not set the Xfce monospace font."
   xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK animations through Xfconf."
   xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
+  xfconf_set xsettings /Gtk/CursorThemeSize "$WINDOWS10_CURSOR_SIZE" int || warn "Could not set the Windows 10 pointer size."
+  # These are desktop application entries and a keyboard shortcut, not panel items.
+  write_windows10_xfce_launchers
+  apply_xfce_desktop_icons
   [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set light GTK theme $gtk_theme."
   [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set light icon theme $icon_theme."
   [[ -z "$cursor_theme" ]] || xfconf_set xsettings /Gtk/CursorThemeName "$cursor_theme" || warn "Could not set cursor theme $cursor_theme."
@@ -1217,7 +1504,7 @@ Categories=System;FileTools;
 EOF
     chmod 0644 "$applications/flash-windows10-file-manager.desktop"
   else
-    warn "No file-manager launcher was found; the File Explorer taskbar pin was skipped."
+    warn "No file-manager was found; the File Explorer desktop application entry was skipped."
   fi
 
   task_manager_cmd="$(command -v xfce4-taskmanager || command -v gnome-system-monitor || command -v mate-system-monitor || true)"
@@ -1231,7 +1518,7 @@ EOF
       task_manager_exec="$terminal_cmd -e $(command -v top)"
     else
       task_manager_exec=""
-      warn "No graphical task manager or terminal process viewer was found; the Task Manager pin was skipped."
+      warn "No graphical task manager or terminal process viewer was found; the Task Manager desktop entry was skipped."
     fi
   fi
   if [[ -n "$task_manager_exec" ]]; then
@@ -1269,99 +1556,11 @@ EOF
 }
 
 apply_xfce_windows10_taskbar() {
-  command -v xfconf-query >/dev/null 2>&1 || {
-    warn "xfconf-query is unavailable; the Xfce taskbar layout was skipped."
-    return 0
-  }
-  command -v xfce4-panel >/dev/null 2>&1 || {
-    warn "xfce4-panel is unavailable; native Xfce taskbar configuration was skipped."
-    return 0
-  }
-
-  local menu_plugin="applicationsmenu"
-  if compgen -G "/usr/lib/xfce4/panel/plugins/libwhiskermenu.so" >/dev/null ||
-     compgen -G "/usr/lib/*/xfce4/panel/plugins/libwhiskermenu.so" >/dev/null; then
-    menu_plugin="whiskermenu"
-  fi
-
-  write_windows10_xfce_launchers
-
-  # One full-width bottom panel is the Windows 10 taskbar. Arrays and all
-  # scalar properties touched below have first-run snapshots for safe rollback.
-  xfconf_array_set xfce4-panel /panels int 1 ||
-    warn "Could not select the managed taskbar panel."
-  xfconf_set xfce4-panel /panels/panel-1/position 'p=6;x=0;y=0' string ||
-    warn "Could not position the taskbar at the bottom."
-  xfconf_set xfce4-panel /panels/panel-1/length 100 uint ||
-    warn "Could not set the taskbar to full width."
-  xfconf_set xfce4-panel /panels/panel-1/length-adjust false bool ||
-    warn "Could not lock taskbar length."
-  xfconf_set xfce4-panel /panels/panel-1/span-monitors false bool ||
-    warn "Could not configure taskbar monitor span."
-  xfconf_set xfce4-panel /panels/panel-1/position-locked true bool ||
-    warn "Could not lock taskbar position."
-  xfconf_set xfce4-panel /panels/panel-1/size 44 uint ||
-    warn "Could not set taskbar height."
-  xfconf_set xfce4-panel /panels/panel-1/icon-size 22 uint ||
-    warn "Could not set taskbar icon size."
-  xfconf_set xfce4-panel /panels/panel-1/background-style 0 uint ||
-    warn "Could not apply the light taskbar surface."
-  xfconf_set xfce4-panel /panels/panel-1/autohide-behavior 0 uint ||
-    warn "Could not disable taskbar autohide."
-  xfconf_set xfce4-panel /panels/panel-1/mode 0 uint ||
-    warn "Could not set horizontal taskbar mode."
-  xfconf_set xfce4-panel /panels/panel-1/enter-opacity 100 uint ||
-    warn "Could not set taskbar hover opacity."
-  xfconf_set xfce4-panel /panels/panel-1/leave-opacity 100 uint ||
-    warn "Could not set taskbar resting opacity."
-
-  xfconf_array_set xfce4-panel /panels/panel-1/plugin-ids int 1 2 3 4 5 6 7 8 9 ||
-    warn "Could not create the Windows 10 taskbar plugin order."
-  xfconf_set xfce4-panel /plugins/plugin-1 "$menu_plugin" string ||
-    warn "Could not create the Start menu button."
-  xfconf_set xfce4-panel /plugins/plugin-1/button-title Start string || true
-  xfconf_set xfce4-panel /plugins/plugin-1/button-icon start-here string || true
-  xfconf_set xfce4-panel /plugins/plugin-1/show-button-title false bool || true
-  xfconf_set xfce4-panel /plugins/plugin-1/show-menu-icons true bool || true
-
-  xfconf_set xfce4-panel /plugins/plugin-2 launcher string || true
-  xfconf_array_set xfce4-panel /plugins/plugin-2/items string "$HOME/.local/share/applications/flash-windows10-file-manager.desktop" ||
-    warn "Could not pin File Explorer."
-  xfconf_set xfce4-panel /plugins/plugin-3 launcher string || true
-  if [[ -f "$HOME/.local/share/applications/flash-windows10-task-manager.desktop" ]]; then
-    xfconf_array_set xfce4-panel /plugins/plugin-3/items string "$HOME/.local/share/applications/flash-windows10-task-manager.desktop" ||
-      warn "Could not pin Task Manager."
-  fi
-  xfconf_set xfce4-panel /plugins/plugin-4 launcher string || true
-  if [[ -f "$HOME/.local/share/applications/flash-windows10-terminal.desktop" ]]; then
-    xfconf_array_set xfce4-panel /plugins/plugin-4/items string "$HOME/.local/share/applications/flash-windows10-terminal.desktop" ||
-      warn "Could not pin Terminal."
-  fi
-
-  xfconf_set xfce4-panel /plugins/plugin-5 tasklist string || true
-  xfconf_set xfce4-panel /plugins/plugin-5/grouping 1 uint || true
-  xfconf_set xfce4-panel /plugins/plugin-5/expand true bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/include-all-monitors true bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/include-all-workspaces false bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/flat-buttons false bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/show-labels true bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/show-handle false bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/window-scrolling true bool || true
-
-  xfconf_set xfce4-panel /plugins/plugin-6 separator string || true
-  xfconf_set xfce4-panel /plugins/plugin-6/expand true bool || true
-  xfconf_set xfce4-panel /plugins/plugin-6/style 0 uint || true
-  xfconf_set xfce4-panel /plugins/plugin-7 systray string || true
-  xfconf_set xfce4-panel /plugins/plugin-7/square-icons true bool || true
-  xfconf_set xfce4-panel /plugins/plugin-7/icon-size 22 uint || true
-  xfconf_set xfce4-panel /plugins/plugin-8 clock string || true
-  xfconf_set xfce4-panel /plugins/plugin-8/mode 2 uint || true
-  xfconf_set xfce4-panel /plugins/plugin-8/digital-format '%H:%M' string || true
-  xfconf_set xfce4-panel /plugins/plugin-8/tooltip-format '%A %d %B %Y' string || true
-  xfconf_set xfce4-panel /plugins/plugin-9 showdesktop string || true
-
-  restart_xfce_panel
-  info "Windows 10 taskbar configured: Start menu, pinned launchers, grouped windows, tray, clock and show-desktop."
+  # The user explicitly wants their current panel and every panel item preserved.
+  # Do not create/reorder panels, rewrite plugin arrays, add launchers, or restart
+  # xfce4-panel. GTK styling may still give existing panel widgets the light theme.
+  info "Preserving the existing Xfce panel: position, size, launchers, plugins, ordering and settings are untouched."
+  return 0
 }
 
 write_windows10_light_oled_shell() {
@@ -1831,7 +2030,7 @@ gsettings_set_if_available() {
   fi
 }
 
-create_windows10_light_oled_wallpaper() {
+create_windows10_light_oled_svg_fallback() {
   local tmp
   install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
   if [[ -s "$WALLPAPER_FILE" ]] &&
@@ -1897,6 +2096,107 @@ WINDOWS10LIGHTSVG
   return 1
 }
 
+jpeg_is_3840x2160() {
+  local image="$1"
+  [[ -s "$image" && -f "$image" ]] || return 1
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 - "$image" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+try:
+    if path.stat().st_size < 4096 or path.stat().st_size > 64 * 1024 * 1024:
+        raise ValueError("unexpected JPEG file size")
+    data = path.read_bytes()
+    if not data.startswith(b"\xff\xd8"):
+        raise ValueError("not a JPEG stream")
+    i = 2
+    sof = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+    while i < len(data):
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        while i < len(data) and data[i] == 0xFF:
+            i += 1
+        if i >= len(data):
+            break
+        marker = data[i]
+        i += 1
+        if marker in {0xD8, 0xD9, 0x01, *range(0xD0, 0xD8)}:
+            continue
+        if i + 2 > len(data):
+            break
+        length = int.from_bytes(data[i:i + 2], "big")
+        if length < 2 or i + length > len(data):
+            break
+        if marker in sof and length >= 7:
+            height = int.from_bytes(data[i + 3:i + 5], "big")
+            width = int.from_bytes(data[i + 5:i + 7], "big")
+            sys.exit(0 if (width, height) == (3840, 2160) else 1)
+        i += length
+except (OSError, ValueError):
+    pass
+sys.exit(1)
+PY
+}
+
+create_windows10_light_oled_wallpaper() {
+  local source tmp local_image
+  install -d -m 0700 "$(dirname "$WINDOWS10_DEFAULT_WALLPAPER_FILE")"
+  WINDOWS10_ACTIVE_WALLPAPER="$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+
+  if jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE"; then
+    info "Validated the cached Windows 10 Hero wallpaper at exactly 3840x2160."
+    return 0
+  fi
+
+  # Prefer the Windows 10 1903+ light-theme Hero original. It is not stored in
+  # this repository; the user's machine downloads a validated 4K JPEG.
+  for source in "$WINDOWS10_DEFAULT_WALLPAPER_URL" "$WINDOWS10_DEFAULT_WALLPAPER_MIRROR"; do
+    tmp="$(mktemp "$WINDOWS10_DEFAULT_WALLPAPER_FILE.XXXXXX")" || return 1
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsSL --retry 2 --connect-timeout 10 --max-time 150 \
+        --proto '=https' --tlsv1.2 "$source" -o "$tmp" >/dev/null 2>&1 || true
+    elif command -v wget >/dev/null 2>&1; then
+      wget --https-only --tries=2 --timeout=45 -O "$tmp" "$source" >/dev/null 2>&1 || true
+    fi
+    if jpeg_is_3840x2160 "$tmp"; then
+      mv -f -- "$tmp" "$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      chmod 0644 "$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      WINDOWS10_ACTIVE_WALLPAPER="$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      info "Downloaded and validated the Windows 10 4K Hero wallpaper (3840x2160)."
+      return 0
+    fi
+    rm -f -- "$tmp"
+  done
+
+  # If offline, reuse the authentic 4K image shipped by Kali Undercover when it
+  # exists. Do not copy any external artwork into this repository.
+  for local_image in \
+    /usr/share/kali-undercover/backgrounds/Windows-10_org.jpg \
+    /usr/share/kali-undercover/backgrounds/Windows-10.jpg \
+    /mnt/c/Windows/Web/4K/Wallpaper/Windows/img0_3840x2160.jpg; do
+    if jpeg_is_3840x2160 "$local_image"; then
+      cp -f -- "$local_image" "$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      chmod 0644 "$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      WINDOWS10_ACTIVE_WALLPAPER="$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      info "Reused an existing Windows 10 4K Hero wallpaper from this machine."
+      return 0
+    fi
+  done
+
+  # The local SVG is used only as a network-failure fallback when no validated
+  # Windows 10 3840x2160 JPEG is already present on the machine.
+  if create_windows10_light_oled_svg_fallback; then
+    WINDOWS10_ACTIVE_WALLPAPER="$WALLPAPER_FILE"
+    warn "The Windows 10 4K JPEG could not be retrieved; using the locally generated 4K SVG fallback."
+    return 0
+  fi
+  warn "No valid Windows 10 wallpaper could be prepared; the existing desktop background was left untouched."
+  return 1
+}
+
 apply_xfce_wallpaper() {
   local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}" property applied=0
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
@@ -1905,12 +2205,12 @@ apply_xfce_wallpaper() {
      [[ "$DESKTOP_OVERRIDE" != "xfce" ]]; then
     return 0
   fi
-  [[ -s "$WALLPAPER_FILE" ]] || return 0
+  [[ -n "$WINDOWS10_ACTIVE_WALLPAPER" && -s "$WINDOWS10_ACTIVE_WALLPAPER" ]] || return 0
   command -v xfconf-query >/dev/null 2>&1 || return 0
   while IFS= read -r property; do
     case "$property" in
       */last-image)
-        xfconf_set xfce4-desktop "$property" "$WALLPAPER_FILE" string &&
+        xfconf_set xfce4-desktop "$property" "$WINDOWS10_ACTIVE_WALLPAPER" string &&
           applied=1 || warn "Could not set Xfce wallpaper property $property."
         ;;
       */image-style)
@@ -2061,6 +2361,16 @@ apply_plasma_appearance() {
       warn "Could not set the Windows 10 Light OLED Plasma color scheme."
     "$kwrite" --file kdeglobals --group General --key AccentColor "0,120,215" ||
       warn "Could not set the Windows 10 blue accent."
+    # Windows 10 icon theme and pointer settings use KDE native config files.
+    if command -v kwriteconfig6 >/dev/null 2>&1; then
+      kwriteconfig6 --file kdeglobals --group Icons --key Theme "$WINDOWS10_ICON_THEME" || warn "Could not set the Windows 10 Plasma icon theme."
+      kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme "$WINDOWS10_CURSOR_THEME" || warn "Could not set the Windows-style Plasma pointer theme."
+      kwriteconfig6 --file kcminputrc --group Mouse --key cursorSize 24 || warn "Could not set the Windows-style Plasma pointer size."
+    elif command -v kwriteconfig5 >/dev/null 2>&1; then
+      kwriteconfig5 --file kdeglobals --group Icons --key Theme "$WINDOWS10_ICON_THEME" || warn "Could not set the Windows 10 Plasma icon theme."
+      kwriteconfig5 --file kcminputrc --group Mouse --key cursorTheme "$WINDOWS10_CURSOR_THEME" || warn "Could not set the Windows-style Plasma pointer theme."
+      kwriteconfig5 --file kcminputrc --group Mouse --key cursorSize 24 || warn "Could not set the Windows-style Plasma pointer size."
+    fi
     "$kwrite" --file kdeglobals --group KDE --key AnimationDurationFactor "$animation_factor" ||
       warn "Could not set the Plasma animation duration."
   else
@@ -2079,8 +2389,8 @@ apply_plasma_appearance() {
   elif command -v kwriteconfig5 >/dev/null 2>&1; then
     kwriteconfig5 --file kwinrc --group Plugins --key blurEnabled true || warn "Could not enable KWin blur for transient flyouts."
   fi
-  if [[ -s "$WALLPAPER_FILE" ]] && command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
-    plasma-apply-wallpaperimage "$WALLPAPER_FILE" ||
+  if [[ -n "$WINDOWS10_ACTIVE_WALLPAPER" && -s "$WINDOWS10_ACTIVE_WALLPAPER" ]] && command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+    plasma-apply-wallpaperimage "$WINDOWS10_ACTIVE_WALLPAPER" ||
       warn "Plasma wallpaper could not be changed; the existing wallpaper was left in place."
   fi
   info "KDE Plasma configured with Windows 10 Light OLED Qt surfaces, classic blue accent and native KWin composition."
@@ -2186,9 +2496,12 @@ apply_cinnamon_appearance() {
   gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
-  if [[ -s "$WALLPAPER_FILE" ]]; then
+  gsettings_set_if_available org.cinnamon.desktop.interface icon-theme "'$WINDOWS10_ICON_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface cursor-theme "'$WINDOWS10_CURSOR_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface cursor-size "$WINDOWS10_CURSOR_SIZE"
+  if [[ -n "$WINDOWS10_ACTIVE_WALLPAPER" && -s "$WINDOWS10_ACTIVE_WALLPAPER" ]]; then
     local escaped uri
-    escaped="${WALLPAPER_FILE//%/%25}"
+    escaped="${WINDOWS10_ACTIVE_WALLPAPER//%/%25}"
     escaped="${escaped// /%20}"
     escaped="${escaped//#/%23}"
     uri="file://$escaped"
@@ -2207,13 +2520,22 @@ apply_gsettings_appearance() {
   # application surfaces in per-user GTK CSS and only adjusts typography.
   gsettings_set_if_available org.gnome.desktop.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.gnome.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.gnome.desktop.interface icon-theme "'$WINDOWS10_ICON_THEME'"
+  gsettings_set_if_available org.gnome.desktop.interface cursor-theme "'$WINDOWS10_CURSOR_THEME'"
+  gsettings_set_if_available org.gnome.desktop.interface cursor-size "$WINDOWS10_CURSOR_SIZE"
   gsettings_set_if_available org.mate.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.mate.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.mate.interface icon-theme "'$WINDOWS10_ICON_THEME'"
+  gsettings_set_if_available org.mate.interface cursor-theme "'$WINDOWS10_CURSOR_THEME'"
+  gsettings_set_if_available org.mate.interface cursor-size "$WINDOWS10_CURSOR_SIZE"
   gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.cinnamon.desktop.interface icon-theme "'$WINDOWS10_ICON_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface cursor-theme "'$WINDOWS10_CURSOR_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface cursor-size "$WINDOWS10_CURSOR_SIZE"
 
-  [[ -s "$WALLPAPER_FILE" ]] || return 0
-  escaped="${WALLPAPER_FILE//%/%25}"
+  [[ -n "$WINDOWS10_ACTIVE_WALLPAPER" && -s "$WINDOWS10_ACTIVE_WALLPAPER" ]] || return 0
+  escaped="${WINDOWS10_ACTIVE_WALLPAPER//%/%25}"
   escaped="${escaped// /%20}"
   escaped="${escaped//#/%23}"
   uri="file://$escaped"
@@ -2231,7 +2553,7 @@ apply_gsettings_appearance() {
   gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#FFFFFF'"
   gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
 
-  gsettings_set_if_available org.mate.background picture-filename "'$WALLPAPER_FILE'"
+  gsettings_set_if_available org.mate.background picture-filename "'$WINDOWS10_ACTIVE_WALLPAPER'"
   gsettings_set_if_available org.mate.background picture-options "'zoom'"
   gsettings_set_if_available org.mate.background primary-color "'#FFFFFF'"
   gsettings_set_if_available org.mate.background secondary-color "'#FFFFFF'"
@@ -2459,6 +2781,8 @@ apply_theme() {
   restore_legacy_profile_if_detected
   create_backup
   choose_fonts
+  write_windows10_icon_theme
+  write_windows10_cursor_theme
   write_gtk3_css
   write_gtk4_css
   write_gtk2_theme
@@ -2469,8 +2793,8 @@ apply_theme() {
   write_windows10_light_oled_shell
   apply_motion_profile
 
-  info "FLASH Windows 10 Light OLED applied: white canvas, light-neutral surfaces, dark text, square-corner controls, classic blue accents and $MOTION_PROFILE motion."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK/Qt light styling, native window manager, Explorer-equivalent file manager and supported taskbar settings, terminal/editor colors and $MOTION_PROFILE motion."
+  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, square-corner controls and classic blue accents."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: Windows 10 GTK/Qt styling, native window manager, Explorer-equivalent file manager, icons, pointer, wallpaper and terminal/editor colors; existing panel settings are preserved."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -2501,7 +2825,7 @@ restore_theme() {
       PRESENT)
         if [[ -e "$backup" || -L "$backup" ]]; then
           install -d -m 0700 "$(dirname "$target")"
-          rm -f -- "$target"
+          rm -rf -- "$target"
           cp -a -- "$backup" "$target"
         elif is_current_backup_target "$relative"; then
           # Never remove the live file when its original snapshot is missing.
@@ -2516,7 +2840,7 @@ restore_theme() {
         ;;
       ABSENT)
         if is_current_backup_target "$relative"; then
-          rm -f -- "$target"
+          rm -rf -- "$target"
         else
           warn "Ignoring stale ABSENT manifest entry for a path no longer managed: $relative"
         fi
@@ -2597,6 +2921,12 @@ performance_status() {
 }
 
 status() {
+  local current_wallpaper=""
+  if jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE"; then
+    current_wallpaper="$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+  elif [[ -s "$WALLPAPER_FILE" ]]; then
+    current_wallpaper="$WALLPAPER_FILE"
+  fi
   printf 'FLASH Windows 10 Light OLED (release %s)\n' "$WINDOWS10_RELEASE"
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
@@ -2608,9 +2938,12 @@ status() {
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
     printf '  GTK4 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] && echo present || echo missing )"
-    printf '  Windows 10 wallpaper: %s\n' "$( [[ -s "$WALLPAPER_FILE" ]] && echo present || echo missing )"
+    printf '  Windows 10 wallpaper: %s\n' "$( [[ -n "$current_wallpaper" ]] && echo present || echo missing )"
+    printf '  Windows 10 4K Hero JPEG: %s\n' "$( jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE" && echo verified || echo fallback-or-missing )"
+    printf '  Windows 10 icon theme: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/index.theme" ]] && echo present || echo missing )"
+    printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
     if [[ "$(detect_desktop)" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
-      printf '  Windows 10 taskbar: %s\n' "$( xfconf-query -c xfce4-panel -p /panels/panel-1/size >/dev/null 2>&1 && echo configured || echo unavailable )"
+      printf '  Existing Xfce panel: preserved (no panel settings changed)\n'
     fi
   else
     printf '  Theme backup: not created\n'

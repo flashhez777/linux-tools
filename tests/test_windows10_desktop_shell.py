@@ -25,26 +25,23 @@ class Windows10DesktopShellTests(unittest.TestCase):
             ["bash", str(SCRIPT), "help"], capture_output=True, text=True, check=False
         )
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
-        for value in ("Windows 10 taskbar", "Start menu", "Task Manager",
+        for value in ("existing panel", "Task Manager",
                       "File Explorer", "window manager", "restore"):
             self.assertIn(value.lower(), help_result.stdout.lower())
 
-    def test_xfce_taskbar_has_bottom_start_pinned_apps_tasklist_tray_clock(self):
-        for value in (
-            "apply_xfce_windows10_taskbar",
-            "xfconf_array_set",
-            "xfconf_set xfce4-panel /panels/panel-1/position 'p=6;x=0;y=0'",
-            "xfconf_set xfce4-panel /panels/panel-1/size 44 uint",
-            'xfconf_set xfce4-panel /plugins/plugin-1 "$menu_plugin"',
-            '"applicationsmenu"',
-            '"whiskermenu"',
-            "xfconf_set xfce4-panel /plugins/plugin-5 tasklist",
-            "xfconf_set xfce4-panel /plugins/plugin-7 systray",
-            "xfconf_set xfce4-panel /plugins/plugin-8 clock",
-            "xfconf_set xfce4-panel /plugins/plugin-9 showdesktop",
-            "xfce4-panel --restart",
+    def test_existing_xfce_panel_is_preserved_without_reconfiguration(self):
+        start = self.source.index("apply_xfce_windows10_taskbar() {")
+        end = self.source.index("\n}\n", start)
+        panel_function = self.source[start:end]
+        for operation in (
+            "xfconf_set xfce4-panel",
+            "xfconf_array_set xfce4-panel",
+            "restart_xfce_panel",
+            "write_windows10_xfce_launchers",
         ):
-            self.assertIn(value, self.source)
+            self.assertNotIn(operation, panel_function)
+        self.assertIn("Preserving the existing Xfce panel", panel_function)
+        self.assertIn("return 0", panel_function)
 
     def test_explorer_and_task_manager_have_native_launchers_and_keyboard_shortcut(self):
         for value in (
@@ -101,13 +98,13 @@ class Windows10DesktopShellTests(unittest.TestCase):
         ):
             self.assertIn(value, self.source)
 
-    def test_documentation_describes_actual_taskbar_and_native_app_limits(self):
+    def test_documentation_describes_preserved_panel_and_native_app_limits(self):
         for value in (
-            "Windows 10 taskbar",
-            "Start menu",
+            "existing panel",
+            "every configured item",
             "Task Manager",
             "File Explorer",
-            "Xfce panel geometry",
+            "dimensions",
             "actual Linux window managers",
             "rollback",
         ):
