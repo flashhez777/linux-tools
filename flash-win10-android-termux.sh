@@ -557,7 +557,7 @@ open_home_settings() {
 
 magisk_device_report() {
   local key value tmp model locked vbmeta
-  tmp="${CONFIG_DIR}/magisk-device-report.txt.tmp.$"
+  tmp="${CONFIG_DIR}/magisk-device-report.txt.tmp.$$"
   {
     printf 'FLASH MAGISK PREPARATION REPORT\n'
     printf 'Collected: %s\n' "$(date -Iseconds 2>/dev/null || date)"
@@ -667,95 +667,7 @@ PY
     return 1
   fi
 
-  IFS=  say 'ANDROID DEVICE REPORT'
-  say "Manufacturer : $(getprop_value ro.product.manufacturer)"
-  say "Model        : $(getprop_value ro.product.model)"
-  say "Android      : $(getprop_value ro.build.version.release) (API $(getprop_value ro.build.version.sdk))"
-  say "Resolution   : $(detect_resolution)"
-  say "Privileges   : $PRIV_MODE"
-  say "Wallpaper    : $WALLPAPER_FILE"
-  say "Backups      : $ANIMATION_BACKUP ; $PROFILE_BACKUP"
-}
-
-if [ "${1:-}" = '--help' ] || [ "${1:-}" = '-h' ]; then
-  usage
-  exit 0
-fi
-if ! is_android; then
-  err 'Run this script inside Termux on Android.'
-  exit 1
-fi
-
-# Actions that do not need Android-wide privileges must not trigger a Magisk prompt.
-case "${1:-}" in
-  --magisk-prepare)
-    prepare_magisk_app
-    exit $?
-    ;;
-  --wallpaper)
-    apply_wallpaper
-    exit $?
-    ;;
-  --launcher)
-    open_launcher_page
-    exit $?
-    ;;
-  --report)
-    PRIV_MODE='not-probed'
-    show_report
-    exit 0
-    ;;
-  --restore|--tune|--auto|--apply|--reboot|'')
-    detect_privileges || true
-    ;;
-  *)
-    err "Unknown option: $1"
-    usage
-    exit 2
-    ;;
-esac
-
-case "${1:-}" in
-  --restore)
-    restore_settings
-    exit $?
-    ;;
-  --tune)
-    apply_profile
-    exit $?
-    ;;
-  --reboot)
-    reboot_device
-    exit $?
-    ;;
-esac
-
-say "${BLUE}${APP_NAME}${RESET}"
-say "Android: $(getprop_value ro.build.version.release) | Privilege mode: $PRIV_MODE"
-say ''
-tune_status=0
-wallpaper_status=0
-apply_profile || tune_status=$?
-apply_wallpaper || wallpaper_status=$?
-say ''
-say 'Windows 10-style launcher: Square Home provides the Metro/tile home screen.'
-say 'Install it and select it as the default Home app; Android does not allow silent launcher replacement.'
-open_launcher_page || true
-open_home_settings || true
-say ''
-if [ "$tune_status" -eq 0 ]; then
-  ok 'Android safe performance/Developer Options profile applied.'
-else
-  warn 'Wallpaper may be applied, but Android settings tuning needs authorized root or Shizuku.'
-fi
-if [ "$wallpaper_status" -eq 0 ]; then
-  ok 'Windows 10-inspired Home and Lock screen wallpapers applied.'
-else
-  warn 'Wallpaper application needs a working Termux:API companion app; see the instructions above.'
-fi
-say "Restore Android settings: bash $0 --restore"
-# Return nonzero only when the wallpaper path failed; lack of root is a clearly reported optional gate.
-[ "$wallpaper_status" -eq 0 ]\t' read -r tag url digest size < "$metadata"
+  IFS=$'\t' read -r tag url digest size < "$metadata"
   rm -f -- "$metadata"
   expected="${digest#sha256:}"
   apk_tmp="${CACHE_DIR}/Magisk-${tag}.apk.part"
@@ -858,6 +770,10 @@ fi
 
 # Actions that do not need Android-wide privileges must not trigger a Magisk prompt.
 case "${1:-}" in
+  --magisk-prepare)
+    prepare_magisk_app
+    exit $?
+    ;;
   --wallpaper)
     apply_wallpaper
     exit $?
@@ -871,7 +787,7 @@ case "${1:-}" in
     show_report
     exit 0
     ;;
-  --restore|--tune|--auto|--apply|'')
+  --restore|--tune|--auto|--apply|--reboot|'')
     detect_privileges || true
     ;;
   *)
@@ -888,6 +804,10 @@ case "${1:-}" in
     ;;
   --tune)
     apply_profile
+    exit $?
+    ;;
+  --reboot)
+    reboot_device
     exit $?
     ;;
 esac
