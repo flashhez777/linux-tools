@@ -1983,7 +1983,7 @@ curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
   https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-root-terminal-kali.sh | bash
 ```
 
-After installation, **log out of the desktop and log back in** so terminal launchers receive the updated account shell. Every new interactive shell session for that account then invokes `sudo -i` and uses normal sudo authentication. Non-interactive commands such as `bash -c '...'` continue through the user's original shell.
+After installation, **log out of the desktop and log back in** so terminal launchers receive the updated account shell. An existing FLASH V1 user-local CLI is changed to a forwarding shim; unrelated commands are preserved. Every new interactive shell session for that account then invokes `sudo -i` and uses normal sudo authentication. Non-interactive commands such as `bash -c '...'` continue through the user's original shell.
 
 Commands:
 
