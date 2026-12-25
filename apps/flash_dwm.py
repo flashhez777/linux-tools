@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """FLASH Windows 10 Desktop Window Manager control panel for Xfwm4."""
-# FLASH_WINDOWS10_DWM_CONTROL_V1
+# FLASH_WINDOWS10_DWM_CONTROL_V2
 from __future__ import annotations
 
 import shutil
@@ -19,26 +19,59 @@ window { background: #ffffff; color: #1f1f1f; font-family: 'Segoe UI', 'Noto San
 .dwm-title { color: #0078d7; font-size: 24px; font-weight: 300; }
 .dwm-card { background: #ffffff; border: 1px solid #d9dce0; border-radius: 2px; padding: 12px; }
 .dwm-muted { color: #626d78; }
+.dwm-section { color: #0078d7; font-size: 15px; font-weight: 600; margin-top: 8px; }
 .dwm-primary { background: #0078d7; color: #ffffff; border: 1px solid #006cc1; border-radius: 2px; padding: 7px 14px; }
+.dwm-value { color: #1f1f1f; font-weight: 600; min-width: 34px; }
 """
 
-
-OPTIONS = (
-    ("use_compositing", "Enable desktop composition", "GPU-assisted window transparency and effects.", True),
+BOOLEAN_OPTIONS = (
+    ("use_compositing", "Desktop composition", "Enable Xfwm4's built-in compositor and transparent effects.", True),
     ("show_frame_shadow", "Window shadows", "Soft shadows around normal application windows.", True),
     ("show_dock_shadow", "Dock and panel shadows", "Shadows beneath docks and desktop panels.", True),
     ("show_popup_shadow", "Popup shadows", "Shadows on menus, tooltips and popup windows.", True),
+    ("unredirect_overlays", "Allow full-screen compositor bypass", "Let full-screen video and games bypass composition when the client requests it.", True),
+    ("snap_to_border", "Snap to screen edges", "Snap windows to the monitor edges.", True),
     ("snap_to_windows", "Snap windows together", "Align windows when they are moved close to each other.", True),
-    ("tile_on_move", "Edge snapping and tiling", "Snap windows to screen edges while dragging.", True),
+    ("tile_on_move", "Edge tiling", "Tile windows when dragged against screen edges.", True),
+    ("raise_on_click", "Raise window on click", "Bring the clicked window to the foreground.", True),
+    ("mousewheel_rollup", "Roll windows up with the mouse wheel", "Windows 10 does not use titlebar roll-up; disabled by default.", False),
+    ("cycle_draw_frame", "Show frame in window switcher", "Draw the window frame while cycling through open windows.", True),
+    ("cycle_hidden", "Include hidden windows in switcher", "Include hidden windows in Alt+Tab cycling.", False),
+    ("cycle_minimum", "Include minimized windows in switcher", "Include minimized windows in Alt+Tab cycling.", False),
+    ("cycle_workspaces", "Cycle across workspaces", "Include windows from other workspaces during Alt+Tab cycling.", False),
+)
+
+RANGE_OPTIONS = (
+    ("inactive_opacity", "Inactive window opacity", "Opacity of inactive windows, in percent.", 96, 0, 100),
+    ("frame_opacity", "Window frame opacity", "Opacity of window frames and titlebars, in percent.", 100, 0, 100),
+    ("shadow_opacity", "Window shadow opacity", "Opacity of Xfwm4 window shadows, in percent.", 55, 0, 100),
+    ("focus_delay", "Pointer focus delay", "Delay before pointer/sloppy focus activates a window, in milliseconds.", 250, 0, 1000),
+)
+
+CHOICE_OPTIONS = (
+    (
+        "vblank_mode",
+        "Presentation synchronization",
+        "Choose the compositor's VBlank method. A change is saved immediately but requires Xfwm4 to restart.",
+        "auto",
+        (("auto", "Automatic"), ("glx", "GLX"), ("xpresent", "XPresent"), ("off", "Off")),
+    ),
+    (
+        "focus_mode",
+        "Window focus model",
+        "Click focus is the conventional Windows desktop behavior; sloppy focus follows the pointer.",
+        "click",
+        (("click", "Click to focus"), ("sloppy", "Focus follows pointer")),
+    ),
 )
 
 
 class DesktopWindowManagerWindow(Gtk.Window):
-    """User-level settings panel for the active Xfwm4 window manager."""
+    """User-level tuning panel for the active Xfwm4 manager and compositor."""
 
     def __init__(self):
         super().__init__(title="Desktop Window Manager")
-        self.set_default_size(700, 560)
+        self.set_default_size(820, 760)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_name("preferences-system")
         provider = Gtk.CssProvider()
@@ -51,6 +84,10 @@ class DesktopWindowManagerWindow(Gtk.Window):
 
         self.xfconf = shutil.which("xfconf-query")
         self.switches: dict[str, Gtk.Switch] = {}
+        self.scales: dict[str, Gtk.Scale] = {}
+        self.choices: dict[str, Gtk.ComboBoxText] = {}
+        self._refreshing = False
+
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(root)
 
@@ -60,46 +97,48 @@ class DesktopWindowManagerWindow(Gtk.Window):
         title.get_style_context().add_class("dwm-title")
         header.pack_start(title, False, False, 0)
         sub = Gtk.Label(
-            label="FLASH Windows 10 composition and window behavior controls",
+            label="FLASH Windows 10 window, compositor and presentation controls",
             xalign=0,
         )
         sub.get_style_context().add_class("dwm-muted")
         header.pack_start(sub, False, False, 0)
         root.pack_start(header, False, False, 0)
 
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        root.pack_start(scroll, True, True, 0)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         body.set_margin_top(16)
         body.set_margin_bottom(16)
         body.set_margin_start(18)
         body.set_margin_end(18)
-        root.pack_start(body, True, True, 0)
+        scroll.add(body)
 
         engine = Gtk.Label(
-            label="Active engine: Xfwm4 (native Xfce window manager and compositor)",
+            label="Active engine: Xfwm4 (native Xfce window manager and built-in compositor)",
             xalign=0,
         )
         engine.get_style_context().add_class("dwm-muted")
         body.pack_start(engine, False, False, 0)
 
-        for key, label, description, default in OPTIONS:
-            card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-            card.get_style_context().add_class("dwm-card")
-            text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            name = Gtk.Label(label=label, xalign=0)
-            name.set_markup(f"<b>{label}</b>")
-            detail = Gtk.Label(label=description, xalign=0)
-            detail.get_style_context().add_class("dwm-muted")
-            detail.set_line_wrap(True)
-            text_box.pack_start(name, False, False, 0)
-            text_box.pack_start(detail, False, False, 0)
-            card.pack_start(text_box, True, True, 0)
-            toggle = Gtk.Switch()
-            toggle.set_valign(Gtk.Align.CENTER)
-            toggle.set_active(self._read_bool(key, default))
-            toggle.connect("notify::active", self._switch_changed, key)
-            card.pack_end(toggle, False, False, 0)
-            self.switches[key] = toggle
-            body.pack_start(card, False, False, 0)
+        self._section(body, "Composition and presentation")
+        for key in ("use_compositing", "show_frame_shadow", "show_dock_shadow",
+                    "show_popup_shadow", "unredirect_overlays"):
+            self._add_boolean(body, key)
+
+        self._section(body, "Window behavior and focus")
+        for key in ("snap_to_border", "snap_to_windows", "tile_on_move",
+                    "raise_on_click", "mousewheel_rollup", "cycle_draw_frame",
+                    "cycle_hidden", "cycle_minimum", "cycle_workspaces"):
+            self._add_boolean(body, key)
+
+        self._section(body, "Opacity and focus timing")
+        for key, label, description, default, minimum, maximum in RANGE_OPTIONS:
+            self._add_range(body, key, label, description, default, minimum, maximum)
+
+        self._section(body, "Rendering and focus modes")
+        for key, label, description, default, values in CHOICE_OPTIONS:
+            self._add_choice(body, key, label, description, default, values)
 
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         apply_button = Gtk.Button(label="Apply Windows 10 preset")
@@ -112,7 +151,13 @@ class DesktopWindowManagerWindow(Gtk.Window):
         body.pack_start(footer, False, False, 6)
 
         note = Gtk.Label(
-            label="The window manager remains Xfwm4. These controls do not launch a second compositor, replace the window manager process, or require root access.",
+            label=(
+                "Changes are written to the current user's Xfconf settings. "
+                "VBlank mode needs an Xfwm4 restart (log out/in) to take effect. "
+                "This panel does not restart the window manager, launch Picom, "
+                "or replace Xfwm4. The separate suckless DWM session tuner is "
+                "not the same compositor."
+            ),
             xalign=0,
         )
         note.set_line_wrap(True)
@@ -126,74 +171,182 @@ class DesktopWindowManagerWindow(Gtk.Window):
         self.status.set_margin_bottom(8)
         root.pack_end(self.status, False, False, 0)
 
-    def _read_bool(self, key: str, default: bool) -> bool:
+    @staticmethod
+    def _section(parent: Gtk.Box, label: str) -> None:
+        heading = Gtk.Label(label=label, xalign=0)
+        heading.get_style_context().add_class("dwm-section")
+        parent.pack_start(heading, False, False, 4)
+
+    def _description(self, label: str, description: str) -> Gtk.Box:
+        text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        name = Gtk.Label(label=label, xalign=0)
+        name.set_markup(f"<b>{label}</b>")
+        detail = Gtk.Label(label=description, xalign=0)
+        detail.get_style_context().add_class("dwm-muted")
+        detail.set_line_wrap(True)
+        text_box.pack_start(name, False, False, 0)
+        text_box.pack_start(detail, False, False, 0)
+        return text_box
+
+    def _add_boolean(self, parent: Gtk.Box, key: str) -> None:
+        _key, label, description, default = next(
+            option for option in BOOLEAN_OPTIONS if option[0] == key
+        )
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        card.get_style_context().add_class("dwm-card")
+        card.pack_start(self._description(label, description), True, True, 0)
+        toggle = Gtk.Switch()
+        toggle.set_valign(Gtk.Align.CENTER)
+        toggle.set_active(self._read_bool(key, default))
+        toggle.connect("notify::active", self._switch_changed, key)
+        card.pack_end(toggle, False, False, 0)
+        self.switches[key] = toggle
+        parent.pack_start(card, False, False, 0)
+
+    def _add_range(self, parent, key, label, description, default, minimum, maximum):
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        card.get_style_context().add_class("dwm-card")
+        card.pack_start(self._description(label, description), True, True, 0)
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, minimum, maximum, 1)
+        scale.set_value(self._read_int(key, default))
+        scale.set_digits(0)
+        scale.set_value_pos(Gtk.PositionType.RIGHT)
+        scale.set_size_request(190, -1)
+        scale.connect("value-changed", self._scale_changed, key)
+        card.pack_end(scale, False, False, 0)
+        self.scales[key] = scale
+        parent.pack_start(card, False, False, 0)
+
+    def _add_choice(self, parent, key, label, description, default, values):
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        card.get_style_context().add_class("dwm-card")
+        card.pack_start(self._description(label, description), True, True, 0)
+        combo = Gtk.ComboBoxText()
+        for value, text in values:
+            combo.append(value, text)
+        current = self._read_text(key, default)
+        combo.set_active_id(current if current in {item[0] for item in values} else default)
+        combo.connect("changed", self._choice_changed, key)
+        card.pack_end(combo, False, False, 0)
+        self.choices[key] = combo
+        parent.pack_start(card, False, False, 0)
+
+    def _read_text(self, key: str, default: str) -> str:
         if not self.xfconf:
             return default
-        path = f"/general/{key}"
         try:
             result = subprocess.run(
-                [self.xfconf, "-c", "xfwm4", "-p", path],
+                [self.xfconf, "-c", "xfwm4", "-p", f"/general/{key}"],
                 capture_output=True, text=True, timeout=2, check=False,
             )
-            if result.returncode == 0:
-                value = result.stdout.strip().lower()
-                if value in ("true", "1", "yes"):
-                    return True
-                if value in ("false", "0", "no"):
-                    return False
+            if result.returncode == 0 and result.stdout.strip():
+                return result.stdout.strip()
         except (OSError, subprocess.SubprocessError):
             pass
         return default
 
-    def _write_bool(self, key: str, value: bool) -> bool:
+    def _read_bool(self, key: str, default: bool) -> bool:
+        value = self._read_text(key, "true" if default else "false").lower()
+        if value in ("true", "1", "yes"):
+            return True
+        if value in ("false", "0", "no"):
+            return False
+        return default
+
+    def _read_int(self, key: str, default: int) -> int:
+        try:
+            return max(0, min(1000, int(self._read_text(key, str(default)))))
+        except ValueError:
+            return default
+
+    def _write(self, key: str, kind: str, value) -> bool:
         if not self.xfconf:
             self.status.set_text("xfconf-query is unavailable; settings were not changed.")
             return False
         path = f"/general/{key}"
-        text = "true" if value else "false"
+        text = str(value).lower() if isinstance(value, bool) else str(value)
         try:
             result = subprocess.run(
                 [self.xfconf, "-c", "xfwm4", "-p", path, "-s", text],
                 capture_output=True, text=True, timeout=3, check=False,
             )
             if result.returncode != 0:
-                # Create the channel property if this Xfwm4 version has not
-                # exposed it yet. The user-level Xfconf daemon owns the value.
                 result = subprocess.run(
                     [self.xfconf, "-c", "xfwm4", "-p", path,
-                     "--create", "--type", "bool", "-s", text],
+                     "--create", "--type", kind, "-s", text],
                     capture_output=True, text=True, timeout=3, check=False,
                 )
             if result.returncode != 0:
                 self.status.set_text(result.stderr.strip() or f"Could not set {key}")
                 return False
-            self.status.set_text(f"{key.replace('_', ' ').capitalize()} {'enabled' if value else 'disabled'}.")
             return True
         except (OSError, subprocess.SubprocessError) as error:
             self.status.set_text(str(error))
             return False
 
     def _switch_changed(self, switch: Gtk.Switch, _property, key: str) -> None:
-        self._write_bool(key, switch.get_active())
+        if not self._refreshing:
+            value = switch.get_active()
+            if self._write(key, "bool", value):
+                self.status.set_text(f"{key.replace('_', ' ').capitalize()} {'enabled' if value else 'disabled'}.")
+
+    def _scale_changed(self, scale: Gtk.Scale, key: str) -> None:
+        if not self._refreshing:
+            value = int(round(scale.get_value()))
+            if self._write(key, "int", value):
+                self.status.set_text(f"{key.replace('_', ' ').capitalize()} set to {value}%.")
+
+    def _choice_changed(self, combo: Gtk.ComboBoxText, key: str) -> None:
+        if not self._refreshing:
+            value = combo.get_active_id()
+            if value and self._write(key, "string", value):
+                if key == "vblank_mode":
+                    self.status.set_text(
+                        f"VBlank mode saved as {value}; restart Xfwm4 or log out/in to activate it."
+                    )
+                else:
+                    self.status.set_text(f"{key.replace('_', ' ').capitalize()} set to {value}.")
 
     def apply_preset(self) -> None:
+        self._refreshing = True
+        for key, _label, _description, default in BOOLEAN_OPTIONS:
+            self.switches[key].set_active(default)
+        for key, _label, _description, default, _minimum, _maximum in RANGE_OPTIONS:
+            self.scales[key].set_value(default)
+        for key, _label, _description, default, _values in CHOICE_OPTIONS:
+            self.choices[key].set_active_id(default)
+        self._refreshing = False
+
         failures = []
-        for key, _label, _description, default in OPTIONS:
-            switch = self.switches[key]
-            if switch.get_active() != default:
-                switch.set_active(default)
-            elif not self._write_bool(key, default):
+        for key, _label, _description, default in BOOLEAN_OPTIONS:
+            if not self._write(key, "bool", default):
                 failures.append(key)
+        for key, _label, _description, default, _minimum, _maximum in RANGE_OPTIONS:
+            if not self._write(key, "int", default):
+                failures.append(key)
+        for key, _label, _description, default, _values in CHOICE_OPTIONS:
+            if not self._write(key, "string", default):
+                failures.append(key)
+
         if failures:
             self.status.set_text("Could not apply: " + ", ".join(failures))
         else:
-            self.status.set_text("Windows 10 composition preset applied to Xfwm4.")
+            self.status.set_text(
+                "Windows 10 Xfwm4 profile applied. VBlank mode is active after Xfwm4 restarts."
+            )
 
     def refresh(self) -> None:
-        for key, _label, _description, default in OPTIONS:
+        self._refreshing = True
+        for key, _label, _description, default in BOOLEAN_OPTIONS:
             self.switches[key].set_active(self._read_bool(key, default))
+        for key, _label, _description, default, _minimum, _maximum in RANGE_OPTIONS:
+            self.scales[key].set_value(self._read_int(key, default))
+        for key, _label, _description, default, values in CHOICE_OPTIONS:
+            current = self._read_text(key, default)
+            allowed = {item[0] for item in values}
+            self.choices[key].set_active_id(current if current in allowed else default)
+        self._refreshing = False
         self.status.set_text("Xfwm4 settings refreshed.")
-
 
 def main() -> int:
     if not shutil.which("xfconf-query"):
