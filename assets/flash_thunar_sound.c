@@ -52,8 +52,11 @@ flash_play_navigation_sound (void)
   if (theme == NULL || *theme == '\0')
     theme = "FLASH-Windows10";
 
+  /* Use a separate event from GTK's canberra-gtk-module button-pressed
+   * hook. Otherwise the same toolbar click can produce two overlapping ticks.
+   */
   ca_context_play (flash_sound_context, 0,
-                   CA_PROP_EVENT_ID, "button-pressed",
+                   CA_PROP_EVENT_ID, "window-inactive-click",
                    CA_PROP_CANBERRA_XDG_THEME_NAME, theme,
                    CA_PROP_CANBERRA_XDG_THEME_OUTPUT_PROFILE, "stereo",
                    CA_PROP_MEDIA_ROLE, "event",
