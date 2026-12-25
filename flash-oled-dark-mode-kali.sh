@@ -184,6 +184,14 @@ Optional performance:
   --performance enables the separate FLASH adaptive performance tuner. It is
   opt-in and reversible; it is not required for OLED styling. It can tune DWM/Picom
   scheduling only when the optional service and relevant process exist.
+  It does not overclock, raise voltage, disable thermal controls, force CPU/GPU
+  clocks, or set real-time scheduling. It respects active power managers and
+  retains thermal safeguards.
+
+Commands:
+  flash-oled-dark-mode-kali.sh performance enable
+  flash-oled-dark-mode-kali.sh performance status
+  flash-oled-dark-mode-kali.sh performance restore
 
 Motion:
   --motion full       Native desktop motion and animations.
