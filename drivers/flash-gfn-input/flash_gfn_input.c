@@ -73,6 +73,7 @@ struct flash_gfn_state {
 	u16 button_override[KEY_CNT];
 	u16 axis_override[ABS_CNT];
 	unsigned long invert_axes[BITS_TO_LONGS(ABS_CNT)];
+	unsigned long dpad_state;
 
 	u16 default_axis[ABS_CNT];
 	u8 axis_kind[ABS_CNT];
@@ -251,8 +252,6 @@ static bool flash_supported_button(unsigned int code)
 	case BTN_NORTH:
 	case BTN_TL:
 	case BTN_TR:
-	case BTN_TL2:
-	case BTN_TR2:
 	case BTN_SELECT:
 	case BTN_START:
 	case BTN_MODE:
@@ -381,6 +380,57 @@ static unsigned int flash_default_button_target(
 }
 
 
+static bool flash_is_dpad_button(unsigned int code)
+{
+	return code == BTN_DPAD_UP || code == BTN_DPAD_DOWN ||
+	       code == BTN_DPAD_LEFT || code == BTN_DPAD_RIGHT;
+}
+
+static void flash_report_dpad_button(struct flash_gfn_state *state,
+				     unsigned int source_code, int value)
+{
+	unsigned int bit;
+	int horizontal, vertical;
+
+	/* Prefer the real hat axes when the physical driver provides them. */
+	if (flash_has_axis(state->source, ABS_HAT0X) &&
+	    flash_has_axis(state->source, ABS_HAT0Y))
+		return;
+
+	switch (source_code) {
+	case BTN_DPAD_UP:
+		bit = 0;
+		break;
+	case BTN_DPAD_DOWN:
+		bit = 1;
+		break;
+	case BTN_DPAD_LEFT:
+		bit = 2;
+		break;
+	case BTN_DPAD_RIGHT:
+		bit = 3;
+		break;
+	default:
+		return;
+	}
+
+	if (value)
+		set_bit(bit, &state->dpad_state);
+	else
+		clear_bit(bit, &state->dpad_state);
+
+	horizontal = (test_bit(3, &state->dpad_state) ? 1 : 0) -
+		     (test_bit(2, &state->dpad_state) ? 1 : 0);
+	vertical = (test_bit(1, &state->dpad_state) ? 1 : 0) -
+		   (test_bit(0, &state->dpad_state) ? 1 : 0);
+
+	input_report_abs(state->virtual, ABS_HAT0X,
+			 clamp_t(int, horizontal, -1, 1));
+	input_report_abs(state->virtual, ABS_HAT0Y,
+			 clamp_t(int, vertical, -1, 1));
+}
+
+
 static void flash_report_button(struct flash_gfn_state *state,
 				unsigned int source_code, int value)
 {
@@ -394,6 +444,11 @@ static void flash_report_button(struct flash_gfn_state *state,
 	spin_lock_irqsave(&state->config_lock, flags);
 	override = state->button_override[source_code];
 	spin_unlock_irqrestore(&state->config_lock, flags);
+
+	if (override == FLASH_BUTTON_NONE && flash_is_dpad_button(source_code)) {
+		flash_report_dpad_button(state, source_code, value);
+		return;
+	}
 
 	if (override != FLASH_BUTTON_NONE)
 		target = override;
@@ -491,6 +546,7 @@ static void __flash_resync_virtual_state_locked(struct flash_gfn_state *state)
 	}
 
 	/* Release every browser-facing control before publishing the new map. */
+	state->dpad_state = 0;
 	for_each_set_bit(code, state->virtual->keybit, KEY_CNT) {
 		if (flash_supported_button(code))
 			input_report_key(state->virtual, code, 0);
@@ -669,6 +725,9 @@ static ssize_t flash_button_map_store(struct device *dev,
 	bitmap_zero(output_targets, KEY_CNT);
 	for_each_set_bit(source, state->source->keybit, KEY_CNT) {
 		if (!flash_supported_button(source))
+			continue;
+		if (flash_is_dpad_button(source) &&
+		    new_map[source] == FLASH_BUTTON_NONE)
 			continue;
 		mapped_target = new_map[source] != FLASH_BUTTON_NONE ?
 			new_map[source] :
@@ -889,17 +948,11 @@ static void flash_setup_virtual_capabilities(struct input_dev *virtual)
 	input_set_capability(virtual, EV_KEY, BTN_NORTH);
 	input_set_capability(virtual, EV_KEY, BTN_TL);
 	input_set_capability(virtual, EV_KEY, BTN_TR);
-	input_set_capability(virtual, EV_KEY, BTN_TL2);
-	input_set_capability(virtual, EV_KEY, BTN_TR2);
 	input_set_capability(virtual, EV_KEY, BTN_SELECT);
 	input_set_capability(virtual, EV_KEY, BTN_START);
 	input_set_capability(virtual, EV_KEY, BTN_MODE);
 	input_set_capability(virtual, EV_KEY, BTN_THUMBL);
 	input_set_capability(virtual, EV_KEY, BTN_THUMBR);
-	input_set_capability(virtual, EV_KEY, BTN_DPAD_UP);
-	input_set_capability(virtual, EV_KEY, BTN_DPAD_DOWN);
-	input_set_capability(virtual, EV_KEY, BTN_DPAD_LEFT);
-	input_set_capability(virtual, EV_KEY, BTN_DPAD_RIGHT);
 
 	input_set_abs_params(virtual, ABS_X, -32768, 32767, 16, 128);
 	input_set_abs_params(virtual, ABS_Y, -32768, 32767, 16, 128);
