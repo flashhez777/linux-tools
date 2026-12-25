@@ -821,7 +821,11 @@ def configure_native_menu_integration() -> str:
     candidate = Path(sys.argv[0])
     if candidate.name not in {"flash-geforce-now-kali", "flash-geforcenow-kali.py"}:
         located = shutil.which("flash-geforce-now-kali")
-        candidate = Path(located) if located else Path(__file__).resolve()
+        candidate = (
+            Path(located)
+            if located and Path(located).name == "flash-geforce-now-kali"
+            else Path(__file__).resolve()
+        )
     if not candidate.is_absolute():
         candidate = candidate.resolve()
     if candidate.is_symlink() or not candidate.is_file() or not os.access(candidate, os.X_OK):
@@ -887,7 +891,7 @@ def install_official_client(as_of: date | None = None) -> str:
         f"Installed/updated NVIDIA's official GeForce NOW Flatpak and its "
         f"manifest-declared Freedesktop {runtime_branch} runtime for this user."
     )
-    return install_message + "\\n" + configure_native_menu_integration()
+    return install_message + "\n" + configure_native_menu_integration()
 
 
 def find_chromium_executable() -> str | None:
