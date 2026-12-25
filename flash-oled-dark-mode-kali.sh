@@ -62,39 +62,28 @@ github_auth_token() {
 }
 
 download_flash_repo_file() {
-  local path="$1" ref="$2" destination="$3" token api_url raw_url
+  local path="$1" ref="$2" destination="$3" token api_url
   token="$(github_auth_token)"
+  [[ -n "$token" ]] || {
+    warn "This is a private repository; authenticate with gh auth login or GH_TOKEN/GITHUB_TOKEN before downloading $path."
+    return 1
+  }
   api_url="https://api.github.com/repos/flashhez777/linux-tools/contents/$path?ref=$ref"
-  raw_url="https://raw.githubusercontent.com/flashhez777/linux-tools/$ref/$path"
 
-  if [[ -n "$token" ]]; then
-    if command -v curl >/dev/null 2>&1; then
-      curl --fail --location --silent --show-error --retry 3 \
-        --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
-        -H "Authorization: Bearer $token" \
-        -H 'Accept: application/vnd.github.raw+json' \
-        -H 'X-GitHub-Api-Version: 2022-11-28' \
-        "$api_url" -o "$destination"
-    elif command -v wget >/dev/null 2>&1; then
-      wget --https-only --tries=3 --timeout=45 \
-        --header="Authorization: Bearer $token" \
-        --header='Accept: application/vnd.github.raw+json' \
-        -O "$destination" "$api_url"
-    else
-      return 1
-    fi
-    return $?
-  fi
-
-  # Keep unauthenticated downloads for public forks; this repository itself
-  # is private, so its raw URLs need GH_TOKEN/GITHUB_TOKEN or gh auth login.
   if command -v curl >/dev/null 2>&1; then
     curl --fail --location --silent --show-error --retry 3 \
       --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
-      -H 'Cache-Control: no-cache' "$raw_url" -o "$destination"
+      -H "Authorization: Bearer $token" \
+      -H 'Accept: application/vnd.github.raw+json' \
+      -H 'X-GitHub-Api-Version: 2022-11-28' \
+      "$api_url" -o "$destination"
   elif command -v wget >/dev/null 2>&1; then
-    wget --https-only --tries=3 --timeout=45 -O "$destination" "$raw_url"
+    wget --https-only --tries=3 --timeout=45 \
+      --header="Authorization: Bearer $token" \
+      --header='Accept: application/vnd.github.raw+json' \
+      -O "$destination" "$api_url"
   else
+    warn "curl or wget is unavailable; cannot download private FLASH file $path."
     return 1
   fi
 }
