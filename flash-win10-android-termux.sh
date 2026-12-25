@@ -784,7 +784,7 @@ prepare_magisk_app() {
     say "Open this APK in Android Files: $MAGISK_APK"
     return 1
   fi
-  if ! termux-open "$MAGISK_APK"; then
+  if ! termux-open --view --content-type application/vnd.android.package-archive "$MAGISK_APK"; then
     err 'Could not open the APK installer automatically.'
     say "Open this file manually in Android Files: $MAGISK_APK"
     return 1
