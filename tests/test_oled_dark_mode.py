@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -392,10 +393,19 @@ with log.open("a", encoding="utf-8") as handle:
             fake_xdg_dir.chmod(0o755)
             for executable in ("thunar", "xfce4-taskmanager", "xfce4-terminal",
                                "xfce4-appfinder", "xfce4-popup-whiskermenu", "exo-open",
-                               "tint2", "wmctrl", "pkill"):
+                               "wmctrl", "pkill"):
                 fake = fake_bin / executable
                 fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
                 fake.chmod(0o755)
+            fake_tint2 = fake_bin / "tint2"
+            fake_tint2.write_text(
+                "#!/usr/bin/env python3\n"
+                "import signal, time\n"
+                "signal.signal(signal.SIGUSR1, lambda *_: None)\n"
+                "while True: time.sleep(1)\n",
+                encoding="utf-8",
+            )
+            fake_tint2.chmod(0o755)
             fake_curl = fake_bin / "curl"
             fake_curl.write_text("""#!/usr/bin/env python3
 import sys
@@ -500,14 +510,34 @@ else:
                 encoding="utf-8",
             )
             env = os.environ.copy()
+            runtime_dir = home / ".runtime"
+            runtime_dir.mkdir()
             env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
-                        "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE",
+                        "XDG_STATE_HOME": str(state), "XDG_RUNTIME_DIR": str(runtime_dir),
+                        "XDG_CURRENT_DESKTOP": "XFCE",
                         "GH_TOKEN": "test-token-with-contents-read",
                         "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", "")})
+
+            taskbar_pid_file = runtime_dir / "flash-windows10-tint2.pid"
+            def cleanup_live_taskbar():
+                if taskbar_pid_file.is_file():
+                    try:
+                        os.kill(int(taskbar_pid_file.read_text(encoding="utf-8").strip()), 15)
+                    except (OSError, ValueError):
+                        pass
+            self.addCleanup(cleanup_live_taskbar)
 
             installed = subprocess.run([ "bash", str(SCRIPT), "install", "--motion", "full"], env=env,
                                        capture_output=True, text=True)
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not taskbar_pid_file.is_file():
+                time.sleep(0.05)
+            self.assertTrue(taskbar_pid_file.is_file(), installed.stdout + installed.stderr)
+            taskbar_pid = int(taskbar_pid_file.read_text(encoding="utf-8").strip())
+            os.kill(taskbar_pid, 0)
+            taskbar_cmdline = Path(f"/proc/{taskbar_pid}/cmdline").read_bytes().replace(b"\\0", b" ").decode(errors="replace")
+            self.assertIn("flash-windows10.tint2rc", taskbar_cmdline)
             installed_apps = home / ".local/lib/flash-windows10/apps"
             installed_launchers = home / ".local/bin"
             for filename, marker, launcher in (
@@ -690,6 +720,9 @@ else:
             self.assertEqual(reinstalled.returncode, 0, reinstalled.stdout + reinstalled.stderr)
             self.assertIn("Existing first-run backup preserved", reinstalled.stdout)
             self.assertNotIn("Original user settings restored", reinstalled.stdout)
+            current_taskbar_pid = int(taskbar_pid_file.read_text(encoding="utf-8").strip())
+            self.assertEqual(current_taskbar_pid, taskbar_pid)
+            os.kill(current_taskbar_pid, 0)
             self.assertNotIn("restoring the saved first-run settings", reinstalled.stderr)
             current_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN", current_css)
@@ -711,6 +744,9 @@ else:
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
                                       capture_output=True, text=True)
             self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+            self.assertFalse(taskbar_pid_file.exists())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(taskbar_pid, 0)
             self.assertNotIn("Unknown option --array", restored.stderr)
             self.assertNotIn("Could not restore Xfconf array", restored.stderr)
             self.assertEqual((home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"), original_css)
