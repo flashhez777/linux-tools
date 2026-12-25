@@ -221,17 +221,16 @@ else
 fi
 if [ "$NO_NATIVE" -eq 0 ]; then
     log "Inspecting NVIDIA's published Flatpak runtime requirement before installing the native client."
-    if NATIVE_INSTALL_OUTPUT="$(python3 "$APP_FILE" --install-native 2>&1)"; then
-        printf '%s\n' "$NATIVE_INSTALL_OUTPUT"
-        if [[ "$NATIVE_INSTALL_OUTPUT" == *"Native NVIDIA Flatpak skipped:"* ]]; then
-            warn "NVIDIA's native client was not installed or updated because its declared runtime is end-of-life; the FLASH browser and unified controller HID service remain available."
-        else
-            log "NVIDIA's official GeForce NOW Flatpak installation completed."
-        fi
-    else
+    if ! NATIVE_INSTALL_OUTPUT="$(python3 "$APP_FILE" --install-native 2>&1)"; then
         printf '%s\n' "$NATIVE_INSTALL_OUTPUT" >&2
-        warn "NVIDIA's native Flatpak could not be installed; the FLASH browser remains available."
+        fail "NVIDIA's native GeForce NOW client was not installed. The installer stopped instead of reporting success; fix the Flatpak/network/runtime error above and rerun it."
     fi
+    printf '%s\n' "$NATIVE_INSTALL_OUTPUT"
+    if [[ "$NATIVE_INSTALL_OUTPUT" == *"Native NVIDIA Flatpak skipped:"* ]]; then
+        fail "NVIDIA's native client installer reported a skip. The default install requires the native client; use --no-native only when you intentionally want the FLASH browser without it."
+    fi
+    flatpak info --user "$APP_ID" >/dev/null 2>&1 || fail "NVIDIA's native GeForce NOW Flatpak is not installed for this user after the install command."
+    log "NVIDIA's official GeForce NOW Flatpak installation and read-back verification completed."
 else
     log "Skipped NVIDIA's Flatpak because --no-native was selected."
 fi
