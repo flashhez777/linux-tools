@@ -46,13 +46,13 @@ QOS_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/m
 QOS_UNINSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-qos-scheduler-uninstall.sh"
 QOS_INSTALLER_MARKER = "FLASH_QOS_SCHEDULER_INSTALLER_V1"
 QOS_UNINSTALLER_MARKER = "FLASH_QOS_SCHEDULER_UNINSTALLER_V1"
-CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-gfn-gamepad-kernel.sh"
-CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-gfn-gamepad-kernel.sh"
+CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-geforce-now-controller-bridge.sh"
+CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh"
 FLASH_KERNEL_GAMEPAD_NAME = "FLASH Steam Input Compatible Xbox 360 Gamepad"
 FLASH_UHID_GAMEPAD_NAME = "FLASH GeForce NOW HID Controller"
 CONTROLLER_BRIDGE_INFO = (
-    "[FLASH][WARN] Native FLASH Xbox-compatible kernel gamepad driver is not loaded. "
-    "Use --install-controller-bridge to install the DKMS driver and USB/HID manager."
+    "[FLASH][WARN] Unified FLASH UHID controller service is not active. "
+    "Use --install-controller-bridge to install the kernel HID/evdev/joydev bridge."
 )
 CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
 
@@ -403,22 +403,24 @@ def _controller_gamepad_source_ref() -> str:
 
 
 def controller_bridge_install_command(uninstall: bool = False) -> str:
+    """Build a user-session invocation for the self-elevating unified UHID installer."""
     suffix = " --uninstall" if uninstall else ""
     ref = _controller_gamepad_source_ref()
+    raw_base = "https://raw.githubusercontent.com/flashhez777/linux-tools/" + ref
+    environment = (
+        "FLASH_GFN_RAW_BASE=" + shlex.quote(raw_base)
+        + " FLASH_GFN_INPUT_RAW_BASE=" + shlex.quote(raw_base)
+    )
     local_installer = Path(__file__).with_name(CONTROLLER_BRIDGE_INSTALLER_NAME)
     if local_installer.is_file() and not local_installer.is_symlink():
         return (
-            "sudo env FLASH_GFN_GAMEPAD_REF=" + shlex.quote(ref)
+            "env " + environment
             + " bash " + shlex.quote(str(local_installer)) + suffix
         )
-    url = (
-        "https://raw.githubusercontent.com/flashhez777/linux-tools/"
-        + ref + "/install-flash-gfn-gamepad-kernel.sh"
-    )
+    url = raw_base + "/install-flash-geforce-now-controller-bridge.sh"
     return (
-        "curl -fsSL --retry 3 " + shlex.quote(url)
-        + " | sudo env FLASH_GFN_GAMEPAD_REF=" + shlex.quote(ref)
-        + " bash -s --" + suffix
+        "set -o pipefail; curl -fsSL --retry 3 " + shlex.quote(url)
+        + " | env " + environment + " bash -s --" + suffix
     )
 
 
@@ -1273,6 +1275,7 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None 
         f"--user-data-dir={profile}",
         "--no-first-run",
         "--no-default-browser-check",
+        "--enable-gamepad",
         "--disable-extensions",
         "--disable-sync",
     ]
@@ -1304,6 +1307,7 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None 
         )
     return (
         "Started FLASH Chromium in a dedicated app window with an isolated profile. "
+        "The Chromium Gamepad API is explicitly enabled with --enable-gamepad; the Linux controller must also publish readable event/js nodes tagged ID_INPUT_JOYSTICK=1. "
         "Browser sync and extensions are disabled for this streaming profile; "
         f"{performance_note} Chromium's normal GPU, WebRTC, QUIC and video-decoder selection remains automatic."
     )
