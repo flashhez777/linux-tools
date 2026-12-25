@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "flash-windows10-light-oled-legacy.sh"
-README = ROOT / "README.md"
+README = ROOT / "docs" / "FLASH-WINDOWS10-LEGACY.md"
 
 
 class Windows10VisualIdentityTests(unittest.TestCase):
