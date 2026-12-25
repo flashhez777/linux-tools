@@ -66,7 +66,7 @@ class Win10AndroidLauncherTests(unittest.TestCase):
     def test_targets_android_11_and_builds_signed_debug_apk(self):
         self.assertIn('targetSdk 30', self.build)
         self.assertIn('minSdk 26', self.build)
-        self.assertIn('versionCode 1', self.build)
+        self.assertIn('versionCode 2', self.build)
         self.assertIn('applicationIdSuffix ".termux"', self.build)
         self.assertIn('assembleHostDebug', self.workflow)
         self.assertIn('assembleTermuxDebug', self.workflow)
