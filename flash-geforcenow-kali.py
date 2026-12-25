@@ -1002,6 +1002,14 @@ def gamescope_upscale_prefix(
     ]
 
 
+def with_game_mode(command: list[str]) -> tuple[list[str], bool]:
+    """Wrap a game launch in Feral GameMode when the host provides it."""
+    executable = shutil.which("gamemoderun")
+    if not executable:
+        return list(command), False
+    return [executable, *command], True
+
+
 def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None = None) -> str:
     """Launch a dedicated Chromium app window with its own FLASH-only profile."""
     parsed = urlsplit(url)
@@ -1047,6 +1055,7 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None 
             "--",
             *command,
         ]
+    command, game_mode_enabled = with_game_mode(command)
     subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
@@ -1054,16 +1063,20 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None 
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+    performance_note = (
+        "Feral GameMode wrapper requested." if game_mode_enabled
+        else "Feral GameMode is unavailable; using the host's default scheduling policy."
+    )
     if upscaler_filter:
         return (
             f"Started FLASH Chromium inside Gamescope {upscaler_filter.upper()} upscaling. "
             f"The client renders at {render_width}x{render_height} and is scaled to {output_width}x{output_height}. "
-            "This is spatial GPU upscaling, not AI reconstruction; direct browser launch remains available."
+            f"{performance_note} This is spatial GPU upscaling, not AI reconstruction; direct browser launch remains available."
         )
     return (
         "Started FLASH Chromium in a dedicated app window with an isolated profile. "
         "Browser sync and extensions are disabled for this streaming profile; "
-        "Chromium's normal GPU, WebRTC, QUIC and video-decoder selection remains automatic."
+        f"{performance_note} Chromium's normal GPU, WebRTC, QUIC and video-decoder selection remains automatic."
     )
 
 
@@ -1082,10 +1095,36 @@ def launch_native(upscaler_filter: str | None = None) -> str:
     command = ["flatpak", "run", APP_ID]
     if upscaler_filter:
         command = [*gamescope_upscale_prefix(upscaler_filter), "--", *command]
+    command, game_mode_enabled = with_game_mode(command)
     subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    performance_note = (
+        "Feral GameMode wrapper requested." if game_mode_enabled
+        else "Feral GameMode is unavailable; using the host's default scheduling policy."
+    )
     if upscaler_filter:
-        return f"Started NVIDIA's official GeForce NOW Flatpak inside Gamescope {upscaler_filter.upper()} upscaling."
-    return "Started NVIDIA's official GeForce NOW Flatpak."
+        return f"Started NVIDIA's official GeForce NOW Flatpak inside Gamescope {upscaler_filter.upper()} upscaling. {performance_note}"
+    return f"Started NVIDIA's official GeForce NOW Flatpak. {performance_note}"
+
+
+def launch_flash_browser_optimized(upscaler_filter: str | None = None) -> str:
+    """Apply reversible network tuning and host GameMode before browser streaming."""
+    messages = ["FLASH automatic GeForce NOW browser launch"]
+    try:
+        messages.append(apply_network_optimizations())
+    except Exception as exc:
+        messages.append(f"Network optimization could not be fully applied; continuing with browser launch: {exc}")
+
+    try:
+        launch_message = launch_flash_browser(upscaler_filter=upscaler_filter)
+    except Exception as exc:
+        if upscaler_filter is None:
+            raise
+        messages.append(
+            f"Gamescope {upscaler_filter.upper()} was unavailable; retrying the browser without output upscaling: {exc}"
+        )
+        launch_message = launch_flash_browser()
+    messages.append(launch_message)
+    return "\n".join(messages)
 
 
 def launch_native_optimized(upscaler_filter: str = "fsr") -> str:
@@ -1355,11 +1394,11 @@ class FlashApp:
             self._write(f"[{kind.upper()}] {value}")
         self.root.after(120, self._drain_events)
 
-    def _open_flash_browser(self, upscaler_filter: str | None = None) -> None:
-        try:
-            self._write("[OK] " + launch_flash_browser(upscaler_filter=upscaler_filter))
-        except Exception as exc:
-            self._write(f"[ERROR] FLASH browser: {exc}")
+    def _open_flash_browser(self) -> None:
+        self._background(
+            launch_flash_browser_optimized,
+            "GeForce NOW browser · Auto network + GameMode",
+        )
 
     def _launch_native(self) -> None:
         self._background(
@@ -1457,9 +1496,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.launch:
             print(launch_native_optimized())
         if args.web or args.browser:
-            print(launch_flash_browser(WEB_CLIENT_URL))
+            print(launch_flash_browser_optimized())
         if args.upscaled_browser:
-            print(launch_flash_browser(WEB_CLIENT_URL, args.upscaler or "fsr"))
+            print(launch_flash_browser_optimized(args.upscaler or "fsr"))
         if args.upscaled_native:
             print(launch_native_optimized(args.upscaler or "fsr"))
         if args.install_qos_scheduler or args.remove_qos_scheduler:
