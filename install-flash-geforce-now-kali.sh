@@ -123,6 +123,18 @@ if ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/
 command -v xdg-user-dir >/dev/null 2>&1 || add_missing xdg-user-dirs
 command -v xdg-open >/dev/null 2>&1 || add_missing xdg-utils
 if [ "$NO_NATIVE" -eq 0 ]; then command -v flatpak >/dev/null 2>&1 || add_missing flatpak; fi
+# Feral GameMode applies the host's configured CPU/GPU scheduling policy to the
+# GeForce NOW process tree. It remains optional and does not change global
+# governors or overclock hardware when the package is unavailable.
+if ! command -v gamemoderun >/dev/null 2>&1; then
+    if command -v apt-cache >/dev/null 2>&1 && apt-cache show gamemode >/dev/null 2>&1; then
+        add_missing gamemode
+        log "Feral GameMode is available; adding automatic launch performance integration."
+    else
+        warn "Feral GameMode is not available in the configured APT repositories; GeForce NOW will use the default host scheduling policy."
+    fi
+fi
+
 # Gamescope is an optional low-latency compositor upscaling path (FSR/NIS).
 # Install it only when the configured Debian/Kali repositories publish the package.
 if ! command -v gamescope >/dev/null 2>&1; then
