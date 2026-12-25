@@ -63,7 +63,7 @@ RANGE_OPTIONS = (
     ("move_opacity", "Window move opacity", "Opacity while moving a window, in percent.", 100, 0, 100),
     ("resize_opacity", "Window resize opacity", "Opacity while resizing a window, in percent.", 100, 0, 100),
     ("popup_opacity", "Popup opacity", "Opacity of popup windows, in percent.", 100, 0, 100),
-    ("focus_delay", "Pointer focus delay", "Delay before pointer/sloppy focus activates a window, in milliseconds.", 250, 0, 1000),
+    ("focus_delay", "Pointer focus delay", "Delay before pointer/sloppy focus activates a window, in milliseconds.", 250, 5, 1000),
     ("double_click_time", "Titlebar double-click time", "Maximum time between clicks to maximize or restore a window, in milliseconds.", 250, 100, 1000),
     ("double_click_distance", "Titlebar double-click distance", "Maximum pointer distance between the two clicks, in pixels.", 5, 1, 20),
     ("snap_width", "Window snap distance", "Distance from a window edge before snapping starts, in pixels.", 10, 5, 50),
