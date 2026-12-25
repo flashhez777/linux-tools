@@ -457,6 +457,20 @@ class ControllerProfileAndRecoveryTests(unittest.TestCase):
         self.assertRegex(fingerprint, r"^[a-f0-9]{16}$")
         self.assertNotIn("AA:BB:CC:DD:EE:FF", fingerprint)
 
+    def test_controller_fingerprint_normalizes_split_input_collection_paths_without_serial(self):
+        first = self.StatefulDevice(
+            "DualSense", {bridge.EV_KEY: [bridge.BTN_SOUTH]},
+            vendor=0x054C, product=0x0CE6, phys="usb-4/1-2:1.0/input0",
+        )
+        second = self.StatefulDevice(
+            "DualSense", {bridge.EV_ABS: [bridge.ABS_X, bridge.ABS_Y]},
+            vendor=0x054C, product=0x0CE6, phys="usb-4/1-2:1.0/input1",
+        )
+        self.assertEqual(
+            bridge.controller_fingerprint(first),
+            bridge.controller_fingerprint(second),
+        )
+
     def test_per_controller_profile_override_can_remap_buttons_and_set_deadzone(self):
         device = self.StatefulDevice(
             "DualSense", {bridge.EV_KEY: [bridge.BTN_SOUTH, bridge.BTN_EAST],
