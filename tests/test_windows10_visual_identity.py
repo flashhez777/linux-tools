@@ -345,7 +345,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             "GITHUB_TOKEN",
             "gh auth token",
             "assets/flash_thunar_sound.c",
-            "apps/flash_explorer.py",
+            "flash_explorer.py|FLASH_WINDOWS10_EXPLORER_V1",
             "flash-performance-tuner-install.sh",
         ):
             self.assertIn(value, self.source)
