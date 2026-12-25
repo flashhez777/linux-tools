@@ -16,7 +16,7 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
         return PROFILE[start:end]
 
     def test_start_button_uses_the_original_transparent_white_windows_logo(self):
-        start = PROFILE.index("    start)\n")
+        start = PROFILE.index("    start)")
         end = PROFILE.index("    ;;\n", start)
         artwork = PROFILE[start:end]
         self.assertIn('fill="#FFFFFF"', artwork)
