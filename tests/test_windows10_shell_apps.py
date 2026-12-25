@@ -196,6 +196,66 @@ class Windows10ShellAppsTests(unittest.TestCase):
         ):
             self.assertIn(value, source)
 
+    def test_explorer_context_menu_matches_windows_10_file_and_background_actions(self):
+        source = self.read_app("flash_explorer.py")
+        for value in (
+            "windows10-context-menu",
+            "def show_context_menu(",
+            "def _build_open_with_submenu(",
+            "def _build_sort_submenu(",
+            "def _build_new_submenu(",
+            '"Open"',
+            '"Open in new window"',
+            '"Open with"',
+            '"Windows Media Player"',
+            '"Photos"',
+            '"Default application"',
+            '"Cut"',
+            '"Copy"',
+            '"Paste"',
+            '"Rename"',
+            '"Move to Recycle Bin"',
+            '"Properties"',
+            '"Refresh"',
+            '"New"',
+            '"Folder"',
+            '"Sort by"',
+            '"Date modified"',
+            '"Open in Terminal"',
+        ):
+            self.assertIn(value, source)
+
+    def test_explorer_context_menu_handles_row_and_empty_space_right_clicks(self):
+        source = self.read_app("flash_explorer.py")
+        for value in (
+            "def _tree_button_press(",
+            "get_path_at_pos",
+            "tree.get_selection().unselect_all()",
+            "tree.get_selection().select_path(clicked_path)",
+            "background=True",
+            "menu.popup_at_pointer(event)",
+            "Gtk.get_current_event_time()",
+            'key in ("Menu", "Context_Menu")',
+        ):
+            self.assertIn(value, source)
+
+    def test_explorer_context_menu_opens_selected_media_in_the_matching_flash_app(self):
+        source = self.read_app("flash_explorer.py")
+        self.assertIn('self._open_with_application(\n            "flash-photo-viewer"', source)
+        self.assertIn('self._open_with_application(\n            "flash-media-player"', source)
+        self.assertIn("extensions: set[str] | None = None", source)
+        self.assertIn("Path(path).suffix.lower() in extensions", source)
+        self.assertIn("subprocess.Popen(", source)
+        self.assertIn("start_new_session=True", source)
+
+    def test_explorer_context_menu_sorts_folders_before_files(self):
+        source = self.read_app("flash_explorer.py")
+        self.assertIn('sort_functions = {', source)
+        self.assertIn('"modified": lambda item: item["date"]', source)
+        self.assertIn('"type": lambda item: item["type"].casefold()', source)
+        self.assertIn('"size": lambda item: item["size_bytes"]', source)
+        self.assertIn("for item in directories + files:", source)
+
     def test_shell_apps_install_atomically_as_user_apps_and_register_defaults(self):
         for value in (
             "install_windows10_shell_apps",
