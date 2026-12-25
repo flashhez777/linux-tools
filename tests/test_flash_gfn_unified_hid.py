@@ -332,8 +332,10 @@ class StandardGamepadMappingTests(unittest.TestCase):
         controller = make_controller()
         custom = 0x2B0
         controller.key_bits[custom // 8] |= 1 << (custom % 8)
-        events = hid.EVENT_STRUCT.pack(0, 0, hid.EV_KEY, custom, 1) + \\
-                 hid.EVENT_STRUCT.pack(0, 0, hid.EV_SYN, hid.SYN_REPORT, 0)
+        events = (
+            hid.EVENT_STRUCT.pack(0, 0, hid.EV_KEY, custom, 1)
+            + hid.EVENT_STRUCT.pack(0, 0, hid.EV_SYN, hid.SYN_REPORT, 0)
+        )
         with patch.object(hid.os, "read", return_value=events):
             controller.handle_source()
         self.assertIn(custom, controller.keys)
