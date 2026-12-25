@@ -17,8 +17,6 @@ WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
 WINDOWS10_CURSOR_SOURCE_COMMIT="79d13bb90eb9346a40a2da5a1f5cb24cb919f256"
 WINDOWS10_CURSOR_SOURCE_URL="https://codeload.github.com/yeyushengfan258/Win10OS-cursors/tar.gz/${WINDOWS10_CURSOR_SOURCE_COMMIT}"
-WINDOWS10_ICON_SOURCE_COMMIT="0f52ff2dce554146f8f76ab2c7a5968fd773400d"
-WINDOWS10_ICON_SOURCE_URL="https://codeload.github.com/yeyushengfan258/We10X-icon-theme/tar.gz/${WINDOWS10_ICON_SOURCE_COMMIT}"
 THUNAR_SOUND_MODULE_SOURCE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/flash_thunar_sound.c"
 THUNAR_SOUND_MODULE="$HOME/.local/lib/gtk-3.0/modules/libflash-thunar-sound.so"
 WINDOWS10_SOUND_THEME="FLASH-Windows10"
@@ -837,162 +835,28 @@ write_windows10_svg_icon() {
 EOF
 }
 
-install_windows10_icon_base() {
-  local root="$1" temporary archive index_file source_root group link resolved marker
-  marker="$root/.flash-we10x-source"
-  if [[ -f "$marker" ]] && grep -Fqx "$WINDOWS10_ICON_SOURCE_COMMIT" "$marker"; then
-    return 0
-  fi
-
-  temporary="$(mktemp -d "${TMPDIR:-/tmp}/flash-we10x-icons.XXXXXX")" || return 1
-  archive="$temporary/we10x-icon-theme.tar.gz"
-  if command -v curl >/dev/null 2>&1; then
-    curl --fail --location --silent --show-error --retry 3 \
-      --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
-      -H 'Cache-Control: no-cache' "$WINDOWS10_ICON_SOURCE_URL" -o "$archive" || {
-        warn "Could not download the pinned GPL Windows 10X icon base."
-        rm -rf -- "$temporary"
-        return 1
-      }
-  elif command -v wget >/dev/null 2>&1; then
-    wget --https-only --tries=3 --timeout=45 -O "$archive" "$WINDOWS10_ICON_SOURCE_URL" || {
-      warn "Could not download the pinned GPL Windows 10X icon base."
-      rm -rf -- "$temporary"
-      return 1
-    }
-  else
-    warn "curl or wget is required to download the full Windows icon set."
-    rm -rf -- "$temporary"
-    return 1
-  fi
-
-  tar -tzf "$archive" >/dev/null 2>&1 || {
-    warn "The downloaded icon archive is not a valid gzip tarball."
-    rm -rf -- "$temporary"
-    return 1
-  }
-  local archive_entry
-  while IFS= read -r archive_entry; do
-    case "$archive_entry" in
-      /*|..|../*|*/../*|*/..)
-        warn "The icon archive contains an absolute or traversal path; refusing extraction."
-        rm -rf -- "$temporary"
-        return 1
-        ;;
-    esac
-  done < <(tar -tzf "$archive")
-  tar -xzf "$archive" -C "$temporary" || {
-    warn "Could not extract the pinned icon theme archive."
-    rm -rf -- "$temporary"
-    return 1
-  }
-
-  local -a index_files=()
-  mapfile -t index_files < <(
-    find "$temporary" -mindepth 3 -maxdepth 3 -type f -path '*/src/index.theme' -print
-  )
-  if (("${#index_files[@]}" != 1)); then
-    warn "Icon archive did not contain exactly one src/index.theme; refusing an ambiguous payload."
-    rm -rf -- "$temporary"
-    return 1
-  fi
-  index_file="${index_files[0]}"
-  source_root="${index_file%/src/index.theme}"
-
-  if [[ ! -f "$source_root/COPYING" ]] ||
-     ! grep -Fq "GNU GENERAL PUBLIC LICENSE" "$source_root/COPYING" ||
-     ! grep -Fq "Version 3" "$source_root/COPYING" ||
-     [[ ! -f "$source_root/AUTHORS" ]]; then
-    warn "The icon archive failed its GPL-3.0 and attribution checks."
-    rm -rf -- "$temporary"
-    return 1
-  fi
-
-  for group in actions animations apps categories devices emblems emotes mimes places preferences status; do
-    if [[ ! -d "$source_root/src/$group" ]]; then
-      warn "The icon archive is missing required category '$group'."
-      rm -rf -- "$temporary"
-      return 1
-    fi
-  done
-
-  # Resolve every source symlink before copying and reject links escaping the
-  # pinned source tree. The upstream installer is never executed.
-  while IFS= read -r -d '' link; do
-    resolved="$(readlink -m "$link" 2>/dev/null || true)"
-    case "$resolved" in
-      "$source_root/src/"*) ;;
-      *)
-        warn "Icon archive contains an unsafe symlink: ${link#"$source_root/src/"}"
-        rm -rf -- "$temporary"
-        return 1
-        ;;
-    esac
-  done < <(find "$source_root/src" -type l -print0)
-
-  cp -a "$source_root/src/." "$root/" || {
-    warn "Could not stage the full icon theme."
-    rm -rf -- "$temporary"
-    return 1
-  }
-  if [[ -d "$source_root/colors/color-blue" && -d "$root/places/scalable" ]]; then
-    cp -f "$source_root"/colors/color-blue/*.svg "$root/places/scalable/" 2>/dev/null || true
-  fi
-  install -m 0644 "$source_root/COPYING" "$root/COPYING"
-  install -m 0644 "$source_root/AUTHORS" "$root/AUTHORS"
-  sed -i \
-    -e 's/^Name=We10X$/Name=FLASH Windows 10 Light/' \
-    -e 's/^Comment=.*/Comment=Windows 10 style full icon theme; We10X GPL-3.0 base with FLASH Start assets/' \
-    -e 's/^Inherits=.*/Inherits=hicolor/' \
-    "$root/index.theme" || {
-      warn "Could not finalize the icon theme index."
-      rm -rf -- "$temporary"
-      return 1
-    }
-  printf '%s\n' "$WINDOWS10_ICON_SOURCE_COMMIT" > "$marker"
-  chmod 0644 "$marker"
-  rm -rf -- "$temporary"
-  info "Installed the pinned full We10X icon base (GPL-3.0) with hicolor-only fallback."
-  return 0
-}
-
 write_windows10_icon_theme() {
   local root="$HOME/.local/share/icons/$WINDOWS10_ICON_THEME"
-  local name kind group target icon_dir full_base=false
+  local name kind group target
 
   if [[ -L "$root" || -L "$root/index.theme" ]]; then
     warn "Refusing to overwrite a symbolic-link Windows 10 icon theme path: $root"
     return 0
   fi
-  install -d -m 0755 "$root"
+  for group in actions apps categories devices mimetypes places status; do
+    if [[ -L "$root/scalable/$group" ]]; then
+      warn "Refusing to write icons through a symbolic-link directory: $root/scalable/$group"
+      return 0
+    fi
+    install -d -m 0755 "$root/scalable/$group"
+  done
 
-  if install_windows10_icon_base "$root"; then
-    full_base=true
-  else
-    warn "The pinned GPL icon base is unavailable; installing the built-in FLASH SVG fallback."
-  fi
-
-  if [[ "$full_base" == true ]]; then
-    # Keep the upstream full index.theme and all of its icon entries.
-    for icon_dir in apps/scalable places/scalable devices/scalable mimes/scalable actions/symbolic status/symbolic; do
-      if [[ -L "$root/$icon_dir" ]]; then
-        warn "Refusing to write through a symbolic-link icon directory: $root/$icon_dir"
-        return 0
-      fi
-      install -d -m 0755 "$root/$icon_dir"
-    done
-  else
-    for group in actions apps categories devices mimetypes places status; do
-      if [[ -L "$root/scalable/$group" ]]; then
-        warn "Refusing to write icons through a symbolic-link directory: $root/scalable/$group"
-        return 0
-      fi
-      install -d -m 0755 "$root/scalable/$group"
-    done
-    cat > "$root/index.theme" <<'WINDOWS10ICONFALLBACK'
+  # This is the complete FLASH-authored Windows 10-style theme. It does not
+  # inherit Adwaita, Kali, Numix or any distribution icon theme.
+  cat > "$root/index.theme" <<'WINDOWS10ICONINDEX'
 [Icon Theme]
 Name=FLASH Windows 10 Light
-Comment=FLASH Windows 10 SVG fallback icon theme
+Comment=FLASH-authored Windows 10 Metro-style system and application icons
 Inherits=hicolor
 Directories=scalable/actions,scalable/apps,scalable/categories,scalable/devices,scalable/mimetypes,scalable/places,scalable/status
 
@@ -1044,26 +908,11 @@ Size=64
 Type=Scalable
 MinSize=16
 MaxSize=256
-WINDOWS10ICONFALLBACK
-  fi
+WINDOWS10ICONINDEX
 
   while IFS='|' read -r name kind group; do
     [[ -n "$name" && -n "$kind" && -n "$group" ]] || continue
-    if [[ "$full_base" == true ]]; then
-      case "$group" in
-        apps) icon_dir="$root/apps/scalable" ;;
-        places) icon_dir="$root/places/scalable" ;;
-        devices) icon_dir="$root/devices/scalable" ;;
-        mimetypes) icon_dir="$root/mimes/scalable" ;;
-        actions) icon_dir="$root/actions/symbolic" ;;
-        status) icon_dir="$root/status/symbolic" ;;
-        *) warn "Skipping an unsupported full-theme icon context: $group"; continue ;;
-      esac
-    else
-      icon_dir="$root/scalable/$group"
-    fi
-
-    target="$icon_dir/$name.svg"
+    target="$root/scalable/$group/$name.svg"
     if [[ -L "$target" ]]; then
       warn "Skipping an existing symbolic-link icon alias: $target"
       continue
@@ -1078,52 +927,189 @@ xfce4-panel-menu|start|apps
 applicationsmenu|start|apps
 start-menu|start|apps
 system-file-manager|file-manager|apps
+org.xfce.Thunar|file-manager|apps
+thunar|file-manager|apps
 utilities-system-monitor|taskmgr|apps
+org.xfce.taskmanager|taskmgr|apps
+xfce4-taskmanager|taskmgr|apps
 utilities-terminal|terminal|apps
+org.xfce.terminal|terminal|apps
+xfce4-terminal|terminal|apps
 preferences-system|settings|apps
-applications-system|settings|apps
-internet-web-browser|document|apps
-system-search|document|apps
-accessories-calculator|document|apps
-folder|folder|places
-folder-open|folder-open|places
-folder-home|folder|places
-folder-download|folder|places
-folder-documents|folder|places
-folder-pictures|folder|places
-folder-music|folder|places
-folder-videos|folder|places
+org.xfce.settings.manager|settings|apps
+systemsettings|settings|apps
+org.kde.systemsettings|settings|apps
+firefox|browser|apps
+org.mozilla.firefox|browser|apps
+chromium|browser|apps
+google-chrome|browser|apps
+microsoft-edge|browser|apps
+accessories-calculator|calculator|apps
+org.gnome.Calculator|calculator|apps
+galculator|calculator|apps
+mail-client|mail|apps
+thunderbird|mail|apps
+org.mozilla.thunderbird|mail|apps
+org.gnome.Evince|pdf|apps
+atril|pdf|apps
+libreoffice-startcenter|office|apps
+libreoffice-writer|office|apps
+libreoffice-calc|office|apps
+libreoffice-impress|office|apps
+org.gnome.TextEditor|document|apps
+mousepad|document|apps
+org.xfce.mousepad|document|apps
+org.gnome.Software|store|apps
+pamac|store|apps
+org.xfce.xfce4-screenshooter|image|apps
+xfce4-screenshooter|image|apps
+org.gnome.Screenshot|image|apps
+vlc|video|apps
+org.videolan.VLC|video|apps
+rhythmbox|audio|apps
+org.gnome.Lollypop|audio|apps
+pavucontrol|audio|apps
+blueman|bluetooth|apps
+nm-connection-editor|network|apps
+org.gnome.Settings|settings|apps
+applications-system|settings|categories
+applications-utilities|document|categories
+applications-accessories|document|categories
+applications-office|office|categories
+applications-graphics|image|categories
+applications-multimedia|video|categories
+applications-internet|network|categories
+applications-development|terminal|categories
+applications-games|document|categories
+applications-education|document|categories
+applications-science|settings|categories
+applications-network|network|categories
+applications-other|document|categories
+computer|computer|places
 user-home|home|places
 user-desktop|desktop|places
 user-trash|trash|places
 user-trash-full|trash|places
-computer|computer|places
+folder|folder|places
+folder-open|folder-open|places
+folder-home|folder|places
+folder-documents|folder|places
+folder-download|folder|places
+folder-pictures|folder|places
+folder-music|folder|places
+folder-videos|folder|places
+folder-templates|folder|places
+folder-publicshare|folder|places
+folder-saved-search|folder|places
+folder-root|folder|places
+folder-games|folder|places
+folder-code|folder|places
+folder-cloud|folder|places
+folder-dropbox|folder|places
 network-workgroup|network|places
+network-server|network|places
 drive-harddisk|drive|devices
+drive-harddisk-system|drive|devices
 drive-removable-media|usb|devices
+drive-removable-media-usb|usb|devices
 drive-optical|drive|devices
+drive-multidisk|drive|devices
+input-keyboard|keyboard|devices
+input-mouse|mouse|devices
+printer|printer|devices
+camera-photo|camera|devices
+camera-web|camera|devices
+audio-headphones|audio|devices
+audio-speakers|audio|devices
+battery|battery|devices
+phone|computer|devices
+modem|network|devices
+bluetooth|bluetooth|devices
 application-pdf|pdf|mimetypes
-text-x-generic|document|mimetypes
-image-x-generic|image|mimetypes
-video-x-generic|video|mimetypes
-audio-x-generic|audio|mimetypes
-package-x-generic|package|mimetypes
+application-x-pdf|pdf|mimetypes
 application-zip|package|mimetypes
-view-refresh|document|actions
-system-shutdown|settings|actions
-system-reboot|settings|actions
-user-available|document|status
+application-x-compressed|package|mimetypes
+application-x-tar|package|mimetypes
+application-x-bzip|package|mimetypes
+application-x-gzip|package|mimetypes
+application-x-executable|package|mimetypes
+application-x-sharedlib|package|mimetypes
+application-json|document|mimetypes
+application-xml|document|mimetypes
+application-vnd.ms-excel|office|mimetypes
+application-vnd.ms-powerpoint|office|mimetypes
+application-vnd.openxmlformats-officedocument.wordprocessingml.document|office|mimetypes
+text-x-generic|document|mimetypes
+text-plain|document|mimetypes
+text-html|browser|mimetypes
+text-x-script|terminal|mimetypes
+text-x-python|terminal|mimetypes
+text-x-csrc|terminal|mimetypes
+text-x-c++src|terminal|mimetypes
+image-x-generic|image|mimetypes
+image-png|image|mimetypes
+image-jpeg|image|mimetypes
+image-svg+xml|image|mimetypes
+video-x-generic|video|mimetypes
+video-mp4|video|mimetypes
+audio-x-generic|audio|mimetypes
+audio-mpeg|audio|mimetypes
+font-x-generic|document|mimetypes
+edit-copy|document|actions
+edit-cut|document|actions
+edit-paste|document|actions
+edit-delete|trash|actions
+edit-undo|document|actions
+edit-redo|document|actions
+view-refresh|update|actions
+view-home|home|actions
+go-home|home|actions
+go-up|document|actions
+go-down|document|actions
+go-next|document|actions
+go-previous|document|actions
+document-open|document|actions
+document-save|document|actions
+document-save-as|document|actions
+document-print|document|actions
+folder-new|folder|actions
+list-add|update|actions
+list-remove|document|actions
+zoom-in|update|actions
+zoom-out|document|actions
+system-shutdown|power|actions
+system-reboot|update|actions
+preferences-system|settings|actions
+user-available|user|status
+user-busy|user|status
+user-offline|user|status
+network-wireless|wifi|status
+network-wired|network|status
+network-offline|network|status
+network-vpn|security|status
+security-high|security|status
+software-update-available|update|status
+software-update-urgent|update|status
+dialog-warning|warning|status
+dialog-error|warning|status
+dialog-information|document|status
+battery-full|battery|status
+battery-low|battery|status
+battery-caution|battery|status
+audio-volume-high|audio|status
+audio-volume-medium|audio|status
+audio-volume-low|audio|status
+audio-volume-muted|audio|status
+bluetooth-active|bluetooth|status
+bluetooth-disabled|bluetooth|status
+printer-warning|printer|status
 WINDOWS10ICONLIST
 
   if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f -t "$root" >/dev/null 2>&1 ||
       warn "The Windows 10 icon theme was written, but GTK's icon cache could not be refreshed."
   fi
-  if [[ "$full_base" == true ]]; then
-    info "Full FLASH Windows 10 icon theme installed; upstream icon index and categories were preserved."
-  else
-    info "FLASH Windows 10 fallback icon theme installed at $root."
-  fi
+  info "FLASH Windows 10 Metro-style system icon theme installed at $root."
 }
 
 find_windows_media_dir() {
@@ -1227,7 +1213,7 @@ FLASH Windows 10 sound import
 Source: $media
 Imported from the locally mounted Windows Media folder.
 These original Microsoft WAV files are user-local copies and are not distributed in the FLASH repository.
-Theme icon-source commit: $WINDOWS10_ICON_SOURCE_COMMIT
+Theme: FLASH-authored Windows 10 Light icon and sound profile
 EOF
     chmod 0644 "$root/IMPORTED-SOUNDS.txt"
     info "Imported $imported Windows sound-event files/aliases."
