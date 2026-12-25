@@ -331,6 +331,9 @@ target_files() {
     '.local/share/gtksourceview-3.0/styles/flash-arch-kali-mint-oled.xml' \
     '.local/share/gtksourceview-4/styles/flash-arch-kali-mint-oled.xml' \
     '.local/share/gtksourceview-5/styles/flash-arch-kali-mint-oled.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-arch-kali-mint-oled.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-arch-kali-mint-oled.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-arch-kali-mint-oled.xml' \
     '.local/share/color-schemes/FLASH-Arch-Kali-Mint-OLED.colors' \
     '.local/lib/flash-arch-kali-mint/apps/flash_dwm.py' \
     '.local/bin/flash-dwm' \
