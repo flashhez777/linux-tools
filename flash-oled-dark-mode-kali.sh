@@ -2764,11 +2764,11 @@ EOF
   write_desktop_entry flash-windows10-media-player.desktop \
     "Windows Media Player" "FLASH Windows 10 audio and video player" \
     flash-media-player applications-multimedia "AudioVideo;Player;" \
-    "video/mp4;video/x-matroska;video/x-msvideo;video/quicktime;video/webm;audio/mpeg;audio/mp4;audio/flac;audio/wav;audio/ogg;audio/x-opus+ogg;" "%U" || true
+    "video/mp4;video/x-matroska;video/x-msvideo;video/quicktime;video/webm;audio/mpeg;audio/mp4;audio/flac;audio/wav;audio/ogg;audio/x-opus+ogg;" "%F" || true
   write_desktop_entry flash-windows10-photo-viewer.desktop \
     "Photos" "FLASH Windows 10 picture viewer" \
     flash-photo-viewer applications-graphics "Graphics;Viewer;" \
-    "image/jpeg;image/png;image/gif;image/bmp;image/webp;image/tiff;image/svg+xml;" "%U" || true
+    "image/jpeg;image/png;image/gif;image/bmp;image/webp;image/tiff;image/svg+xml;" "%F" || true
 
   write_windows10_exo_file_manager_helper
   if command -v xdg-mime >/dev/null 2>&1; then
