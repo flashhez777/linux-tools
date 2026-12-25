@@ -43,6 +43,9 @@ class UniversalRootTerminalTests(unittest.TestCase):
         self.assertFalse(self.wrapper.should_elevate(
             uid=1001, target_uid=1000, is_tty=True, shell_args=[]
         ))
+        self.assertFalse(self.wrapper.should_elevate(
+            uid=1000, target_uid=1000, is_tty=True, shell_args=["/tmp/maintenance.sh"]
+        ))
 
     def test_wrapper_preserves_login_shell_semantics_when_delegating(self):
         self.assertEqual(
