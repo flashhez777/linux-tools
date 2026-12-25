@@ -1972,3 +1972,17 @@ flash-kali-system-tuner restore --hardware
 \`\`\`
 
 The root service restores the selected storage queue policy at boot. Only kernel-advertised block schedulers and bounded read-ahead values are written by this new component; all changes are journaled and restored only when values still match FLASH's last write. GPU, thermal and firmware interfaces are inventoried but not blindly rewritten. The system does not expose arbitrary MSR/MMIO/physical-memory/port-I/O writes. See [the full guide](docs/FLASH-OS-HARDWARE-TUNER.md).
+
+
+## FLASH Root Terminal Profile for Kali XFCE
+
+Configure new XFCE Terminal windows and tabs to start a root login shell:
+
+```bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-root-terminal-kali.sh | bash
+```
+
+The profile launches `sudo -i`, so each new terminal requests the normal sudo authentication and receives a root login environment. Check the profile with `flash-root-terminal status`; restore the previous terminal preferences with `flash-root-terminal uninstall`. Close and reopen existing terminal windows after installation.
+
+**Permission boundary:** this changes only the current user's `~/.config/xfce4/terminal/terminalrc` preferences. It does not change `/etc/sudoers`, grant passwordless sudo, modify user/group membership, or recursively alter system ownership or permissions. The CLI keeps a small state backup and preserves unrelated terminal preferences.
