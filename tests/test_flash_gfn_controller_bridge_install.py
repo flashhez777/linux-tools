@@ -146,6 +146,11 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
 
     def test_kernel_manager_has_only_module_load_capabilities_and_udev_hotplug_scope(self):
         self.assertIn("CapabilityBoundingSet=CAP_SYS_MODULE CAP_NET_ADMIN", self.kernel_service)
+        self.assertIn("Type=notify", self.kernel_service)
+        self.assertIn("ExecStartPre=", self.kernel_service)
+        self.assertIn("--scan", self.kernel_service)
+        self.assertIn("Before=systemd-udev-trigger.service", self.kernel_service)
+        self.assertIn("WantedBy=systemd-udev-trigger.service", self.kernel_service)
         self.assertIn("ProtectKernelModules=no", self.kernel_service)
         self.assertIn("RestrictAddressFamilies=AF_UNIX AF_NETLINK", self.kernel_service)
         self.assertIn('ENV{ID_INPUT_JOYSTICK}=="1"', self.kernel_udev_rule)
