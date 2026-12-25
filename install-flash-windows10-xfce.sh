@@ -254,6 +254,8 @@ verify_start_menu() {
   local tint2_config="$HOME/.config/tint2/flash-windows10.tint2rc"
   local taskbar_wrapper="$HOME/.local/bin/flash-windows10-taskbar"
   local start_wrapper="$HOME/.local/bin/flash-start-menu"
+  local taskbar_pid_file="${XDG_RUNTIME_DIR:-$HOME/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
+  local taskbar_pid="" taskbar_cmdline=""
   [[ -f "$start_entry" && ! -L "$start_entry" ]] ||
     fail "The custom FLASH Start desktop entry was not installed."
   grep -Fqx 'Exec=flash-start-menu' "$start_entry" ||
@@ -274,7 +276,15 @@ verify_start_menu() {
     fail "The FLASH Start menu application source is missing."
   grep -Fq 'FLASH_WINDOWS10_START_MENU_V1' "$HOME/.local/lib/flash-windows10/apps/flash_windows10_start.py" ||
     fail "The FLASH Start menu application identity is invalid."
-  log "Windows 10 Tint2 taskbar and custom FLASH Start menu verified."
+  [[ -r "$taskbar_pid_file" && ! -L "$taskbar_pid_file" ]] ||
+    fail "Tint2 did not publish its taskbar PID; the original Xfce panel has not been replaced."
+  read -r taskbar_pid < "$taskbar_pid_file" || true
+  [[ "$taskbar_pid" =~ ^[0-9]+$ && -r "/proc/$taskbar_pid/cmdline" ]] ||
+    fail "The Windows 10 Tint2 taskbar process is not running."
+  taskbar_cmdline="$(tr '\0' ' ' < "/proc/$taskbar_pid/cmdline" 2>/dev/null || true)"
+  [[ "$taskbar_cmdline" == *"$tint2_config"* ]] ||
+    fail "The recorded Tint2 process does not own the FLASH taskbar configuration."
+  log "Windows 10 Tint2 taskbar process and custom FLASH Start menu verified."
 }
 
 main() {
