@@ -243,6 +243,16 @@ class HardwareTunerTests(unittest.TestCase):
         self.assertIn("CAP_SYS_RAWIO", result["effective_capabilities"])
         self.assertIn("not implemented", result["note"])
 
+    def test_cli_fails_when_restore_retains_missing_device_journal(self):
+        result = {"restored": [], "already_original": [], "missing": ["storage:sda:scheduler"], "conflicts": []}
+        with patch.object(MODULE, "restore_profile", return_value=result):
+            self.assertEqual(MODULE.main(["restore"]), 2)
+
+    def test_cli_fails_when_boot_profile_could_not_be_persisted(self):
+        result = {"profile": "gaming", "applied": [], "unchanged": [], "restored": [], "missing": [], "skipped": [], "conflicts": [], "boot_profile_saved": False}
+        with patch.object(MODULE, "apply_profile", return_value=result):
+            self.assertEqual(MODULE.main(["apply", "--profile", "gaming"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
