@@ -658,6 +658,21 @@ class FileExplorerWindow(Gtk.Window):
         if alt and key == "Up":
             self.go_up()
             return True
+        if key in ("Return", "KP_Enter"):
+            self._open_current_selection()
+            return True
+        if key == "Home":
+            self.navigate(str(Path.home()))
+            return True
+        if key == "F5":
+            self.refresh_directory()
+            return True
+        if control and key.lower() == "a":
+            self.tree.get_selection().select_all()
+            return True
+        if key == "BackSpace":
+            self.go_up()
+            return True
         if key == "F2":
             self.rename_selected()
             return True
