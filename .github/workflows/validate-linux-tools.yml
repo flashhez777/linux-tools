@@ -47,13 +47,12 @@ jobs:
           bash -n install-flash-igpu-control-panel.sh
           bash -n install-flash-geforce-now-kali.sh
           bash -n install-flash-geforce-now-controller-bridge.sh
-          python3 -m py_compile flash_gfn_controller_bridge.py
           systemd-analyze verify systemd/flash-gfn-input-profiles.service
           bash -n install-flash-windows-gaming-kali.sh
           python3 -m py_compile flash-windows-gaming-kali.py flash-windows-gaming-kali-ui.py
           python3 -m py_compile flash_audio_control_center.py
           python3 -m py_compile flash-geforcenow-kali.py
-          python3 -m py_compile flash_gfn_controller_bridge.py flash_gfn_native_integration.py flash_gfn_input_profiles.py
+          python3 -m py_compile flash_gfn_native_integration.py flash_gfn_hid_service.py
           python3 -m py_compile flash_gfn_native_integration.py
           python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash_vain_hardware_access.py flash_vain_safe_controls.py flash_intel_kernel_backend.py flash_intel_autotune.py flash_intel_autotune_service.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_gpu_color_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
@@ -226,9 +225,10 @@ jobs:
 
       - name: Run FLASH GeForce NOW controller, installer and Ultimate tests
         run: |
-          python3 -m unittest discover -s tests -p test_flash_gfn_controller_bridge.py -v
-          python3 -m unittest discover -s tests -p test_flash_gfn_kernel_input_driver.py -v
+          python3 -m unittest discover -s tests -p test_-v
+          python3 -m unittest discover -s tests -p test_flash_gfn_unified_hid.py -v
           python3 -m unittest discover -s tests -p test_flash_gfn_controller_bridge_install.py -v
+          python3 -m unittest discover -s tests -p test_flash_gfn_ultimate_network.py -v
           python3 -m unittest discover -s tests -p test_flash_geforcenow_kali.py -v
           python3 -m unittest discover -s tests -p test_flash_geforcenow_kali_install.py -v
           python3 -m unittest discover -s tests -p test_flash_gfn_native_integration.py -v
@@ -253,29 +253,20 @@ jobs:
           modinfo "$GITHUB_WORKSPACE/drivers/flash-vain-ro/flash_vain_ro.ko"
           ! nm "$GITHUB_WORKSPACE/drivers/flash-vain-ro/flash_vain_ro.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)$'
 
-  validate-flash-gfn-input-kernel-module:
+  validate-flash-gfn-uhid-controller-service:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Install kernel build headers
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential linux-headers-generic
-      - name: Compile FLASH kernel input mapper
-        run: |
-          KERNEL_HEADERS="$(find /usr/src -maxdepth 1 -type d -name 'linux-headers-*-generic' | sort -V | tail -n 1)"
-          test -n "$KERNEL_HEADERS"
-          make -C "$KERNEL_HEADERS" M="$GITHUB_WORKSPACE/drivers/flash-gfn-input" modules
-          modinfo "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko"
-          nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -q 'input_register_handler'
-          nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -q 'input_grab_device'
-          ! nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)$'
-      - name: Run focused GeForce NOW controller and performance tests
+      - name: Validate unified UHID controller service and installer
         run: |
           bash -n install-flash-geforce-now-kali.sh install-flash-geforce-now-controller-bridge.sh
-          python3 -m py_compile flash-geforcenow-kali.py flash_gfn_input_profiles.py
-          python3 -m unittest discover -s tests -p test_flash_gfn_kernel_input_driver.py -v
+          python3 -m py_compile flash-geforcenow-kali.py flash_gfn_hid_service.py
+          python3 flash_gfn_hid_service.py --self-test
+          systemd-analyze verify systemd/flash-geforce-now-controller.service
+          python3 -m unittest discover -s tests -p test_flash_gfn_unified_hid.py -v
+          python3 -m unittest discover -s tests -p test_flash_gfn_controller_bridge_install.py -v
+          python3 -m unittest discover -s tests -p test_flash_gfn_ultimate_network.py -v
           python3 -m unittest discover -s tests -p test_flash_geforcenow_kali.py -v
           python3 -m unittest discover -s tests -p test_flash_geforcenow_kali_install.py -v
   validate-android-windows-installer:

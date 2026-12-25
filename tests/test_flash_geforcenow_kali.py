@@ -67,14 +67,13 @@ class ControllerBridgeInfoTests(unittest.TestCase):
         self.assertIn("curl -fsSL --retry 3", command)
 
 
-    def test_controller_kernel_driver_inactive_message_is_exact_and_shown_at_gui_startup(self):
+    def test_controller_service_inactive_message_is_exact_and_shown_at_gui_startup(self):
         expected = (
-            "[FLASH][INFO] Kernel controller mapper is not installed. "
-            "Use --install-controller-bridge to build the DKMS input driver for this kernel."
+            "[FLASH][WARN] Unified controller HID service is not active. "
+            "Use --install-controller-bridge to install the kernel UHID-backed controller service."
         )
         self.assertEqual(app.CONTROLLER_BRIDGE_INFO, expected)
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
-             patch.object(app.Path, "is_dir", return_value=False), \
              patch.object(app, "run_command", return_value=type("R", (), {
                  "returncode": 3, "stdout": "inactive\\n", "stderr": ""
              })()):
@@ -82,9 +81,8 @@ class ControllerBridgeInfoTests(unittest.TestCase):
         import inspect
         self.assertIn("self._write(controller_bridge_startup_message())", inspect.getsource(app.FlashApp.__init__))
 
-    def test_controller_kernel_driver_active_message_reflects_module_and_profile_service_state(self):
+    def test_active_unified_controller_service_status_is_reported(self):
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
-             patch.object(app.Path, "is_dir", return_value=True), \
              patch.object(app, "run_command", return_value=type("R", (), {
                  "returncode": 0, "stdout": "active", "stderr": ""
              })()) as run:
@@ -92,23 +90,16 @@ class ControllerBridgeInfoTests(unittest.TestCase):
 
         self.assertEqual(
             message,
-            "[FLASH][OK] Kernel-resident controller mapper is loaded. Profile manager active.",
+            "[FLASH][OK] Unified UHID controller service is active; OS and GeForce NOW share the virtual HID devices.",
         )
         run.assert_called_once_with(
-            ["/usr/bin/systemctl", "is-active", "flash-gfn-input-profiles.service"],
+            ["/usr/bin/systemctl", "is-active", "flash-geforce-now-controller.service"],
             timeout=5,
         )
 
-    def test_kernel_module_can_be_loaded_even_when_profile_manager_is_inactive(self):
-        with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
-             patch.object(app.Path, "is_dir", return_value=True), \
-             patch.object(app, "run_command", return_value=type("R", (), {
-                 "returncode": 3, "stdout": "inactive\\n", "stderr": ""
-             })()):
-            self.assertEqual(
-                app.controller_bridge_startup_message(),
-                "[FLASH][OK] Kernel-resident controller mapper is loaded. Profile manager is not active.",
-            )
+    def test_missing_systemctl_returns_actionable_unified_service_message(self):
+        with patch.object(app.shutil, "which", return_value=None):
+            self.assertEqual(app.controller_bridge_startup_message(), app.CONTROLLER_BRIDGE_INFO)
 
 
 class GamepadTests(unittest.TestCase):

@@ -37,26 +37,32 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("optional FSR/NIS upscaling runtime", self.source)
         self.assertIn("Gamescope is not available in the configured APT repositories", self.source)
 
-    def test_installer_describes_the_kernel_native_controller_driver(self):
-        self.assertIn("kernel-native controller mapper", self.source.lower())
-        self.assertIn("DKMS", self.source)
+    def test_installer_describes_the_unified_kernel_uhid_controller_service(self):
+        self.assertIn("unified controller service", self.source.lower())
+        self.assertIn("kernel uhid", self.source.lower())
+        self.assertIn("matching kernel headers", self.source.lower())
         self.assertIn("--no-controller-bridge", self.source)
 
     def test_installer_propagates_selected_release_to_nested_kernel_driver_downloads(self):
         self.assertIn('RAW_BASE="${FLASH_GFN_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
         self.assertIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE"', self.source)
 
-    def test_installer_enables_controller_bridge_and_dependencies_by_default(self):
+    def test_installer_enables_the_single_uhid_controller_service_by_default(self):
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.source)
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', self.source)
-        self.assertIn("Building and installing the FLASH kernel-native controller mapper through DKMS", self.source)
+        self.assertIn("flash-geforce-now-controller.service", self.source)
+        self.assertIn("installing or refreshing the unified flash controller hid service", self.source.lower())
+        self.assertNotIn("controller service is already active", self.source.lower())
+        self.assertIn("unified controller hid service", self.source.lower())
         self.assertIn("--no-controller-bridge", self.source)
-        self.assertIn("[ -d /sys/module/flash_gfn_input ]", self.source)
-        self.assertIn("flash-gfn-input-profiles.service", self.source)
+        self.assertIn("systemctl is-active --quiet flash-geforce-now-controller.service", self.source)
+        self.assertNotIn("Building and installing the FLASH kernel-native controller mapper through DKMS", self.source)
 
-    def test_uninstaller_removes_controller_bridge_before_deleting_bundle(self):
+    def test_uninstaller_removes_the_unified_controller_service_before_deleting_bundle(self):
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE" --uninstall', self.source)
-        self.assertIn('PROFILE_SERVICE="/etc/systemd/system/flash-gfn-input-profiles.service"', self.source)
+        self.assertIn('HID_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller.service"', self.source)
+        self.assertIn('HID_HELPER_SYSTEM_FILE="$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_hid_service.py"', self.source)
+        self.assertIn('[ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]', self.source)
 
     def test_installer_delegates_native_runtime_validation_to_manifest_aware_app(self):
         self.assertIn('python3 "$APP_FILE" --install-native', self.source)
