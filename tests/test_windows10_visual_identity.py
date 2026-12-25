@@ -256,5 +256,14 @@ class Windows10VisualIdentityTests(unittest.TestCase):
 
 
 
+    def test_legacy_whisker_backup_discovery_does_not_spawn_xfconf_queries(self):
+        start = self.source.index("target_files() {")
+        end = self.source.index("\n}\n", start)
+        target_files = self.source[start:end]
+        self.assertIn("whiskermenu-[0-9]*.rc", target_files)
+        self.assertIn('[[ -f "$legacy_whisker_file" && ! -L "$legacy_whisker_file" ]]', target_files)
+        self.assertNotIn("xfce_menu_plugins", target_files)
+
+
 if __name__ == "__main__":
     unittest.main()
