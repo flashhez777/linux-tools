@@ -840,7 +840,12 @@ def run_service(config_path: Path = CONFIG_PATH) -> int:
                 try:
                     controller = Controller(path, config)
                     active[path] = controller
-                    print(f"[FLASH][HID] {controller.name}: {controller.family}, profile={controller.profile_id}, virtual HID ready.", flush=True)
+                    print(
+                        f"[FLASH][HID] {controller.name}: preset={controller.profile['preset']}, "
+                        f"mode={controller.profile['mode']}, profile={controller.profile_id}, "
+                        "virtual HID ready.",
+                        flush=True,
+                    )
                 except (OSError, ValueError) as exc:
                     print(f"[FLASH][HID][WARN] {path}: {exc}", file=sys.stderr, flush=True)
             now = time.monotonic()
@@ -933,6 +938,65 @@ def _request_stop() -> None:
     STOP = True
 
 
+def set_profile_setting(path: Path, profile_id: str, field: str, value: str) -> int:
+    if os.geteuid() != 0:
+        raise RuntimeError("Run profile changes with sudo; the profile store is root-owned.")
+    if len(profile_id) != 16 or any(char not in "0123456789abcdef" for char in profile_id):
+        raise ValueError("profile ID must be the 16-character value shown by --list.")
+    if field == "preset" and value not in ("auto", "xbox", "ps4", "ps5", "generic"):
+        raise ValueError("preset must be auto, xbox, ps4, ps5 or generic.")
+    if field == "mode" and value not in ("auto", "xinput", "directinput"):
+        raise ValueError("mode must be auto, xinput or directinput.")
+    if path.is_symlink() or path.parent.is_symlink():
+        raise ValueError("Refusing to write through a symbolic-link profile path.")
+    config = _load_profiles(path)
+    profile = config["controllers"].setdefault(profile_id, _valid_profile({}))
+    profile[field] = value
+    clean = _valid_profile(profile)
+    serializable = {
+        "version": 1,
+        "controllers": {
+            key: {
+                "button_map": {str(source): target for source, target in item["button_map"].items()},
+                "axis_map": {str(source): target for source, target in item["axis_map"].items()},
+                "invert_axes": sorted(item["invert_axes"]),
+                "deadzone": item["deadzone"],
+                "preset": item["preset"],
+                "mode": item["mode"],
+            }
+            for key, item in config["controllers"].items()
+        },
+    }
+    serializable["controllers"][profile_id] = {
+        "button_map": {str(source): target for source, target in clean["button_map"].items()},
+        "axis_map": {str(source): target for source, target in clean["axis_map"].items()},
+        "invert_axes": sorted(clean["invert_axes"]),
+        "deadzone": clean["deadzone"],
+        "preset": clean["preset"],
+        "mode": clean["mode"],
+    }
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    if temporary.is_symlink():
+        raise ValueError("Refusing to write through a symbolic-link temporary profile file.")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC, 0o640)
+    try:
+        os.fchown(fd, 0, 0)
+        os.fchmod(fd, 0o640)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            fd = -1
+            json.dump(serializable, stream, indent=2, sort_keys=True)
+            stream.write("\\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    os.replace(temporary, path)
+    print(f"[FLASH][HID] Updated {profile_id}: {field}={value}; service will reload the profile.")
+    return 0
+
+
 def list_devices() -> int:
     result = []
     for path in discover_gamepads():
@@ -943,7 +1007,24 @@ def list_devices() -> int:
             name = _read_ioctl_string(fd, 0x06)
             phys = _read_ioctl_string(fd, 0x07)
             uniq = _read_ioctl_string(fd, 0x08)
-            result.append({"path": path, "name": name, "profile_id": _profile_id(*ident, name, uniq, phys)})
+            _bus, vendor, product, _version = ident
+            probe = Controller.__new__(Controller)
+            probe.bus, probe.vendor, probe.product, probe.version = ident
+            probe.name = name
+            probe.family = probe._family()
+            key_bits = _get_bits(fd, EV_KEY, (KEY_COUNT + 7) // 8)
+            abs_bits = _get_bits(fd, EV_ABS, (ABS_COUNT + 7) // 8)
+            result.append({
+                "path": path,
+                "name": name,
+                "profile_id": _profile_id(*ident, name, uniq, phys),
+                "preset": probe._detected_preset(),
+                "vendor": f"{vendor:04x}",
+                "product": f"{product:04x}",
+                "buttons": sum(1 for code in range(KEY_COUNT)
+                               if _has_bit(key_bits, code) and _is_supported_source_button(code)),
+                "axes": sum(1 for code in range(ABS_COUNT) if _has_bit(abs_bits, code)),
+            })
         except OSError:
             continue
         finally:
@@ -976,6 +1057,10 @@ def main(argv: list[str] | None = None) -> int:
     actions.add_argument("--service", action="store_true", help="run the system controller service")
     actions.add_argument("--list", action="store_true", help="list physical controllers available for mapping")
     actions.add_argument("--self-test", action="store_true", help="validate report descriptor and mapping primitives")
+    actions.add_argument("--set-preset", nargs=2, metavar=("PROFILE_ID", "PRESET"),
+                         help="set one controller's hardware preset (auto/xbox/ps4/ps5/generic)")
+    actions.add_argument("--set-mode", nargs=2, metavar=("PROFILE_ID", "MODE"),
+                         help="set one controller's compatibility mode (auto/xinput/directinput)")
     parser.add_argument("--config", type=Path, default=CONFIG_PATH)
     args = parser.parse_args(argv)
     try:
@@ -983,6 +1068,10 @@ def main(argv: list[str] | None = None) -> int:
             return self_test()
         if args.list:
             return list_devices()
+        if args.set_preset:
+            return set_profile_setting(args.config, args.set_preset[0], "preset", args.set_preset[1])
+        if args.set_mode:
+            return set_profile_setting(args.config, args.set_mode[0], "mode", args.set_mode[1])
         return run_service(args.config)
     except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as exc:
         print(f"[FLASH][HID][ERROR] {exc}", file=sys.stderr)
