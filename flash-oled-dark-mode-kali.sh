@@ -4513,7 +4513,7 @@ apply_theme() {
   apply_desktop_specific
   apply_motion_profile
 
-  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, native Explorer/Task Manager/Photos/Media Player/winver apps, square-corner controls and classic blue accents."
+  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, native Explorer/Task Manager/Settings/Run/Snipping Tool/Photos/Media Player/winver apps, square-corner controls and classic blue accents."
   info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: Windows 10 GTK/Qt styling, native window manager, Explorer-equivalent file manager, icons, pointer, wallpaper and terminal/editor colors; Xfce panel layout/order are preserved and existing menu-owned settings are managed."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
