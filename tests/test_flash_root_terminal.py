@@ -68,6 +68,8 @@ class UniversalRootTerminalTests(unittest.TestCase):
         self.assertNotIn(wrapper, removed)
         self.assertIn("/usr/local/bin/custom-shell", removed)
         self.assertEqual(self.wrapper.remove_shell_registration(original, marker, wrapper), original)
+        shared = added + ["# FLASH_ROOT_TERMINAL_SHELL_UID_1001", wrapper]
+        self.assertEqual(self.wrapper.remove_all_shell_registrations(shared, wrapper), original)
 
     def test_cli_changes_the_account_default_shell_instead_of_one_terminal_profile(self):
         self.assertIn("chsh", self.cli)
