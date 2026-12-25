@@ -146,6 +146,33 @@ class Windows10ExperienceTests(unittest.TestCase):
             )
             self.assertTrue(state_file.is_file())
 
+    def test_shortcut_manager_adds_search_and_clipboard_bindings_when_available(self):
+        shortcuts = load_app("flash_windows10_shortcuts.py")
+        root = Path("/tmp/flash-shortcut-test-home")
+        available = {
+            "xfce4-appfinder": "/usr/bin/xfce4-appfinder",
+            "xfce4-clipman-history": "/usr/bin/xfce4-clipman-history",
+        }
+        specs = shortcuts.binding_specs(home=root, which=lambda name: available.get(name))
+        self.assertIn(
+            (
+                "xfce4-keyboard-shortcuts",
+                "/commands/custom/<Super>s",
+                available["xfce4-appfinder"],
+                "Search",
+            ),
+            specs,
+        )
+        self.assertIn(
+            (
+                "xfce4-keyboard-shortcuts",
+                "/commands/custom/<Super>v",
+                available["xfce4-clipman-history"],
+                "Clipboard history",
+            ),
+            specs,
+        )
+
     def test_shortcut_manager_preserves_conflicting_user_binding(self):
         shortcuts = load_app("flash_windows10_shortcuts.py")
         property_path = "/commands/custom/<Super>e"
