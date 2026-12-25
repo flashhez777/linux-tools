@@ -41,7 +41,8 @@ Usage:
   bash flash-win10-android-termux.sh --launcher   Open the Square Home Play Store listing
   bash flash-win10-android-termux.sh --restore    Restore saved Android settings
   bash flash-win10-android-termux.sh --report     Show Android, resolution and privilege status
-  bash flash-win10-android-termux.sh --magisk-prepare Download/verify the official Magisk APK and open Android's installer
+  bash flash-win10-android-termux.sh --magisk-prepare Download/verify Magisk, open Android's installer, and verify installation
+  bash flash-win10-android-termux.sh --magisk-resume  Verify an approved install and open the Magisk app
   bash flash-win10-android-termux.sh --reboot     Reboot only after Magisk/root is installed (requires UID 0 and typed confirmation)
   bash flash-win10-android-termux.sh --help       Show this help
 
@@ -696,16 +697,79 @@ PY
   info "SHA-256: $actual"
 }
 
+magisk_app_installed() {
+  local package_path=''
+  if command -v pm >/dev/null 2>&1; then
+    package_path="$(pm path com.topjohnwu.magisk 2>/dev/null || true)"
+  fi
+  if printf '%s\\n' "$package_path" | grep -q '^package:'; then
+    return 0
+  fi
+  if command -v cmd >/dev/null 2>&1; then
+    package_path="$(cmd package path com.topjohnwu.magisk 2>/dev/null || true)"
+  fi
+  printf '%s\\n' "$package_path" | grep -q '^package:'
+}
+
+wait_for_magisk_installation() {
+  local timeout="${FLASH_MAGISK_INSTALL_TIMEOUT:-120}" elapsed=0
+  if ! [[ "$timeout" =~ ^[0-9]+$ ]]; then
+    timeout=120
+  fi
+  while [ "$elapsed" -lt "$timeout" ]; do
+    if magisk_app_installed; then
+      return 0
+    fi
+    sleep 1
+    elapsed=$((elapsed + 1))
+  done
+  magisk_app_installed
+}
+
+launch_magisk_app() {
+  local output=''
+  if command -v am >/dev/null 2>&1; then
+    if output="$(am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.topjohnwu.magisk 2>&1)"; then
+      case "$output" in
+        *'Error:'*|*'Exception'*|*'unable to resolve'*)
+          warn "Android could not launch Magisk: $output"
+          ;;
+        *)
+          ok 'Magisk app opened through Android Activity Manager.'
+          return 0
+          ;;
+      esac
+    fi
+  fi
+  if command -v monkey >/dev/null 2>&1 &&
+     monkey -p com.topjohnwu.magisk 1 >/dev/null 2>&1; then
+    ok 'Magisk app opened through Android launcher.'
+    return 0
+  fi
+  err 'Magisk is installed, but Android did not expose a launchable activity to Termux.'
+  warn 'Open Magisk from the Android app drawer.'
+  return 1
+}
+
+resume_magisk_app() {
+  if ! magisk_app_installed; then
+    err 'Magisk app is not installed or Android did not expose its package to Termux.'
+    info 'Approve the Android package-installer prompt, then run this command again:'
+    say "bash $0 --magisk-resume"
+    return 1
+  fi
+  ok 'Magisk package installation was detected.'
+  launch_magisk_app
+}
+
 prepare_magisk_app() {
-  local installed=''
   magisk_device_report || { err 'Could not save the device report.'; return 1; }
   download_official_magisk_apk || return 1
 
-  if command -v pm >/dev/null 2>&1; then
-    installed="$(pm path com.topjohnwu.magisk 2>/dev/null || true)"
-  fi
-  if [ -n "$installed" ]; then
-    info 'Magisk app is already installed. The APK will be offered as an update; do not reinstall root from this screen.'
+  if magisk_app_installed; then
+    info 'Magisk app is already installed; skipping the APK update prompt.'
+    launch_magisk_app
+    return $?
   fi
 
   if ! command -v termux-open >/dev/null 2>&1; then
@@ -713,23 +777,37 @@ prepare_magisk_app() {
       pkg install -y termux-tools || true
     fi
   fi
-  if command -v termux-open >/dev/null 2>&1 && termux-open "$MAGISK_APK"; then
-    ok 'Android package installer opened. Confirm the Magisk app installation on the device.'
-  else
+  if ! command -v termux-open >/dev/null 2>&1; then
+    err 'termux-open is unavailable; cannot launch Android Package Installer.'
+    say "Open this APK in Android Files: $MAGISK_APK"
+    return 1
+  fi
+  if ! termux-open "$MAGISK_APK"; then
     err 'Could not open the APK installer automatically.'
     say "Open this file manually in Android Files: $MAGISK_APK"
     return 1
   fi
 
+  ok 'Android Package Installer opened for the verified Magisk APK.'
+  info 'Approve Install in Android. The installer may first ask you to allow Termux to install unknown apps.'
+  info 'Waiting up to ${FLASH_MAGISK_INSTALL_TIMEOUT:-120} seconds for Android to report the installed package...'
+
+  if wait_for_magisk_installation; then
+    ok 'Magisk app installation was detected by Android Package Manager.'
+    launch_magisk_app
+  else
+    warn 'The installer was opened but Android has not confirmed installation.'
+    say 'Approve the install prompt on the device, return to Termux, then run:'
+    say "bash $0 --magisk-resume"
+  fi
+
   say ''
-  say 'NEXT REQUIRED STEPS — NOT SAFE TO GUESS OR AUTOMATE GENERICALLY:'
-  say '1. Install the APK in Android and open Magisk.'
-  say '2. Check Magisk > Ramdisk and record the exact installed build fingerprint from the report.'
-  say '3. If the bootloader is locked, use the OEM unlock procedure only after a complete backup; unlocking usually wipes user data.'
-  say '4. Obtain the stock firmware matching this exact build, then patch its correct boot/init_boot/vendor_boot/recovery image in Magisk.'
-  say '5. Flash only the image/partition combination documented for this exact device and firmware. Do not use another phone’s patched image.'
-  say '6. Boot Android, open Magisk, and complete its requested environment setup. Magisk may request its own reboot.'
-  warn 'Installing the APK alone does NOT install root and does NOT justify an automatic reboot.'
+  say 'ROOT SETUP STATUS:'
+  say 'The Magisk manager APK is installed; this does not mean Android has been rooted.'
+  say 'Initial root still requires an unlocked bootloader, the exact matching stock firmware image, Magisk image patching, and a device-specific flash procedure.'
+  say 'The script will not silently grant unknown-app permission, unlock the bootloader, erase user data, guess a partition, flash an image, or reboot.'
+  say 'After a matching image is safely patched and flashed by the documented device-specific method, reopen Magisk and complete its requested environment setup.'
+  warn 'Only after root is installed and verified should you run: bash --reboot (from this script directory use bash "$0" --reboot).'
   return 0
 }
 
@@ -772,6 +850,10 @@ fi
 case "${1:-}" in
   --magisk-prepare)
     prepare_magisk_app
+    exit $?
+    ;;
+  --magisk-resume)
+    resume_magisk_app
     exit $?
     ;;
   --wallpaper)
