@@ -268,7 +268,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
 
     def test_installer_reports_windows_10_undercover_hud_version(self):
         source = INSTALLER.read_text(encoding="utf-8")
-        self.assertIn("APP_VERSION='3.2.0'", source)
+        self.assertIn("APP_VERSION='3.3.0'", source)
         self.assertRegex(source, r"does\s+not toggle or modify it")
 
     def test_installer_manages_one_panel_cache_and_on_demand_chat(self):
@@ -474,6 +474,41 @@ lo 00000000 00000000 0001 0 0 1 00000000
         for function in ("collect_processes", "collect_connections", "collect_security", "collect_storage"):
             self.assertIn(function, source)
 
+
+
+    def test_all_users_uninstall_is_documented_and_requires_explicit_purge(self):
+        help_result = subprocess.run(
+            ["bash", str(INSTALLER), "help"], capture_output=True, text=True
+        )
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("uninstall --all-users --purge", help_result.stdout)
+        refused = subprocess.run(
+            ["bash", str(INSTALLER), "uninstall", "--all-users"],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("requires --purge", refused.stderr)
+
+    def test_all_users_uninstall_targets_only_managed_widget_files(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        for marker in (
+            "uninstall_all_users",
+            "/etc/passwd",
+            "uid >= 1000",
+            "flash-elliot-widgets",
+            "flash-elliot-widget-cache.service",
+            "flash-elliot-packet-monitor.service",
+            "flash-elliot-mini-chat",
+            "terminate_managed_user_processes",
+        ):
+            self.assertIn(marker, source)
+        self.assertIn("Do not remove the user's other Conky configs", source)
+
+    def test_all_user_uninstall_does_not_remove_shared_system_packages(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("APT dependencies are left installed", source)
+        self.assertNotIn("apt-get purge", source)
+        self.assertNotIn("apt-get autoremove", source)
 
 if __name__ == "__main__":
     unittest.main()
