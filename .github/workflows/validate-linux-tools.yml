@@ -247,25 +247,7 @@ jobs:
           modinfo "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko"
           nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -q 'input_register_handler'
           nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -q 'input_grab_device'
-          ! nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)  validate-android-windows-installer:
-    runs-on: windows-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Parse Windows Android PowerShell installer
-        shell: pwsh
-        run: |
-          $tokens = $null
-          $parseErrors = $null
-          $path = Join-Path $PWD 'flash-win10-android11-cubot-note9.ps1'
-          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$parseErrors) | Out-Null
-          if ($parseErrors.Count -gt 0) {
-            $parseErrors | Format-List
-            exit 1
-          }
-          Write-Host 'PowerShell parser accepted the installer.'
-
-
+          ! nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)$'
   validate-android-windows-installer:
     runs-on: windows-latest
     steps:
