@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FLASH Windows 10 Desktop Window Manager control panel for Xfwm4."""
+"""FLASH Arch/Kali/Mint OLED control panel for Xfwm4."""
 # FLASH_WINDOWS10_DWM_CONTROL_V1
 from __future__ import annotations
 
@@ -14,14 +14,19 @@ from gi.repository import Gdk, Gtk
 
 
 CSS = """
-window { background: #ffffff; color: #1f1f1f; font-family: 'Segoe UI', 'Noto Sans', sans-serif; }
-.dwm-header { background: #f3f3f3; border-bottom: 1px solid #d5d5d5; padding: 18px; }
-.dwm-title { color: #0078d7; font-size: 24px; font-weight: 300; }
-.dwm-card { background: #ffffff; border: 1px solid #d9dce0; border-radius: 2px; padding: 12px; }
-.dwm-muted { color: #626d78; }
-.dwm-section { color: #0078d7; font-size: 15px; font-weight: 600; margin-top: 8px; }
-.dwm-primary { background: #0078d7; color: #ffffff; border: 1px solid #006cc1; border-radius: 2px; padding: 7px 14px; }
-.dwm-value { color: #1f1f1f; font-weight: 600; min-width: 34px; }
+window { background: #000000; color: #E6EDF3; font-family: 'Inter', 'Noto Sans', sans-serif; }
+.dwm-header { background: #080D12; border-bottom: 1px solid #263747; padding: 18px; }
+.dwm-title { color: #1793D1; font-size: 24px; font-weight: 500; }
+.dwm-card { background: #080D12; color: #E6EDF3; border: 1px solid #263747; border-radius: 6px; padding: 12px; }
+.dwm-muted { color: #91A4B8; }
+.dwm-section { color: #38BDF8; font-size: 15px; font-weight: 600; margin-top: 8px; }
+.dwm-primary { background: #12364A; color: #FFFFFF; border: 1px solid #1793D1; border-radius: 5px; padding: 7px 14px; }
+.dwm-value { color: #87CF3E; font-weight: 600; min-width: 34px; }
+button, entry, spinbutton, combobox, dropdown { background: #111923; color: #E6EDF3; border: 1px solid #263747; border-radius: 5px; }
+button:hover { background: #172635; border-color: #38BDF8; }
+check, radio { color: #38BDF8; }
+scale highlight, progressbar progress { background: #87CF3E; }
+selection { background: #12364A; color: #FFFFFF; }
 """
 
 BOOLEAN_OPTIONS = (
