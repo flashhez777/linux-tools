@@ -183,7 +183,7 @@ CACHE_TARGETS = (
             ".cache/opera-gx",
             ".cache/librewolf",
         ),
-        "default": True,
+        "default": False,
     },
     {
         "id": "discord",
