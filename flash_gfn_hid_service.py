@@ -91,13 +91,10 @@ HID_REPORT_DESCRIPTOR = bytes((
     0x09,0x11, 0x09,0x12, 0x09,0x13, 0x09,0x14,
     0x75,0x01, 0x95,0x0F, 0x81,0x02,
     0x75,0x01, 0x95,0x01, 0x81,0x03,
-    # Generic Desktop D-pad usages map to BTN_DPAD_UP/DOWN/RIGHT/LEFT in
-    # Linux hid-input. Keep these discrete for Chromium/SDL even when a
-    # physical controller reports a hat switch instead of EV_KEY directions.
-    0x05,0x01, 0x09,0x90, 0x09,0x91, 0x09,0x92, 0x09,0x93,
-    0x15,0x00, 0x25,0x01, 0x75,0x01, 0x95,0x04, 0x81,0x02,
-    0x75,0x04, 0x95,0x01, 0x81,0x03,
-    0x09,0x39, 0x15,0x00, 0x25,0x08,
+    # Generic Desktop Hat Switch: Chromium maps the resulting Linux
+    # ABS_HAT0X/ABS_HAT0Y axes into the four standard Gamepad D-pad buttons.
+    # The source EV_KEY D-pad is merged into this hat state by report_bytes().
+    0x05,0x01, 0x09,0x39, 0x15,0x00, 0x25,0x08,
     0x35,0x00, 0x46,0x3B,0x01, 0x65,0x14,
     0x75,0x04, 0x95,0x01, 0x81,0x42,
     0x75,0x04, 0x95,0x01, 0x81,0x03,
@@ -685,24 +682,14 @@ class Controller:
         if hat_y == 0:
             hat_y = int(key_down) - int(key_up)
 
-        # The four Generic Desktop D-pad HID usages become four Linux
-        # BTN_DPAD_* controls. Expose both button and hat representations:
-        # browser APIs often consume the former, while native SDL/evdev users
-        # may consume either form.
-        dpad_bits = 0
-        dpad_bits |= int(key_up or hat_y < 0) << 0
-        dpad_bits |= int(key_down or hat_y > 0) << 1
-        dpad_bits |= int(key_right or hat_x > 0) << 2
-        dpad_bits |= int(key_left or hat_x < 0) << 3
-
         lx = max(-32768, min(32767, axes_out[ABS_X]))
         ly = max(-32768, min(32767, axes_out[ABS_Y]))
         lt = max(0, min(255, axes_out[ABS_Z]))
         rx = max(-32768, min(32767, axes_out[ABS_RX]))
         ry = max(-32768, min(32767, axes_out[ABS_RY]))
         rt = max(0, min(255, axes_out[ABS_RZ]))
-        return b"\x01" + struct.pack("<HBBhhBhhB",
-                                     button_bits, dpad_bits, _hat_value(hat_x, hat_y),
+        return b"\x01" + struct.pack("<HBhhBhhB",
+                                     button_bits, _hat_value(hat_x, hat_y),
                                      lx, ly, lt, rx, ry, rt)
 
     def send_report(self) -> None:
@@ -1053,8 +1040,8 @@ def self_test() -> int:
     assert _normalise_trigger(0, 0, 255) == 0
     assert _normalise_trigger(255, 0, 255) == 255
     assert [_hat_value(x, y) for x, y in ((0,-1),(1,-1),(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1),(0,0))] == list(range(9))
-    report = b"\x01" + struct.pack("<HBBhhBhhB", 0xFFFF, 0x0F, 8, 0, 0, 0, 0, 0, 0)
-    assert len(report) == 15
+    report = b"\x01" + struct.pack("<HBhhBhhB", 0xFFFF, 8, 0, 0, 0, 0, 0, 0)
+    assert len(report) == 14
     assert len(_create2.__name__) > 0
     print("[FLASH][HID] Static HID descriptor, report packing and mapping self-tests passed.")
     return 0
