@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # FLASH_WINDOWS10_ORIGINAL_SOUND_GENERATOR_V1
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2
 """Generate original Windows 10-inspired desktop event sounds.
 
 The generated WAVs are original procedural assets, not copies of Microsoft audio.
