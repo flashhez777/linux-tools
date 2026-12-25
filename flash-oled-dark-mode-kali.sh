@@ -2088,8 +2088,9 @@ EOF
 }
 
 write_windows10_desktop_identity() {
-  local desktop_dir desktop_target applications desktop_id system_root system_file
+  local desktop_dir desktop_target applications desktop_id system_root system_file explorer_exec
   desktop_dir="$(windows10_desktop_dir)"
+  explorer_exec="$(desktop_exec_escape "$HOME/.local/bin/flash-explorer")"
   if [[ -L "$desktop_dir" ]]; then
     warn "Refusing to write Windows desktop shortcuts through a symbolic-link Desktop directory: $desktop_dir"
     return 0
@@ -2103,7 +2104,7 @@ Version=1.0
 Type=Application
 Name=This PC
 Comment=Browse computer drives and mounted locations
-Exec=flash-explorer /
+Exec=$explorer_exec /
 Icon=computer
 Terminal=false
 Categories=System;
