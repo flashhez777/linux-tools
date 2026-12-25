@@ -126,5 +126,15 @@ class InstallerContractTests(unittest.TestCase):
         self.assertTrue("spoof a country" in lowered or "does not spoof location" in lowered)
 
 
+class PinnedKernelGamepadInstallContractTests(unittest.TestCase):
+    def test_main_installer_pins_kernel_helper_to_same_repository_ref(self):
+        root = Path(__file__).resolve().parents[1]
+        script = (root / "install-flash-geforce-now-kali.sh").read_text(encoding="utf-8")
+        self.assertIn("FLASH_GFN_RAW_BASE", script)
+        self.assertIn("FLASH_GFN_GAMEPAD_REF", script)
+        self.assertIn("install-flash-gfn-gamepad-kernel.sh", script)
+        self.assertIn("sudo env", script)
+
+
 if __name__ == "__main__":
     unittest.main()
