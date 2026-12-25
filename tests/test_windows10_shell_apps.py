@@ -304,7 +304,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
 
     def test_new_shell_app_manifest_markers_are_exact_bash_array_values(self):
         app_block_start = self.profile.index("local -a app_files=(")
-        app_block_end = self.profile.index("\\n  )", app_block_start)
+        app_block_end = self.profile.index("\n  )", app_block_start)
         app_block = self.profile[app_block_start:app_block_end]
         for entry in (
             '"flash_photo_viewer.py|FLASH_WINDOWS10_PHOTO_VIEWER_V1"',
