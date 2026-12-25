@@ -537,6 +537,7 @@ class FullOsHardwareIntegrationTests(unittest.TestCase):
         storage.assert_called_once_with(["apply", "--profile", "gaming"])
 
     def test_hardware_restore_restores_device_and_block_io_subsystems(self):
+        from types import SimpleNamespace
         args = SimpleNamespace(hardware=True, cpu=False)
         with patch.object(MODULE.os, "geteuid", return_value=1000), \
              patch.object(MODULE, "stop_our_picom", return_value="stopped"), \
