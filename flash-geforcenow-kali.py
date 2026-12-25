@@ -1383,9 +1383,15 @@ class FlashApp:
             self._background(lambda: run_qos_installer(uninstall=True), "QoS restore/removal")
 
     def _show_controller_bridge_instructions(self) -> None:
-        self._write("FLASH uses a dedicated DKMS kernel input driver. It maps Xbox 360/xpad, DualShock 4 and DualSense controls to one standard Xbox-compatible virtual gamepad without Steam.")
+        self._write("FLASH uses a dedicated DKMS kernel input driver. Xbox 360/xpad, DualShock 4, DualSense and DualSense Edge controls are mapped in the kernel to one standard Xbox-compatible virtual gamepad. Steam is not required.")
+        self._write("Install or repair the kernel module, per-controller profile manager and virtual-device udev ACL with:")
         self._write(controller_bridge_install_command())
-        self._write("Install or repair the kernel module, profile manager and virtual-device udev ACL with:")
+        self._write("Detected devices and their unique profile IDs:")
+        self._write("/usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_input_profiles.py --list")
+        self._write("Per-controller keybinds, axis mappings and deadzones:")
+        self._write("sudoedit /etc/flash-geforce-now-controller-bridge/profiles.json")
+        self._write("The profile service applies changes live. The Gamepad API tester verifies the actual Chromium mapping.")
+        self._write("Remove the kernel mapper and restore native input ownership with:")
         self._write(controller_bridge_install_command(uninstall=True))
 
     def _launch_gamepad_test(self) -> None:
