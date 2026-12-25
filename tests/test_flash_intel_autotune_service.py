@@ -144,6 +144,20 @@ class PowerPolicyTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, "balanced\n", "")
         return subprocess.CompletedProcess(command, 0, "", "")
 
+    def test_power_manager_conflict_detects_enabled_but_inactive_tlp(self):
+        def runner(command, **kwargs):
+            if command == ["systemctl", "is-active", "--quiet", "tlp.service"]:
+                return subprocess.CompletedProcess(command, 3, "", "inactive")
+            if command == ["systemctl", "is-enabled", "tlp.service"]:
+                return subprocess.CompletedProcess(command, 0, "enabled\\n", "")
+            if command == ["systemctl", "is-active", "--quiet", "auto-cpufreq.service"]:
+                return subprocess.CompletedProcess(command, 3, "", "inactive")
+            if command == ["systemctl", "is-enabled", "auto-cpufreq.service"]:
+                return subprocess.CompletedProcess(command, 1, "disabled\\n", "")
+            return subprocess.CompletedProcess(command, 1, "", "not found")
+
+        self.assertTrue(service.detect_power_manager_conflict(runner))
+
     def test_ac_auto_profile_builds_a_balanced_plan(self):
         def runner_with_performance_start(command, **kwargs):
             result = self.runner(command, **kwargs)
