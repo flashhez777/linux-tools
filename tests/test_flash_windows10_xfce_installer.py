@@ -70,7 +70,8 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         self.assertIn("wmctrl", self.source)
         self.assertIn("flash-start-menu", self.source)
         self.assertIn("apply_xfce_windows10_taskbar() {", self.source)
-        self.assertIn('WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"', self.source)
+        self.assertIn("panel_position = bottom center horizontal", self.source)
+        self.assertIn("panel_size = 100% 40", self.source)
         self.assertIn("write_windows10_desktop_identity() {", self.source)
         for forbidden in (
             "xfce4-panel --restart",
