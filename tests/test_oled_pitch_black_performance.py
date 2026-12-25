@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "flash-windows10-light-oled-legacy.sh"
+PROFILE = ROOT / "flash-oled-dark-mode-kali.sh"
 
 
 class Windows10LightOLEDPerformanceTests(unittest.TestCase):
@@ -26,42 +27,43 @@ class Windows10LightOLEDPerformanceTests(unittest.TestCase):
             self.assertIn(option.lower(), help_result.stdout.lower())
 
     def test_kali_arch_mint_theme_uses_true_oled_black_and_preserves_kali_identity(self):
-        source = SCRIPT.read_text(encoding="utf-8")
+        source = PROFILE.read_text(encoding="utf-8")
         for token in (
             "# FLASH_ARCH_KALI_MINT_OLED_V1",
             "#000000",
-            "#080D12",
-            "#111923",
+            "#080D13",
+            "#101923",
             "#1793D1",
             "#38BDF8",
             "#87CF3E",
             "#E6EDF3",
             "prefer-dark",
-            "write_arch_kali_mint_gtk3",
-            "write_arch_kali_mint_gtk4",
-            "write_arch_kali_mint_gtk2",
-            "write_kali_terminal",
-            "write_arch_kali_mint_mousepad",
-            "write_kali_oled_wallpaper",
-            "apply_arch_kali_mint_desktop",
+            "gtk3_css() {",
+            "gtk4_css() {",
+            "write_gtk_profile() {",
+            "write_kali_terminal() {",
+            "write_arch_kali_mint_mousepad() {",
+            "write_oled_wallpaper() {",
+            "apply_arch_kali_mint_desktop() {",
+            "choose_arch_kali_mint_assets() {",
         ):
             self.assertIn(token, source)
-        self.assertIn("theme_base_color #000000", source)
-        self.assertIn("does not replace Kali's panel", source)
-        self.assertIn("does not replace Kali's panel, menu, icon pack, sound theme", source)
-        self.assertNotIn("download_angelcore_wallpaper", source)
+        self.assertIn("@define-color flash_bg #000000;", source)
+        self.assertIn("Xfce native panel and Kali menu layout are preserved", source)
+        self.assertIn("Kali panels, app menus, tools, icons and existing layout were preserved.", source)
 
-        gtk3_start = source.index("write_arch_kali_mint_gtk3() {")
-        gtk4_start = source.index("write_arch_kali_mint_gtk4() {", gtk3_start)
+        gtk3_start = source.index("gtk3_css() {")
+        gtk4_start = source.index("gtk4_css() {", gtk3_start)
         gtk3_css = source[gtk3_start:gtk4_start]
-        self.assertIn("background-color: #000000;", gtk3_css)
-        self.assertIn("accent_color #1793D1", gtk3_css)
-        self.assertIn("flash_kali_cyan #38BDF8", gtk3_css)
-        self.assertIn("flash_mint_green #87CF3E", gtk3_css)
+        self.assertIn("background-color: @flash_bg;", gtk3_css)
+        self.assertIn("@define-color flash_arch #1793D1;", gtk3_css)
+        self.assertIn("@define-color flash_cyan #38BDF8;", gtk3_css)
+        self.assertIn("@define-color flash_mint #87CF3E;", gtk3_css)
 
-        apply_body = source[source.index("apply_theme() {"):source.index("\n}\n", source.index("apply_theme() {"))]
+        apply_body = source[source.index("apply_theme() {"):source.index("\\n}\\n", source.index("apply_theme() {"))]
         self.assertNotIn("write_windows10_icon_theme", apply_body)
         self.assertNotIn("apply_xfce_windows10_taskbar", apply_body)
+        self.assertNotIn("choose_visual_assets", apply_body)
 
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_performance_enable_and_restore_use_validated_existing_installer(self):
