@@ -343,6 +343,16 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertIn("WRITE_ONCE(state->ready, true)", register)
         self.assertIn("state->virtual = NULL", register)
 
+    def test_cleanup_drains_event_callbacks_before_unregistering_virtual_device(self):
+        cleanup = self._function_body("static void flash_gfn_cleanup_work")
+        self.assertIn("WRITE_ONCE(state->ready, false)", cleanup)
+        self.assertLess(cleanup.index("spin_lock_irqsave(&state->source->event_lock"),
+                        cleanup.index("input_unregister_device(virtual)"))
+        self.assertLess(cleanup.index("input_unregister_device(virtual)"),
+                        cleanup.index("state->virtual = NULL"))
+        self.assertLess(cleanup.index("state->virtual = NULL"),
+                        cleanup.index("put_device(&state->source->dev)"))
+
     def test_input_device_registration_and_teardown_are_deferred_outside_input_mutex(self):
         connect = self._function_body("static int flash_gfn_connect")
         disconnect = self._function_body("static void flash_gfn_disconnect")
