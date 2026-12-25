@@ -85,13 +85,17 @@ done
 [ "${EUID}" -eq 0 ] || fail "Run as root: sudo bash install-flash-gfn-gamepad-kernel.sh"
 command -v systemctl >/dev/null 2>&1 || fail "systemctl is required to safely replace the legacy FLASH userspace controller bridge."
 
-if systemctl is-active --quiet "$LEGACY_BRIDGE_SERVICE" 2>/dev/null \
-   || systemctl is-enabled --quiet "$LEGACY_BRIDGE_SERVICE" 2>/dev/null \
-   || systemctl is-active --quiet "$LEGACY_UHID_SERVICE" 2>/dev/null \
-   || systemctl is-enabled --quiet "$LEGACY_UHID_SERVICE" 2>/dev/null; then
-    log "Stopping and disabling legacy FLASH userspace/UHID controller services before loading the kernel input driver."
-    systemctl disable --now "$LEGACY_BRIDGE_SERVICE" "$LEGACY_UHID_SERVICE" 2>/dev/null \
-        || fail "Could not stop legacy controller services; refusing to run competing physical-input owners."
+legacy_services_changed=0
+for legacy_service in "$LEGACY_BRIDGE_SERVICE" "$LEGACY_UHID_SERVICE"; do
+    if systemctl is-active --quiet "$legacy_service" 2>/dev/null \
+       || systemctl is-enabled --quiet "$legacy_service" 2>/dev/null; then
+        log "Stopping legacy controller service: $legacy_service"
+        systemctl disable --now "$legacy_service" \
+            || fail "Could not stop $legacy_service; refusing competing physical-input owners."
+        legacy_services_changed=1
+    fi
+done
+if [ "$legacy_services_changed" -eq 1 ]; then
     systemctl daemon-reload || fail "Could not reload systemd after disabling legacy controller services."
 fi
 
@@ -231,7 +235,7 @@ install -m 0644 "$TEMP_DIR/flash_hid_kernel_manager.py" "$HID_MANAGER_FILE"
 install -m 0644 "$TEMP_DIR/flash-hid-kernel-manager.service" "$HID_MANAGER_SERVICE_FILE"
 install -m 0644 "$TEMP_DIR/71-flash-hid-kernel.rules" "$HID_MANAGER_UDEV_FILE"
 install -m 0644 "$TEMP_DIR/72-flash-gfn-gamepad.rules" "$UDEV_RULE_FILE"
-printf '%s\\n' "$RAW_BRANCH" > "$TEMP_DIR/source-ref"
+printf '%s\n' "$RAW_BRANCH" > "$TEMP_DIR/source-ref"
 install -o root -g root -m 0644 "$TEMP_DIR/source-ref" "$SOURCE_REF_FILE"
 if [ ! -e "$PROFILE_CONFIG_FILE" ]; then
     install -o root -g root -m 0644 "$TEMP_DIR/profiles.json" "$PROFILE_CONFIG_FILE"
