@@ -62,6 +62,9 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertIn("market://details?id=com.ss.squarehome2", self.script)
         self.assertIn("'cmd', 'package', 'set-home-activity'", self.script)
         self.assertIn("function Test-PackageInstalled", self.script)
+        self.assertIn("function Get-PackageHomeActivity", self.script)
+        self.assertIn("android.intent.category.HOME", self.script)
+        self.assertIn("$homeActivity", self.script)
 
     def test_does_not_claim_to_reskin_protected_system_ui_or_flash_firmware(self):
         self.assertIn("status bar", self.script.lower())
