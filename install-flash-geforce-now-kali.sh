@@ -65,9 +65,9 @@ Options:
 
 The installer creates a desktop shortcut, installs one unified controller service
 that creates real kernel HID devices through UHID by default, and installs NVIDIA's native Flatpak
-using the exact Freedesktop runtime declared by NVIDIA's published manifest. A runtime
-past its upstream EOL date is still attempted when NVIDIA's app currently requires it,
-with a warning rather than a silent skip. If the native app is present,
+using NVIDIA's official Flatpak remote and letting Flatpak resolve the app's
+manifest-declared runtime dependencies. Download progress is streamed to the console.
+If the native app is present,
 its own desktop-menu entry is routed through FLASH's reversible network tuning
 and direct native-client launch. Gamescope FSR/NIS is opt-in, not part of the
 default path. The original NVIDIA export is preserved; uninstall
@@ -127,7 +127,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     fi
     if [ -f "$APP_FILE" ] && grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$APP_FILE"; then rm -rf -- "$APP_DIR"; fi
     if [ -f "$BIN_FILE" ] && grep -Fq 'flash-geforcenow-kali.py' "$BIN_FILE"; then rm -f -- "$BIN_FILE"; fi
-    if [ "$REMOVE_NATIVE" -eq 1 ] && command -v flatpak >/dev/null 2>&1 && flatpak info "$APP_ID" >/dev/null 2>&1; then
+    if [ "$REMOVE_NATIVE" -eq 1 ] && command -v flatpak >/dev/null 2>&1 && flatpak info --user "$APP_ID" >/dev/null 2>&1; then
         flatpak uninstall --user --noninteractive --assumeyes --delete-data "$APP_ID" || warn "Could not remove the NVIDIA Flatpak."
     else
         log "NVIDIA's Flatpak was left installed."
