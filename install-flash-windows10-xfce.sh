@@ -94,7 +94,7 @@ What it does:
   1. Checks that this is a Debian/Kali-family system running an Xfce session.
   2. Installs only missing prerequisites through apt (never upgrades the system).
   3. Downloads and validates the latest FLASH Windows 10 desktop profile.
-  4. Installs the profile under ~/.local/bin and applies it persistently.
+  4. Installs the profile under ~/.local/bin and applies it persistently in balanced motion mode.
   5. Installs the dedicated Tint2 taskbar and FLASH Start menu with search,
      pinned tiles, All apps, Task View, running windows, tray and clock.
 
@@ -174,6 +174,7 @@ ensure_dependencies() {
   command -v xfce4-panel >/dev/null 2>&1 || missing+=(xfce4-panel)
   command -v gtk-update-icon-cache >/dev/null 2>&1 || missing+=(libgtk-3-bin)
   for package in \
+    xfce4-terminal mousepad \
     python3 python3-gi gir1.2-gtk-3.0 python3-psutil xdg-utils \
     python3-gst-1.0 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 \
     gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
@@ -193,7 +194,7 @@ ensure_dependencies() {
     install_missing_packages "${missing[@]}"
   fi
 
-  for command_name in xfconf-query xfce4-panel tint2 wmctrl exo-open; do
+  for command_name in xfconf-query xfce4-panel xfce4-terminal mousepad tint2 wmctrl exo-open; do
     command -v "$command_name" >/dev/null 2>&1 ||
       fail "Required command is still missing after dependency installation: $command_name"
   done
@@ -229,6 +230,14 @@ download_profile() {
     fail "Downloaded profile is missing the custom Start search action."
   grep -Fq 'write_windows10_desktop_identity() {' "$downloaded" ||
     fail "Downloaded profile is missing the Windows desktop identity shortcuts."
+  grep -Fqx 'WINDOWS10_THEME_VERSION=4' "$downloaded" ||
+    fail "Downloaded profile is not the current Windows 10 theme release (v4)."
+  grep -Fq 'write_xfce_terminal() {' "$downloaded" ||
+    fail "Downloaded profile is missing Windows Terminal configuration."
+  grep -Fq 'write_mousepad_colorscheme() {' "$downloaded" ||
+    fail "Downloaded profile is missing Windows 10 Mousepad configuration."
+  grep -Fq 'flash_dwm.py|FLASH_WINDOWS10_DWM_CONTROL_V1' "$downloaded" ||
+    fail "Downloaded profile is missing the Xfwm4/DWM control panel."
   bash -n "$downloaded" || fail "Downloaded profile failed Bash syntax validation."
 }
 
@@ -285,6 +294,40 @@ verify_start_menu() {
   log "Windows 10 Tint2 taskbar process and custom FLASH Start menu verified."
 }
 
+verify_desktop_extras() {
+  local terminal_config="$HOME/.config/xfce4/terminal/terminalrc"
+  local mousepad_scheme="$HOME/.local/share/gtksourceview-3.0/styles/flash-windows10-light-oled.xml"
+  local dwm_app="$HOME/.local/lib/flash-windows10/apps/flash_dwm.py"
+  local dwm_launcher="$HOME/.local/bin/flash-dwm"
+
+  [[ -f "$terminal_config" && ! -L "$terminal_config" ]] ||
+    fail "The Windows 10 Terminal configuration is missing."
+  grep -Fqx 'ColorBackground=#FFFFFF' "$terminal_config" ||
+    fail "Xfce Terminal is missing the Windows 10 white console background."
+  grep -Fqx 'MiscCursorShape=TERMINAL_CURSOR_SHAPE_IBEAM' "$terminal_config" ||
+    fail "Xfce Terminal is missing the Windows-style I-beam caret."
+  grep -Fqx 'TitleInitial=Command Prompt' "$terminal_config" ||
+    fail "Xfce Terminal is missing the Command Prompt title profile."
+
+  [[ -f "$mousepad_scheme" && ! -L "$mousepad_scheme" ]] ||
+    fail "The Windows 10 Mousepad color scheme is missing."
+  grep -Fq 'id="flash-windows10-light-oled"' "$mousepad_scheme" ||
+    fail "The Mousepad color scheme does not have the expected FLASH identity."
+  grep -Fq 'value="#FFFFFF"' "$mousepad_scheme" ||
+    fail "The Mousepad color scheme is missing its white editor canvas."
+
+  [[ -f "$dwm_app" && ! -L "$dwm_app" ]] ||
+    fail "The FLASH Xfwm4/DWM control-panel source is missing."
+  grep -Fq 'FLASH_WINDOWS10_DWM_CONTROL_V1' "$dwm_app" ||
+    fail "The FLASH Xfwm4/DWM control-panel identity is invalid."
+  [[ -x "$dwm_launcher" && ! -L "$dwm_launcher" ]] ||
+    fail "The flash-dwm control-panel launcher is missing."
+  grep -Fq 'flash_dwm.py' "$dwm_launcher" ||
+    fail "The flash-dwm launcher is not connected to its application."
+
+  log "Windows 10 Terminal, Mousepad and Xfwm4 controls verified."
+}
+
 main() {
   local skip_dependencies=false
   while (($#)); do
@@ -302,8 +345,9 @@ main() {
   install_profile_file "$TMP_DIR/flash-oled-dark-mode-kali.sh"
 
   log "Applying and enabling the persistent Windows 10 Xfce profile."
-  "$PROFILE_PATH" install --desktop xfce
+  "$PROFILE_PATH" install --desktop xfce --motion balanced
   verify_start_menu
+  verify_desktop_extras
   log "Windows 10 Xfce profile installation finished."
   log "Status: $PROFILE_PATH status"
   log "Restore: $PROFILE_PATH restore"
