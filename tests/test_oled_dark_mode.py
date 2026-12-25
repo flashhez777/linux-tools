@@ -202,10 +202,19 @@ class OledDarkModeTests(unittest.TestCase):
             "panel_position = bottom center horizontal",
             "panel_size = 100% 40",
             "Exec=flash-start-menu",
-            "tint2 -c",
-            "xfce4-panel --quit",
         ):
             self.assertIn(value, tint2_function)
+
+        wrapper_start = self.source.index("cat > \"$wrapper_tmp\" <<'FLASH_TASKBAR_WRAPPER'")
+        wrapper_end = self.source.index("\nFLASH_TASKBAR_WRAPPER", wrapper_start)
+        wrapper_source = self.source[wrapper_start:wrapper_end]
+        for value in (
+            "nohup tint2 -c \"$config\"",
+            "valid_owned_pid",
+            "xfce4-panel --quit",
+            "SIGUSR1",
+        ):
+            self.assertIn(value, wrapper_source)
         self.assertIn("stop_windows10_tint2_taskbar", self.source)
         for value in ("save_xfconf_array_backup", "restore_xfconf_arrays",
                       "xfce4-panel|/panels", "xfce4-panel|/panels/panel-1/plugin-ids",
