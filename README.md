@@ -316,6 +316,16 @@ Wallpaper support requires both the `termux-api` command-line package (the scrip
 
 The Android performance profile runs only with already-authorized **Magisk/SU root** (UID 0) or **Shizuku `rish` shell** (normally UID 2000). Root is explicitly detected and requested through the normal SU authorization flow; Shizuku is not represented as full root. A Termux script cannot grant itself root or bypass a Magisk denial. Without either privilege, the wallpaper can still be applied, but protected settings are left unchanged.
 
+To install the official Magisk manager APK from Termux, run:
+
+```bash
+bash "$HOME/flash-win10-android-termux.sh" --magisk-prepare
+```
+
+The script verifies the official GitHub release SHA-256, opens Android Package Installer, waits for Package Manager to report `com.topjohnwu.magisk`, and then opens Magisk. Approve the install in Android; on first use Android may require you to allow Termux as an app-install source. If Termux is suspended while the installer is onscreen, return to Termux and run `bash "$HOME/flash-win10-android-termux.sh" --magisk-resume`. That command verifies the installed package before opening Magisk.
+
+**Installing the manager APK is not rooting the phone.** Initial root still requires an unlocked bootloader, the stock firmware image matching the exact installed build, the correct image type and partition, patching in Magisk, and a device-specific flash procedure. Bootloader unlocking may erase user data. The script will not silently grant unknown-app permission, unlock the bootloader, erase data, guess a partition, flash firmware, or reboot.
+
 The reversible allowlist sets the three framework animation scales to `0`, enables the Developer Options switch, restores standard background-process behavior (`-1`), keeps **Don't keep activities** disabled, keeps forced GPU rendering/4x MSAA disabled, keeps hardware overlays enabled, and turns off touch/pointer/key-press debug overlays. Each write is read back. Unsupported OEM settings are reported rather than silently claimed as successful. It does not change ADB authentication, security controls, thermal limits, CPU voltages, package states, or every OEM-specific setting.
 
 Square Home remains an optional manual launcher step for the Windows 10/Metro tile home screen. Android requires the user to install and select a third-party launcher; a Termux script cannot silently replace the system Home app or re-skin every protected Settings/status-bar component.
