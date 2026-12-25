@@ -6156,6 +6156,25 @@ repair_theme() {
 }
 
 performance_status() {
+  local active=unavailable enabled=unavailable
+  if command -v systemctl >/dev/null 2>&1; then
+    active="$(systemctl is-active flash-performance-tuner.service 2>/dev/null || printf unknown)"
+    enabled="$(systemctl is-enabled flash-performance-tuner.service 2>/dev/null || printf unknown)"
+  fi
+  printf 'FLASH Adaptive Performance Tuner\n'
+  printf '  Service active: %s\n' "$active"
+  printf '  Service enabled: %s\n' "$enabled"
+  if [[ "$active" == active ]] && command -v flash-performance-tuner >/dev/null 2>&1; then
+    printf '\n'
+    flash-performance-tuner status || warn "Could not read the adaptive tuner status."
+  elif [[ "$active" == active ]]; then
+    info "Service is active; run 'sudo flash-performance-tuner status' for detailed telemetry."
+  else
+    info "Performance tuning is not currently active. Use 'performance enable' or install --performance."
+  fi
+}
+
+status() {
   local session selected applied_desktop applied_motion
   local gtk_theme="$NATIVE_GTK_THEME" icon_theme="$NATIVE_ICON_THEME"
   local terminal="$HOME/.config/xfce4/terminal/terminalrc"
@@ -6199,28 +6218,7 @@ performance_status() {
   fi
   printf '\n'
   performance_status
-}status() {
-  local session="$XDG_CURRENT_DESKTOP"
-  [[ -n "$session" ]] || session="$XDG_SESSION_DESKTOP"
-  [[ -n "$session" ]] || session="unknown"
-  printf 'FLASH Arch × Kali × Linux Mint true OLED profile v%s\n' "$ARCH_KALI_MINT_OLED_VERSION"
-  printf '  User: %s\n' "$(id -un)"
-  printf '  Session: %s\n' "$session"
-  printf '  Theme marker: %s\n' "$([[ -f "$ARCH_KALI_MINT_PROFILE_MARKER_FILE" ]] && echo active || echo not-applied)"
-  printf '  GTK theme: %s\n' "$NATIVE_GTK_THEME"
-  printf '  Icon theme: %s\n' "$NATIVE_ICON_THEME"
-  printf '  Cursor theme: %s\n' "$NATIVE_CURSOR_THEME"
-  printf '  Wallpaper: %s\n' "$([[ -s "$ARCH_KALI_MINT_WALLPAPER" ]] && echo installed || echo missing)"
-  printf '  First-run backup: %s\n' "$([[ -f "$MANIFEST" ]] && echo available || echo not-created)"
-  printf '  Motion profile: %s\n' "$MOTION_PROFILE"
-  if command -v xfconf-query >/dev/null 2>&1; then
-    printf '  Xfwm4 compositor: %s\n' "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || echo unavailable)"
-    printf '  Xfwm4 VBlank: %s\n' "$(xfconf-query -c xfwm4 -p /general/vblank_mode 2>/dev/null || echo unavailable)"
-  fi
-  printf '\n'
-  performance_status
-}
-install_self() {
+}install_self() {
   local source="${BASH_SOURCE[0]}" source_real install_real
   if [[ -f "$source" ]]; then
     source_real="$(readlink -f "$source")"
