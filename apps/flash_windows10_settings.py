@@ -259,7 +259,7 @@ def main() -> int:
         page.pack_start(Gtk.Box(), True, True, 0)
         stack.add_titled(page, category["id"], category["name"])
 
-        button = Gtk.ToggleButton(label=category["name"])
+        button = Gtk.RadioButton.new_with_label_from_widget(buttons[0] if buttons else None, category["name"])
         button.set_relief(Gtk.ReliefStyle.NONE)
         button.get_style_context().add_class("settings-category")
         button.connect("toggled", lambda item, key=category["id"]: stack.set_visible_child_name(key) if item.get_active() else None)
