@@ -63,6 +63,7 @@ jobs:
           bash -n flash-oled-dark-mode-android.sh
           bash -n flash-oled-dark-mode-termux.sh
           bash -n install-nodejs-termux.sh
+          bash -n flash-win10-android-termux.sh
           python3 -m py_compile assets/generate_elliot_android_wallpaper.py
           python3 -m py_compile flash-elliot-widget-data.py
           bash -n flash-performance-tuner-install.sh
@@ -138,6 +139,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_elliot_workstation_multidesktop.py -v
       - name: Run Elliot Desktop Widgets regression tests
         run: python3 -m unittest discover -s tests -p test_flash_elliot_desktop_widgets.py -v
+      - name: Run Windows 10 Android Termux regression tests
+        run: python3 -m unittest discover -s tests -p test_win10_android_termux.py -v
       - name: Run Android OLED regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode_android.py -v
       - name: Run Termux Android OLED regression tests
