@@ -46,18 +46,20 @@ class Windows10DesktopShellTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, panel_function)
         tint2_start = self.source.index("write_windows10_tint2_taskbar() {")
-        tint2_end = self.source.index("\n}\n", tint2_start)
-        tint2_function = self.source[tint2_start:tint2_end]
+        wrapper_start = self.source.index('cat > "$wrapper_tmp" <<\'FLASH_TASKBAR_WRAPPER\'', tint2_start)
+        tint2_config_builder = self.source[tint2_start:wrapper_start]
         for value in (
             'panel_position = bottom center horizontal',
             'panel_size = 100% 40',
             'panel_items = LTSC',
             'launcher_item_app = ~/.local/share/applications/flash-windows10-start.desktop',
             'Exec=flash-start-menu',
-            'tint2 -c',
-            'xfce4-panel --quit',
         ):
-            self.assertIn(value, tint2_function)
+            self.assertIn(value, tint2_config_builder)
+        wrapper_end = self.source.index("\\nFLASH_TASKBAR_WRAPPER", wrapper_start)
+        wrapper = self.source[wrapper_start:wrapper_end]
+        self.assertIn('nohup tint2 -c "$config"', wrapper)
+        self.assertIn("xfce4-panel --quit", wrapper)
         self.assertIn("stop_windows10_tint2_taskbar", self.source)
         self.assertIn("save_xfconf_backup", self.source)
         self.assertIn("stop_windows10_tint2_taskbar", self.source)
