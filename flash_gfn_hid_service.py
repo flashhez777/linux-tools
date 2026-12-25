@@ -815,8 +815,9 @@ def list_devices() -> int:
 def self_test() -> int:
     assert len(HID_REPORT_DESCRIPTOR) < 4096
     assert len(HID_BUTTON_CODES) == 15
-    assert _normalise_stick(0, -32768, 32767, 0) < -32000
-    assert _normalise_stick(0, -32768, 32767, 3) < -32000
+    assert _normalise_stick(-32768, -32768, 32767, 0) == -32768
+    assert _normalise_stick(0, -32768, 32767, 0) == 0
+    assert _normalise_stick(0, -32768, 32767, 3) == 0
     assert _normalise_stick(32767, -32768, 32767, 0) == 32767
     assert _normalise_trigger(0, 0, 255) == 0
     assert _normalise_trigger(255, 0, 255) == 255
