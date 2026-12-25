@@ -31,7 +31,12 @@ SYSTEM_BINARIES = {
 }
 MIN_INTERACTIVE_UID = 1000
 NON_INTERACTIVE_SHELLS = frozenset({"false", "nologin"})
-USER_CACHE_TARGETS = ("ai-apps", "app-caches", "app-logs", "browser")
+USER_CACHE_TARGETS = (
+    "app-caches", "app-logs", "thumbnails", "fontconfig", "mesa",
+    "pip", "uv", "npm", "yarn", "pnpm", "poetry", "composer",
+    "go-build", "ccache", "meson", "cargo", "gradle", "media-apps",
+    "browser", "ai-apps",
+)
 
 
 def _safe_home_directory(raw_home: str) -> Path | None:
@@ -391,7 +396,7 @@ def watchdog_interval_seconds(watchdog_usec: int | None = None) -> float | None:
 
     if watchdog_usec <= 0:
         raise ValueError("WATCHDOG_USEC must be greater than zero.")
-    return max(0.1, min(10.0, (watchdog_usec / 1_000_000.0) / 3.0))
+    return max(0.1, min(1.0, (watchdog_usec / 1_000_000.0) / 3.0))
 
 
 def watchdog_heartbeat_loop(

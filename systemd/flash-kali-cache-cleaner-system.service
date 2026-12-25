@@ -11,11 +11,11 @@ User=root
 Group=root
 ExecStart=/usr/bin/python3 /usr/libexec/flash_kali_cache_cleaner_system.py --watch --watch-interval 1 --watch-cooldown 300 --maintenance-interval 86400
 NotifyAccess=main
-WatchdogSec=45s
+WatchdogSec=5s
 TimeoutStartSec=90s
 TimeoutStopSec=30s
 Restart=always
-RestartSec=10s
+RestartSec=1s
 KillSignal=SIGTERM
 Environment=PYTHONUNBUFFERED=1
 Nice=10
