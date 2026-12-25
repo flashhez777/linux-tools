@@ -18,6 +18,8 @@ For the NVIDIA Flatpak dependency, the installer adds Flathub and NVIDIA's offic
 
 **Current upstream limitation (24 December 2026):** NVIDIA's published GeForce NOW manifest still declares `org.freedesktop.Platform/x86_64/24.08`. Freedesktop 24.08 support ended on 30 September 2026 (EOL from 1 October 2026). The installer therefore skips the native Flatpak rather than downloading an unsupported runtime or pretending that 26.08 is ABI-compatible. It still completes the FLASH browser and controller setup. When NVIDIA republishes the app against a supported branch (for example 25.08 or 26.08), the installer discovers that branch automatically and proceeds without a code change. This is an upstream packaging issue; forcing a different runtime is not a safe workaround.
 
+**Automatic native-app menu integration:** when NVIDIA's native Flatpak is present, FLASH installs a reversible user-level override for `com.nvidia.geforcenow.desktop`. The GeForce NOW entry keeps its NVIDIA name and icon, but its `Exec` routes through FLASH's automatic network-tuning + Gamescope FSR pipeline. The vendor Flatpak export and NVIDIA client files are left untouched. If a custom user desktop entry already existed, FLASH backs it up under `$XDG_STATE_HOME/flash-geforce-now-kali/native-desktop/` and restores it on uninstall. This is a desktop-launch integration around the official client, not a modification of NVIDIA's proprietary application code or private preferences. If the native Flatpak is absent or its entry cannot be safely resolved, the installer skips the override.
+
 To inspect the runtime declared by the published NVIDIA app:
 
 ~~~~bash
@@ -58,11 +60,14 @@ flash-geforce-now-kali --qos-status
 flash-geforce-now-kali --remove-qos-scheduler
 flash-geforce-now-kali --wifi-low-latency
 flash-geforce-now-kali --restore-wifi
+flash-geforce-now-kali --native-integration-status
+flash-geforce-now-kali --remove-native-integration
 ~~~~
 
 ## Included features
 
 - Native-app management through NVIDIA's official GeForceNOW Flatpak remote and com.nvidia.geforcenow app ID.
+- Transparent native menu integration: clicking NVIDIA's own GeForce NOW app icon applies FLASH's reversible network tuning and Gamescope FSR first. The installer writes a managed per-user desktop override, disables D-Bus activation for that override so its command is honored, preserves the vendor Flatpak desktop export, and restores an existing user override on uninstall.
 - Dedicated FLASH Chromium browser window for https://play.geforcenow.com/mall/, using a private per-app profile under ~/.local/share/flash-geforce-now-kali/chromium-profile. It does not open the system default browser or share the user's normal browser cookies, extensions, or profile.
 - Gamepad discovery from Linux input devices and a loopback-only browser Gamepad API tester. NVIDIA explicitly lists Xbox and DualSense/DualShock 4 controllers; additional controllers may work depending on Linux kernel and browser support.
 - Linux evdev-to-uinput compatibility bridge for the case where a controller works in Linux but Chromium does not expose it through the Gamepad API. The main installer enables it by default and installs its Python/system dependencies; use the main installer's `--no-controller-bridge` option to skip it.
@@ -130,7 +135,14 @@ The bridge is a root-owned input-forwarding service with no network access. The 
 
 The FLASH Chromium instance uses a clean, isolated profile with browser sync and extensions disabled to avoid unrelated profile activity. Chromium retains its normal platform GPU, video-decoder, WebRTC and QUIC selection; the launcher does not force unverified codec or GPU flags. FLASH does not rewrite DNS, routes, MTU, TCP sysctls, congestion-control settings, firewall policy, or arbitrary queue disciplines.
 
-From the built-in FLASH GeForce NOW window, choose **Launch NVIDIA native app · Auto network + FSR**. FLASH runs network tuning in its background worker before starting the native app, so the GUI remains responsive. The first QoS install or Wi-Fi change may request PolicyKit authorization. The standalone optimization command remains available for manual maintenance:
+When the NVIDIA native Flatpak is installed, the normal **GeForce NOW** app-menu entry is routed through FLASH automatically; there is no separate network or upscaler command to run. The same pipeline is available from the built-in FLASH window's **Launch NVIDIA native app · Auto network + FSR** action. Network tuning runs before the client starts. The first QoS install or Wi-Fi change may request PolicyKit authorization. To inspect or undo the menu integration:
+
+~~~~bash
+flash-geforce-now-kali --native-integration-status
+flash-geforce-now-kali --remove-native-integration
+~~~~
+
+The desktop override changes only the host launch command: Gamescope applies FSR to the native app's output, and FLASH adjusts the local host network. It does not write NVIDIA's private client preferences or account settings, set a forced streaming bitrate, or repair packet loss outside the local network. The original NVIDIA vendor desktop file stays untouched. The standalone optimization command remains available for manual maintenance:
 
 ~~~~bash
 flash-geforce-now-kali --network-optimize
