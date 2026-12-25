@@ -94,7 +94,6 @@ class ControllerBridgeInfoTests(unittest.TestCase):
              patch.object(app.Path, "read_text", return_value=proc_devices), \
              patch.object(app.os, "access", return_value=True):
             message = app.controller_bridge_startup_message()
-
         self.assertIn("[FLASH][OK]", message)
         self.assertIn("1 virtual controller(s)", message)
         self.assertIn("evdev and joydev", message)
