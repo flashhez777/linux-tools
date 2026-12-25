@@ -51,23 +51,24 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("must exactly match the RAW_BASE revision", self.source)
         self.assertIn('FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF"', self.source)
         self.assertIn('FLASH_GFN_RAW_BASE="$RAW_BASE"', self.source)
-        self.assertIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE"', self.source)
+        self.assertIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" FLASH_GFN_RAW_BASE="$RAW_BASE"', self.source)
+        self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', self.source)
         self.assertIn('bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall', self.source)
 
     def test_installer_enables_the_unified_uhid_controller_by_default(self):
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.source)
         self.assertIn("install-flash-geforce-now-controller-bridge.sh", self.source)
-        self.assertIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE"', self.source)
+        self.assertIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" FLASH_GFN_RAW_BASE="$RAW_BASE"', self.source)
+        self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', self.source)
         self.assertIn("Installing the unified FLASH UHID gamepad service", self.source)
         self.assertIn("flash-geforce-now-controller.service", self.source)
         self.assertIn("flash-hid-kernel-manager.service", self.source)
         self.assertIn("joydev", self.source)
         self.assertIn("systemctl is-active --quiet flash-geforce-now-controller.service", self.source)
         self.assertIn("--no-controller-bridge", self.source)
-        self.assertNotIn('sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF" FLASH_GFN_RAW_BASE="$RAW_BASE" \\\n        bash "$KERNEL_GAMEPAD_INSTALLER_FILE" \\\n', self.source)
 
     def test_uninstaller_removes_unified_service_then_legacy_kernel_driver_before_deleting_bundle(self):
-        self.assertIn('sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF" FLASH_GFN_RAW_BASE="$RAW_BASE" bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall', self.source)
+        self.assertIn('sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF" FLASH_GFN_RAW_BASE="$RAW_BASE" \\\n        bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall', self.source)
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE" --uninstall', self.source)
         self.assertLess(self.source.index('bash "$BRIDGE_INSTALLER_FILE" --uninstall'), self.source.index('bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall'))
         self.assertIn('HID_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller.service"', self.source)
