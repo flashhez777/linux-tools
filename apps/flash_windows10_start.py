@@ -352,6 +352,8 @@ def main() -> int:
     window.show_all()
     if args.search:
         GLib.idle_add(window.search.grab_focus)
+    else:
+        GLib.idle_add(window.apps_list.grab_focus)
     Gtk.main()
     return 0
 
