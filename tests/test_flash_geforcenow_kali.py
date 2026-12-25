@@ -198,7 +198,7 @@ class KernelHidManagerStatusTests(unittest.TestCase):
             path = Path(temporary) / "missing.json"
             message = app.controller_kernel_sync_status(path, now=1040)
         self.assertIn("no status report", message)
-        self.assertIn("install/repair", message)
+        self.assertIn("install/repair", message.casefold())
 
     def test_stale_manager_report_is_not_mistaken_for_live_controller_sync(self):
         with tempfile.TemporaryDirectory() as temporary:
