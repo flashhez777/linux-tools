@@ -60,7 +60,7 @@ Usage:
 Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
   Explorer navigation, a Windows 10 icon theme, Windows-style 24px cursor and desktop icons,
-  plus the Windows 10 4K Hero wallpaper (3840x2160). GTK 2/3/4 and Qt receive supported light surfaces.
+  plus the Windows 10 4K Hero wallpaper (3840x2160). GTK 2, GTK 3 and GTK 4 and Qt receive supported light surfaces.
   On Xfce, the installer preserves the current panel exactly: it does not change panel position,
   size, launchers, plugins, ordering, widgets or any panel settings. Xfwm4 remains the Linux-native
   window manager and Thunar remains the file manager. Panel snapshots remain available only for
