@@ -1189,6 +1189,40 @@ def native_flatpak_command() -> list[str]:
     )
 
 
+def open_native_client_log() -> tuple[Path, Any]:
+    """Open a private rotating log for native Flatpak/GameMode/Gamescope diagnostics."""
+    configured_state = os.environ.get("XDG_STATE_HOME")
+    state_home = Path(configured_state) if configured_state else Path.home() / ".local/state"
+    if not state_home.is_absolute():
+        state_home = Path.home() / ".local/state"
+    state_dir = state_home / "flash-geforce-now-kali"
+    if state_dir.is_symlink():
+        raise RuntimeError(f"Refusing a symbolic-link native client log directory: {state_dir}")
+    state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(state_dir, 0o700)
+
+    log_path = state_dir / "native-client.log"
+    backup_path = state_dir / "native-client.log.1"
+    if log_path.is_symlink() or backup_path.is_symlink():
+        raise RuntimeError("Refusing a symbolic-link GeForce NOW diagnostic log.")
+    if log_path.exists() and not log_path.is_file():
+        raise RuntimeError(f"Native client log path is not a regular file: {log_path}")
+    if log_path.exists() and log_path.stat().st_size >= 2 * 1024 * 1024:
+        if backup_path.exists():
+            if not backup_path.is_file():
+                raise RuntimeError(f"Native client log backup is not a regular file: {backup_path}")
+            backup_path.unlink()
+        os.replace(log_path, backup_path)
+
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(log_path, flags, 0o600)
+    stream = os.fdopen(descriptor, "ab", buffering=0)
+    os.chmod(log_path, 0o600)
+    return log_path, stream
+
+
 def launch_native(upscaler_filter: str | None = None) -> str:
     if not flatpak_installed():
         if upscaler_filter is None:
@@ -1200,14 +1234,41 @@ def launch_native(upscaler_filter: str | None = None) -> str:
     if upscaler_filter:
         command = [*gamescope_upscale_prefix(upscaler_filter), "--", *command]
     command, game_mode_enabled = with_game_mode(command)
-    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    log_path, log_stream = open_native_client_log()
+    try:
+        log_stream.write(
+            (
+                f"\n[{datetime.now().astimezone().isoformat()}] Starting native GeForce NOW: "
+                + " ".join(shlex.quote(part) for part in command)
+                + "\n"
+            ).encode("utf-8")
+        )
+        subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=log_stream,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            close_fds=True,
+        )
+    except OSError as exc:
+        raise RuntimeError(
+            f"Could not start the native GeForce NOW process: {exc}. "
+            f"Diagnostic log: {log_path}"
+        ) from exc
+    finally:
+        log_stream.close()
+
     performance_note = (
         "Feral GameMode wrapper requested." if game_mode_enabled
         else "Feral GameMode is unavailable; using the host's default scheduling policy."
     )
     if upscaler_filter:
-        return f"Started NVIDIA's official GeForce NOW Flatpak inside Gamescope {upscaler_filter.upper()} upscaling. {performance_note}"
-    return f"Started NVIDIA's official GeForce NOW Flatpak. {performance_note}"
+        return (
+            f"Started NVIDIA's official GeForce NOW Flatpak inside Gamescope {upscaler_filter.upper()} upscaling. "
+            f"{performance_note} Diagnostic log: {log_path}"
+        )
+    return f"Started NVIDIA's official GeForce NOW Flatpak directly. {performance_note} Diagnostic log: {log_path}"
 
 
 def launch_flash_browser_optimized(upscaler_filter: str | None = None) -> str:
@@ -1231,9 +1292,9 @@ def launch_flash_browser_optimized(upscaler_filter: str | None = None) -> str:
     return "\n".join(messages)
 
 
-def launch_native_optimized(upscaler_filter: str = "fsr") -> str:
-    """Apply best-effort host network tuning, then launch native GeForce NOW with FSR/NIS."""
-    if upscaler_filter not in {"fsr", "nis"}:
+def launch_native_optimized(upscaler_filter: str | None = None) -> str:
+    """Apply best-effort network tuning; launch native directly unless upscaling is explicitly requested."""
+    if upscaler_filter is not None and upscaler_filter not in {"fsr", "nis"}:
         raise ValueError("Upscaler must be 'fsr' or 'nis'.")
 
     messages = ["FLASH automatic GeForce NOW launch"]
@@ -1242,15 +1303,18 @@ def launch_native_optimized(upscaler_filter: str = "fsr") -> str:
     except Exception as exc:
         messages.append(f"Network optimization could not be fully applied; continuing with launch: {exc}")
 
-    try:
-        launch_message = launch_native(upscaler_filter=upscaler_filter)
-    except Exception as exc:
-        messages.append(
-            f"Gamescope {upscaler_filter.upper()} was unavailable; retrying without output upscaling: {exc}"
-        )
-        launch_message = launch_native()
+    if upscaler_filter is None:
+        messages.append("Gamescope is disabled for this launch; using NVIDIA's native client path.")
+        messages.append(launch_native())
+    else:
+        try:
+            messages.append(launch_native(upscaler_filter=upscaler_filter))
+        except Exception as exc:
+            messages.append(
+                f"Gamescope {upscaler_filter.upper()} could not be started; retrying the native client directly: {exc}"
+            )
+            messages.append(launch_native())
 
-    messages.append(launch_message)
     return "\n".join(messages)
 
 
@@ -1406,8 +1470,8 @@ class FlashApp:
         self._write("FLASH GeForce NOW for Kali Linux loaded.")
         self._write(controller_bridge_startup_message())
         self._write(
-            "Native launch automatically attempts reversible host network tuning, then Gamescope FSR. "
-            "PolicyKit authorization may be requested; unsupported FSR falls back to a normal native launch."
+            "Native launch uses NVIDIA's direct Flatpak path. Gamescope FSR/NIS is an optional manual mode. "
+            "Network optimization is separate and never wraps the default native client."
         )
         self._write("Native client: " + ("installed" if flatpak_installed() else "not installed"))
         self._write(native_desktop_integration_status())
@@ -1437,7 +1501,7 @@ class FlashApp:
         buttons.pack(fill="x")
         actions = [
             ("Launch FLASH Engine Browser", lambda: self._open_flash_browser()),
-            ("Launch NVIDIA native app · Auto network + FSR", self._launch_native),
+            ("Launch NVIDIA native app · Direct + Auto network", self._launch_native),
             ("Launch browser + FSR upscaling", lambda: self._open_flash_browser(upscaler_filter="fsr")),
             ("Install / repair official app", lambda: self._background(install_official_client, "Install")),
             ("Restore original NVIDIA app-menu entry", lambda: self._background(remove_native_desktop_integration, "Restore native app menu")),
@@ -1510,7 +1574,7 @@ class FlashApp:
     def _launch_native(self) -> None:
         self._background(
             launch_native_optimized,
-            "GeForce NOW automatic network + FSR",
+            "GeForce NOW automatic network tuning + direct native launch",
         )
 
     def _show_ultimate_profiles(self) -> None:
@@ -1559,15 +1623,15 @@ class FlashApp:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH GeForce NOW helper for Kali Linux")
-    parser.add_argument("--launch", action="store_true", help="automatically optimize the host network, apply Gamescope FSR, and launch the official client")
+    parser.add_argument("--launch", action="store_true", help="apply best-effort network tuning and launch the official native client directly")
     parser.add_argument("--web", action="store_true", help="open GeForce NOW in the dedicated FLASH Chromium browser")
     parser.add_argument("--browser", action="store_true", help="launch the dedicated FLASH Chromium browser")
     parser.add_argument("--upscaled-browser", action="store_true", help="launch FLASH Chromium inside Gamescope FSR/NIS upscaling")
-    parser.add_argument("--upscaled-native", action="store_true", help="optimize the host network, then launch native GeForce NOW inside Gamescope FSR/NIS")
+    parser.add_argument("--upscaled-native", action="store_true", help="explicitly launch native GeForce NOW inside Gamescope FSR/NIS (optional compositor path)")
     parser.add_argument("--upscaler", choices=("fsr", "nis"), default=None, help="Gamescope spatial upscaler for --upscaled-browser/--upscaled-native (default: fsr)")
     parser.add_argument("--install-native", action="store_true", help="install/update the official NVIDIA Flatpak for this user")
-    parser.add_argument("--remove-native-integration", action="store_true", help="restore the original NVIDIA app-menu entry and remove FLASH auto network/FSR routing")
-    parser.add_argument("--native-integration-status", action="store_true", help="show whether the official NVIDIA app-menu entry uses FLASH auto network/FSR routing")
+    parser.add_argument("--remove-native-integration", action="store_true", help="restore the original NVIDIA app-menu entry and remove FLASH automatic network/direct-launch routing")
+    parser.add_argument("--native-integration-status", action="store_true", help="show whether the official NVIDIA app-menu entry uses FLASH automatic network/direct-launch routing")
     parser.add_argument("--network-test", action="store_true", help="run network diagnostics")
     parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")

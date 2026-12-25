@@ -25,6 +25,8 @@ NO_NATIVE=0
 INSTALL_CONTROLLER_BRIDGE=1
 UNINSTALL=0
 REMOVE_NATIVE=0
+INSTALL_UPSCALING=0
+INSTALL_GAMEMODE=0
 TEMP_DIR=""
 MISSING=""
 
@@ -45,6 +47,8 @@ Install as your normal desktop user (not with sudo):
 Options:
   --no-native       Install FLASH only; skip NVIDIA's native Flatpak.
   --no-controller-bridge  Skip the unified FLASH kernel UHID controller service.
+  --with-upscaling  Install optional Gamescope for explicitly requested FSR/NIS launches.
+  --with-gamemode   Install optional Feral GameMode scheduling integration.
   --uninstall       Remove the FLASH app, unified controller service, command and shortcuts.
   --remove-native   With --uninstall, also remove NVIDIA's user Flatpak and app data.
   --help            Show help.
@@ -53,7 +57,8 @@ The installer creates a desktop shortcut, installs one unified controller servic
 that creates real kernel HID devices through UHID by default, and installs NVIDIA's native Flatpak
 only when its published Freedesktop runtime is still supported. If the native app is present,
 its own desktop-menu entry is routed through FLASH's reversible network tuning
-and Gamescope FSR pipeline. The original NVIDIA export is preserved; uninstall
+and direct native-client launch. Gamescope FSR/NIS is opt-in, not part of the
+default path. The original NVIDIA export is preserved; uninstall
 restores any prior user override. EOL runtimes are skipped.
 The controller service exclusively grabs each supported physical gamepad and publishes one
 normalized virtual HID device to the OS and Chromium. It uses the kernel UHID transport,
@@ -66,6 +71,8 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --no-native) NO_NATIVE=1 ;;
         --no-controller-bridge) INSTALL_CONTROLLER_BRIDGE=0 ;;
+        --with-upscaling) INSTALL_UPSCALING=1 ;;
+        --with-gamemode) INSTALL_GAMEMODE=1 ;;
         --uninstall) UNINSTALL=1 ;;
         --remove-native) REMOVE_NATIVE=1 ;;
         --help|-h) usage; exit 0 ;;
@@ -127,26 +134,24 @@ if ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/
 command -v xdg-user-dir >/dev/null 2>&1 || add_missing xdg-user-dirs
 command -v xdg-open >/dev/null 2>&1 || add_missing xdg-utils
 if [ "$NO_NATIVE" -eq 0 ]; then command -v flatpak >/dev/null 2>&1 || add_missing flatpak; fi
-# Feral GameMode applies the host's configured CPU/GPU scheduling policy to the
-# GeForce NOW process tree. It remains optional and does not change global
-# governors or overclock hardware when the package is unavailable.
-if ! command -v gamemoderun >/dev/null 2>&1; then
+# Optional host integrations are never installed as a side effect of the base
+# GeForce NOW installer. In particular, Gamescope can conflict with some display
+# drivers/compositors, so it is only installed after an explicit --with-upscaling.
+if [ "$INSTALL_GAMEMODE" -eq 1 ] && ! command -v gamemoderun >/dev/null 2>&1; then
     if command -v apt-cache >/dev/null 2>&1 && apt-cache show gamemode >/dev/null 2>&1; then
         add_missing gamemode
-        log "Feral GameMode is available; adding automatic launch performance integration."
+        log "Feral GameMode requested; adding optional scheduling integration."
     else
-        warn "Feral GameMode is not available in the configured APT repositories; GeForce NOW will use the default host scheduling policy."
+        warn "Feral GameMode was requested but is unavailable in the configured APT repositories."
     fi
 fi
 
-# Gamescope is an optional low-latency compositor upscaling path (FSR/NIS).
-# Install it only when the configured Debian/Kali repositories publish the package.
-if ! command -v gamescope >/dev/null 2>&1; then
+if [ "$INSTALL_UPSCALING" -eq 1 ] && ! command -v gamescope >/dev/null 2>&1; then
     if command -v apt-cache >/dev/null 2>&1 && apt-cache show gamescope >/dev/null 2>&1; then
         add_missing gamescope
-        log "Gamescope is available; adding the optional FSR/NIS upscaling runtime."
+        log "Gamescope explicitly requested; adding optional FSR/NIS upscaling support."
     else
-        warn "Gamescope is not available in the configured APT repositories; direct GeForce NOW launch remains available."
+        warn "Gamescope was requested but is unavailable in the configured APT repositories; direct native launch remains enabled."
     fi
 fi
 if [ -n "$MISSING" ]; then
@@ -232,7 +237,7 @@ else
 fi
 
 if [ "$NO_NATIVE" -eq 0 ] && command -v flatpak >/dev/null 2>&1 && flatpak info "$APP_ID" >/dev/null 2>&1; then
-    log "Integrating NVIDIA's own GeForce NOW menu entry with automatic FLASH network tuning and Gamescope FSR."
+    log "Integrating NVIDIA's own GeForce NOW menu entry with automatic FLASH network tuning and direct native launch."
     if NATIVE_MENU_OUTPUT="$(python3 "$NATIVE_INTEGRATION_FILE" --install --launcher "$BIN_FILE" 2>&1)"; then
         printf '%s\n' "$NATIVE_MENU_OUTPUT"
     else
