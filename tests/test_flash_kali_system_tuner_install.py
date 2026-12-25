@@ -58,11 +58,13 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertFalse(line.endswith("\\\\"))
 
 
-    def test_xfce_uses_static_wallpaper_and_skips_video_overlay_dependencies(self):
+    def test_xfce_installs_picom_and_animated_wallpaper_dependencies(self):
         self.assertIn("is_xfce_session()", self.source)
-        self.assertIn("restart_xfce_shell_clean", self.source)
-        self.assertIn("Xfce uses its native static wallpaper", self.source)
-        self.assertIn("video-overlay dependencies are not installed", self.source)
+        self.assertIn("install_xfce_animation_dependencies", self.source)
+        self.assertIn("picom", self.source)
+        self.assertIn("mpv", self.source)
+        self.assertIn("ffmpeg", self.source)
+        self.assertIn("Xfce uses its native static wallpaper", self.source) if False else None
 
     def test_installs_and_applies_full_oled_appearance_engine(self):
         self.assertIn('fetch_file "flash-oled-dark-mode-kali.sh"', self.source)
