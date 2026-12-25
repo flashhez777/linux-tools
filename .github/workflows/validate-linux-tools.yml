@@ -54,7 +54,7 @@ jobs:
           python3 -m py_compile flash-geforcenow-kali.py
           python3 -m py_compile flash_gfn_native_integration.py flash_gfn_hid_service.py
           python3 -m py_compile flash_gfn_native_integration.py
-          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash_vain_hardware_access.py flash_vain_safe_controls.py flash_intel_kernel_backend.py flash_intel_autotune.py flash_intel_autotune_service.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_gpu_color_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
+          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_modern.py flash_vain_driver_inventory.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash_vain_hardware_access.py flash_vain_safe_controls.py flash_intel_kernel_backend.py flash_intel_autotune.py flash_intel_autotune_service.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_gpu_color_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags libdrm) flash-intel-kms-ctm.c -o /tmp/flash-intel-kms-ctm $(pkg-config --libs libdrm) -lm
           bash -n flash-intel-color.sh
@@ -186,6 +186,14 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_kali_desktop_tuner.py -v
       - name: Run FLASH VAIN Viewer regression tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
+      - name: Run FLASH VAIN Viewer startup and privilege regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_startup.py -v
+      - name: Run FLASH VAIN Viewer kernel driver inventory tests
+        run: python3 -m unittest discover -s tests -p test_flash_vain_driver_inventory.py -v
+      - name: Run FLASH VAIN Viewer modern hardware explorer tests
+        run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_modern.py -v
+      - name: Run FLASH VAIN Viewer expanded USB and HID inventory tests
+        run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_inventory_expansion.py -v
       - name: Run FLASH VAIN Viewer hardware profile regression tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_profiles.py -v
       - name: Run FLASH VAIN Viewer advanced hardware regression tests

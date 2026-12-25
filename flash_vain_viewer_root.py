@@ -27,6 +27,7 @@ from flash_vain_safe_controls import (
     set_cpufreq_policy,
     set_pci_runtime_power,
 )
+from flash_vain_driver_inventory import collect_driver_inventory
 
 
 TIMEOUT = 15
@@ -387,6 +388,62 @@ def spd() -> dict[str, Any]:
     }
 
 
+
+
+# Explicitly loadable, standard telemetry modules. More hardware-specific
+# modules remain visible in the driver catalogue but are not auto-probed.
+TELEMETRY_DRIVER_ALLOWLIST = {
+    "coretemp": "GenuineIntel",
+    "k10temp": "AuthenticAMD",
+    "drivetemp": None,
+    "intel_rapl_msr": "GenuineIntel",
+    "ee1004": None,
+    "spd5118": None,
+    "at24": None,
+    "eeprom": None,
+}
+
+
+def load_telemetry_driver(module_name: str) -> dict[str, Any]:
+    """Load one explicitly selected allow-listed read-only telemetry driver."""
+    if os.geteuid() != 0:
+        return {"success": False, "error": "Administrator authorization is required."}
+    required_vendor = TELEMETRY_DRIVER_ALLOWLIST.get(module_name)
+    if module_name not in TELEMETRY_DRIVER_ALLOWLIST:
+        return {"success": False, "error": "That kernel driver is not on the telemetry allow-list."}
+    vendor, _family = cpu_identity()
+    if required_vendor and vendor != required_vendor:
+        return {
+            "success": False,
+            "error": f"{module_name} requires CPU vendor {required_vendor}; detected {vendor}.",
+        }
+    module_path = Path("/sys/module") / module_name.replace("-", "_")
+    if module_path.exists():
+        return {"success": True, "module": module_name, "status": "already loaded"}
+    modprobe = shutil.which("modprobe")
+    if not modprobe:
+        return {"success": False, "error": "modprobe is not installed."}
+    code, stdout, stderr = run([modprobe, module_name], timeout=15)
+    if code != 0:
+        return {
+            "success": False,
+            "module": module_name,
+            "error": stderr.strip() or stdout.strip() or f"modprobe exited with {code}",
+        }
+    if not module_path.exists():
+        return {
+            "success": False,
+            "module": module_name,
+            "error": "modprobe returned success but the module is not present in /sys/module.",
+        }
+    return {
+        "success": True,
+        "module": module_name,
+        "status": "loaded for this boot session",
+        "drivers": collect_driver_inventory(),
+    }
+
+
 def enable_msr() -> dict[str, Any]:
     """Retry loading the standard MSR driver after an explicit GUI request."""
     modprobe = shutil.which("modprobe")
@@ -416,6 +473,8 @@ def main() -> int:
         result = spd()
     elif args == ["enable-msr"]:
         result = enable_msr()
+    elif len(args) == 2 and args[0] == "load-telemetry-driver":
+        result = load_telemetry_driver(args[1])
     elif args == ["safe-controls"]:
         result = {"success": True, "safe_controls": collect_safe_controls()}
     elif len(args) == 5 and args[0] == "set-cpufreq-policy":
@@ -438,7 +497,7 @@ def main() -> int:
     else:
         print(json.dumps({
             "error": (
-                "Allowed actions: inventory, spd, enable-msr, safe-controls, "
+                "Allowed actions: inventory, spd, enable-msr, load-telemetry-driver MODULE, safe-controls, "
                 "set-cpufreq-policy POLICY GOVERNOR|- MIN_KHZ|- MAX_KHZ|-, "
                 "set-pci-runtime-power BDF auto|on."
             )

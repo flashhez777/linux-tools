@@ -1,0 +1,109 @@
+name: Validate FLASH VAIN Viewer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "flash_vain_viewer*.py"
+      - "flash_vain_driver_inventory.py"
+      - "flash_vain_safe_controls.py"
+      - "flash_vain_hardware_access.py"
+      - "flash_vain_viewer_root.py"
+      - "install-flash-vain-viewer.sh"
+      - "drivers/flash-vain-ro/**"
+      - "polkit/org.flash.vain-viewer.policy"
+      - "scripts/flash-vain-viewer-root"
+      - "tests/test_flash_vain_*.py"
+      - ".github/workflows/validate-vain.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "flash_vain_viewer*.py"
+      - "flash_vain_driver_inventory.py"
+      - "flash_vain_safe_controls.py"
+      - "flash_vain_hardware_access.py"
+      - "flash_vain_viewer_root.py"
+      - "install-flash-vain-viewer.sh"
+      - "drivers/flash-vain-ro/**"
+      - "polkit/org.flash.vain-viewer.policy"
+      - "scripts/flash-vain-viewer-root"
+      - "tests/test_flash_vain_*.py"
+      - ".github/workflows/validate-vain.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  viewer-regressions:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install Tk virtual display and GUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-tk xvfb xauth dmidecode pciutils usbutils ethtool lm-sensors lshw
+      - name: Compile viewer and helpers
+        run: |
+          /usr/bin/python3 -m py_compile \
+            flash_vain_viewer.py \
+            flash_vain_viewer_modern.py \
+            flash_vain_viewer_core.py \
+            flash_vain_viewer_kernel.py \
+            flash_vain_viewer_profiles.py \
+            flash_vain_viewer_advanced.py \
+            flash_vain_driver_inventory.py \
+            flash_vain_hardware_access.py \
+            flash_vain_safe_controls.py \
+            flash_vain_viewer_root.py
+          bash -n install-flash-vain-viewer.sh
+          sh -n scripts/flash-vain-viewer-root
+      - name: Run VAIN unit and regression tests
+        run: |
+          set -e
+          for pattern in \
+            test_flash_vain_viewer.py \
+            test_flash_vain_viewer_startup.py \
+            test_flash_vain_driver_inventory.py \
+            test_flash_vain_viewer_modern.py \
+            test_flash_vain_viewer_inventory_expansion.py \
+            test_flash_vain_viewer_core.py \
+            test_flash_vain_viewer_profiles.py \
+            test_flash_vain_viewer_advanced.py \
+            test_flash_vain_viewer_governor.py \
+            test_flash_vain_viewer_hardware.py \
+            test_flash_vain_safe_controls.py \
+            test_flash_vain_kernel_driver.py; do
+            /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v
+          done
+      - name: Smoke-test real Tk dashboard under Xvfb without root
+        run: |
+          set +e
+          timeout --signal=TERM --kill-after=3s 8s \
+            xvfb-run -a /usr/bin/python3 flash_vain_viewer_modern.py \
+            >/tmp/flash-vain-gui-smoke.log 2>&1
+          result=$?
+          set -e
+          if [[ "$result" -ne 124 ]]; then
+            cat /tmp/flash-vain-gui-smoke.log
+            echo "GUI exited before the smoke-test timeout (status $result)." >&2
+            exit 1
+          fi
+          echo "Tk dashboard remained alive under Xvfb without launching as root."
+          cat /tmp/flash-vain-gui-smoke.log
+  read-only-kernel-module:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install kernel build headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential linux-headers-generic
+      - name: Compile and inspect the read-only telemetry module
+        run: |
+          KERNEL_HEADERS="$(find /usr/src -maxdepth 1 -type d -name 'linux-headers-*-generic' | sort -V | tail -n 1)"
+          test -n "$KERNEL_HEADERS"
+          make -C "$KERNEL_HEADERS" M="$GITHUB_WORKSPACE/drivers/flash-vain-ro" modules
+          modinfo "$GITHUB_WORKSPACE/drivers/flash-vain-ro/flash_vain_ro.ko"
+          ! nm "$GITHUB_WORKSPACE/drivers/flash-vain-ro/flash_vain_ro.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)$'

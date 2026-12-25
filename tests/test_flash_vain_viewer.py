@@ -244,12 +244,12 @@ class FlashVainViewerAutomaticHardwareProbeTests(unittest.TestCase):
         self.assertNotIn("i2cset", source.lower())
         self.assertNotIn("i2cdump", source.lower())
 
-    def test_viewer_schedules_one_automatic_privileged_probe_after_initial_scan(self):
+    def test_initial_scan_does_not_schedule_a_privileged_probe(self):
         source = (ROOT / "flash_vain_viewer.py").read_text(encoding="utf-8")
-        self.assertIn("_auto_privileged_scan_pending", source)
-        self.assertIn("deep_probe(automatic=True)", source)
-        self.assertIn("_automatic_privileged_probe_attempted", source)
-        self.assertIn("def deep_probe(self, automatic: bool = False)", source)
+        self.assertNotIn("_start_automatic_privileged_probe", source)
+        self.assertNotIn("deep_probe(automatic=True)", source)
+        self.assertNotIn("_auto_privileged_scan_pending", source)
+        self.assertIn("def deep_probe(self)", source)
         self.assertIn('memory["spd_text"]', source)
         self.assertIn('"spd_devices"', source)
 

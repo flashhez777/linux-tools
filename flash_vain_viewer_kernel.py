@@ -582,6 +582,123 @@ def collect_drm_connectors(root: str | Path = "/sys/class/drm") -> list[dict[str
     return connectors
 
 
+
+def collect_usb_inventory(root: str | Path = "/sys/bus/usb/devices",
+                          limit: int = 256) -> list[dict[str, Any]]:
+    """Read USB descriptors and interface drivers; intentionally omit serial fields."""
+    root = Path(root)
+    rows: list[dict[str, Any]] = []
+    device_re = re.compile(r"^\d+-\d+(?:\.\d+)*$")
+    fields = (
+        "busnum", "devnum", "devpath", "speed", "version", "bcdUSB",
+        "bDeviceClass", "bDeviceSubClass", "bDeviceProtocol", "bMaxPacketSize0",
+        "bNumConfigurations", "bNumInterfaces", "idVendor", "idProduct",
+        "manufacturer", "product", "authorized",
+    )
+    try:
+        devices = sorted(root.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return rows
+    for path in devices[:max(0, min(limit, 512))]:
+        if not device_re.fullmatch(path.name):
+            continue
+        row: dict[str, Any] = {"device": path.name, "attributes": {}}
+        for name in fields:
+            value = read_value(path / name, 512)
+            if value:
+                row["attributes"][name] = value
+        try:
+            driver = path / "driver"
+            if driver.exists():
+                row["driver"] = driver.resolve(strict=True).name
+        except OSError:
+            row["driver"] = "unavailable"
+        interfaces: list[dict[str, str]] = []
+        for interface in devices:
+            if not interface.name.startswith(path.name + ":"):
+                continue
+            item: dict[str, str] = {"interface": interface.name}
+            for name in (
+                "bInterfaceNumber", "bAlternateSetting", "bNumEndpoints",
+                "bInterfaceClass", "bInterfaceSubClass", "bInterfaceProtocol",
+                "interface",
+            ):
+                value = read_value(interface / name, 512)
+                if value:
+                    item[name] = value
+            try:
+                driver = interface / "driver"
+                if driver.exists():
+                    item["driver"] = driver.resolve(strict=True).name
+            except OSError:
+                item["driver"] = "unavailable"
+            if len(item) > 1:
+                interfaces.append(item)
+        if interfaces:
+            row["interfaces"] = interfaces
+        rows.append(row)
+    return rows
+
+
+def collect_hid_input_inventory(
+    hid_root: str | Path = "/sys/bus/hid/devices",
+    input_root: str | Path = "/sys/class/input",
+    limit: int = 256,
+) -> dict[str, list[dict[str, Any]]]:
+    """Inventory HID and Linux input identities without phys/uniq address leakage."""
+    hid_devices: list[dict[str, Any]] = []
+    input_devices: list[dict[str, Any]] = []
+    allowed_uevent = {"HID_ID", "HID_NAME", "HID_MODALIAS"}
+    for path in _children(Path(hid_root), "*", max(0, min(limit, 512))):
+        row: dict[str, Any] = {"device": path.name}
+        uevent = read_value(path / "uevent", 4096)
+        for line in uevent.splitlines():
+            if "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            if key in allowed_uevent and value:
+                row[key.lower()] = value[:512]
+        try:
+            driver = path / "driver"
+            if driver.exists():
+                row["driver"] = driver.resolve(strict=True).name
+        except OSError:
+            row["driver"] = "unavailable"
+        if len(row) > 1:
+            hid_devices.append(row)
+
+    for path in _children(Path(input_root), "input[0-9]*", max(0, min(limit, 512))):
+        if not re.fullmatch(r"input\d+", path.name):
+            continue
+        row: dict[str, Any] = {"device": path.name}
+        name = read_value(path / "name", 512)
+        if name:
+            row["name"] = name
+        identity = {}
+        for attribute in ("bustype", "vendor", "product", "version"):
+            value = read_value(path / "id" / attribute, 128)
+            if value:
+                identity[attribute] = value
+        if identity:
+            row["id"] = identity
+        capabilities = {}
+        for attribute in ("ev", "key", "rel", "abs", "msc", "led", "snd", "ff", "sw"):
+            value = read_value(path / "capabilities" / attribute, 4096)
+            if value:
+                capabilities[attribute] = value
+        if capabilities:
+            row["capabilities"] = capabilities
+        try:
+            driver = path / "device" / "driver"
+            if driver.exists():
+                row["driver"] = driver.resolve(strict=True).name
+        except OSError:
+            row["driver"] = "unavailable"
+        if len(row) > 1:
+            input_devices.append(row)
+    return {"hid_devices": hid_devices, "input_devices": input_devices}
+
+
 def collect_kernel_hardware(roots: Mapping[str, str | Path] | None = None) -> dict[str, Any]:
     """Collect documented read-only hardware telemetry families in one snapshot."""
     roots = roots or {}
@@ -596,6 +713,10 @@ def collect_kernel_hardware(roots: Mapping[str, str | Path] | None = None) -> di
         "iio": collect_iio_devices(roots.get("iio", "/sys/bus/iio/devices")),
         "pmus": collect_pmu_inventory(roots.get("pmu", "/sys/bus/event_source/devices")),
         "buses": collect_bus_inventory(buses if isinstance(buses, Mapping) else None),
+        "usb_devices": collect_usb_inventory(roots.get("usb", "/sys/bus/usb/devices")),
+        "hid_input": collect_hid_input_inventory(
+            roots.get("hid", "/sys/bus/hid/devices"), roots.get("input", "/sys/class/input"),
+        ),
         "iommu_groups": collect_iommu_groups(roots.get("iommu", "/sys/kernel/iommu_groups")),
         "numa": collect_numa(roots.get("numa", "/sys/devices/system/node")),
         "interrupts": collect_interrupts(

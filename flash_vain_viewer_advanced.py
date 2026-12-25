@@ -240,7 +240,8 @@ def collect_pci_usb_probes(
     pci_args = ["-D", "-nnvv"] if is_root else ["-D", "-nnk"]
     pci = _probe("lspci", pci_args, find_tool, run, timeout=12, max_chars=180_000)
     usb = _probe("lsusb", ["-t"], find_tool, run, timeout=6, max_chars=30_000)
-    return {"pci": pci, "usb_topology": usb, "read_only": True}
+    usb_descriptors = _probe("lsusb", ["-v"], find_tool, run, timeout=12, max_chars=120_000)
+    return {"pci": pci, "usb_topology": usb, "usb_descriptors": usb_descriptors, "read_only": True}
 
 
 def collect_storage_health(
