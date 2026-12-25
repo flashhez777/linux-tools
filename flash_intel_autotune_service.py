@@ -437,6 +437,8 @@ def apply_max_performance_controls(
             if isinstance(legacy, Mapping) and legacy.get("rc6_write_supported"):
                 current_rc6 = legacy.get("rc6_enabled")
                 if current_rc6 != 0:
+                    if _device_pci_address(card) != bdf:
+                        raise ValueError("The i915 DRM card no longer maps to the PCI device in the tuning snapshot.")
                     kernel.apply_i915_rc6_enabled(
                         kernel.resolve_i915_card_path(card), 0
                     )
@@ -504,6 +506,13 @@ def restore_max_performance_controls(
         rc6 = baseline["rc6_enabled"]
         if rc6 is not None:
             card = str(device.get("card", ""))
+            if _device_pci_address(card) != bdf:
+                remaining[bdf] = baseline
+                skipped.append({
+                    "category": f"Intel baseline • {bdf}",
+                    "reason": "The i915 DRM card no longer maps to the saved PCI device; refusing RC6 restoration.",
+                })
+                continue
             kernel.apply_i915_rc6_enabled(kernel.resolve_i915_card_path(card), rc6)
             applied.append({
                 "type": "i915-rc6", "pci_address": bdf,
