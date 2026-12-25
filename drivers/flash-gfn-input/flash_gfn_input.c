@@ -286,7 +286,7 @@ static int flash_normalize_stick(int value, int minimum, int maximum,
 	else if (scaled < -32768)
 		scaled = -32768;
 
-	magnitude = abs64(scaled);
+	magnitude = scaled < 0 ? -scaled : scaled;
 	threshold = div_s64(limit * min_t(unsigned int, deadzone, 25), 100);
 	if (magnitude <= threshold)
 		return 0;
@@ -574,9 +574,11 @@ static ssize_t flash_button_map_store(struct device *dev,
 		goto out;
 	}
 	memset(new_map, 0xff, KEY_CNT * sizeof(*new_map));
+	strim(copy);
 	cursor = copy;
 
 	while ((token = strsep(&cursor, ",")) != NULL) {
+		token = strim(token);
 		if (!*token)
 			continue;
 		consumed = 0;
@@ -649,9 +651,11 @@ static ssize_t flash_axis_map_store(struct device *dev,
 		goto out;
 	}
 	memset(new_map, 0xff, ABS_CNT * sizeof(*new_map));
+	strim(copy);
 	cursor = copy;
 
 	while ((token = strsep(&cursor, ",")) != NULL) {
+		token = strim(token);
 		if (!*token)
 			continue;
 		consumed = 0;
@@ -719,9 +723,11 @@ static ssize_t flash_invert_axes_store(struct device *dev,
 	copy = kstrndup(buf, count, GFP_KERNEL);
 	if (!copy)
 		return -ENOMEM;
+	strim(copy);
 	cursor = copy;
 
 	while ((token = strsep(&cursor, ",")) != NULL) {
+		token = strim(token);
 		if (!*token)
 			continue;
 		error = kstrtouint(token, 10, &source);
