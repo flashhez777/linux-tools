@@ -231,6 +231,5 @@ main() {
   log "Restore: $PROFILE_PATH restore"
 }
 
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  main "$@"
-fi
+# This installer is designed to work both as a saved file and through curl | bash.
+main "$@"
