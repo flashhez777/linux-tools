@@ -135,99 +135,58 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH WINDOWS 10 LIGHT OLED — WHITE DESKTOP
+FLASH ARCH × KALI × LINUX MINT — TRUE OLED DARK MODE
 
 Usage:
-  flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--motion full|balanced|reduced] [--performance]
+  flash-oled-dark-mode-kali.sh install|apply [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--motion full|balanced|reduced] [--performance]
   flash-oled-dark-mode-kali.sh status
   flash-oled-dark-mode-kali.sh restore|repair|uninstall
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
 
-Theme profile:
-  A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
-  Explorer navigation, a full Windows 10 icon theme built from FLASH-authored Metro-style SVGs with Start/System aliases,
-  Windows-style 24px cursor and desktop icons, plus the 4K Hero wallpaper. GTK 2, GTK 3 and GTK 4
-  receive supported light surfaces. Xfce builds and selects the FLASH Windows 10 GTK 3/4 metatheme
-  before applying session settings, and activates the matching Xfwm4 titlebar theme. On Xfce, libcanberra events, a local Windows WAV import,
-  graphical-login startup audio and a Thunar-only folder/navigation click module are configured.
-  Original Microsoft WAV files are imported from a local Windows\\Media directory and are never
-  bundled or downloaded by FLASH.
-  On Xfce, a dedicated Tint2 taskbar replaces the visible Xfce panel after the new taskbar has
-  started successfully. It supplies Start, Search, Task View, pinned apps, running-window buttons,
-  the notification area and clock in a bottom full-width 40px bar. FLASH Start is its own GTK app
-  with pinned tiles, app search and an All apps catalogue. Win opens Start; Win+Tab opens FLASH
-  Task View. Existing Xfce panel plug-ins, arrays, geometry and order are snapshotted and left
-  untouched; the panel is stopped for the active session and restarted on explicit rollback.
-  This PC and Recycle Bin desktop shortcuts replace the Linux-named labels. The Kali Undercover
-  appearance toggle is hidden through a reversible per-user override. Xfwm4 remains the native
-  Linux window manager; no kernel, boot or protected system settings are bypassed.
+Design:
+  TRUE OLED surfaces: pure black (#000000) across application canvases, terminal,
+  editor, menus, panels, popovers and desktop background. Raised controls use
+  near-black graphite (#080D12 / #111923), not gray-filled light surfaces.
+  Arch influence: restrained blue (#1793D1), clean spacing and minimal chrome.
+  Kali identity: Kali dark/blue character, native menu, native panel, native icons,
+  existing sound theme and the active Kali desktop workflow remain intact.
+  Linux Mint influence: comfortable typography, clear control states and subtle
+  Mint green (#87CF3E) focus/success accents.
+  Shared accent set: Arch blue, Kali cyan (#38BDF8), Mint green and readable text.
 
-Responsive performance profile (opt-in):
-  --performance installs the existing FLASH Adaptive Performance Tuner
-  after validating its downloaded installer. It selects supported CPU
-  performance governors/EPP when thermally safe, respects active power
-  managers, sizes parallel build jobs from available RAM/GPU memory, adapts
-  swap only when active, and can raise DWM/Picom thread priority to nice -5.
-  This is adaptive low-latency tuning, not literal zero latency.
+Components:
+  GTK 2, GTK 3 and GTK 4 application styling.
+  Xfce Terminal true-black palette with standard terminal menus and behavior.
+  Mousepad true-black editor palette with blue/cyan/green syntax accents.
+  Xfwm4 native compositor, VBlank, shadow, focus and snap settings.
+  KDE Plasma color scheme; GNOME/Cinnamon/MATE dark preferences when supported.
+  Native installed Kali/Arch/Mint GTK, icon and cursor themes are preferred; FLASH
+  does not replace the icon pack with a Windows-like custom theme.
+  OLED-black hybrid wallpaper with subtle blue/cyan/green technical artwork.
 
-Desktop selection:
-  --desktop auto       Detect the running desktop from the session environment.
-  --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
-  --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
-  --desktop gnome      GNOME light preference and blue accent when supported.
-  --desktop xfce       Windows 10 Tint2 taskbar, FLASH Start menu and Task View over Xfce.
-  --desktop mate       MATE appearance profile.
-  --motion full        Enable GTK/shell animations and cursor blink (default).
-  --motion balanced    Keep native animations with shorter UI transitions.
-  --motion reduced     Disable non-essential motion and cursor blinking.
+Kali compatibility:
+  Existing Xfce panel layout, panel plug-ins, Whisker/Applications menu, shortcuts,
+  desktop icons, file associations and Kali tools are retained. The profile does
+  not replace the panel with Tint2, install a different desktop environment,
+  replace Kali menus, or change the Kali sound theme. On a machine previously
+  configured with the old FLASH Windows 10 shell, the first update restores the
+  original panel/shortcuts before applying the new look.
 
-Design language:
-  Windows 10 icons: FLASH-authored Metro-style icons for apps, folders, devices, MIME types, actions and status; no Kali icon-theme inheritance.
-  Start logo: original Windows 10 four-pane dark mark on a transparent light-taskbar surface; all Start-menu aliases are regenerated on every apply.
-  Sounds: local Windows 10 Media WAVs mapped into the FLASH XDG sound theme; startup plays at login.
-  Thunar: GTK activation/navigation sound hook is scoped to Thunar and requires a new Xfce login.
-  Windows-style cursor: 24px.
-  Terminal: Windows Terminal-inspired tabs, I-beam caret, white console canvas, 100x30 geometry and bounded 10,000-line scrollback.
-  Mousepad: Notepad-style light editor, source color scheme, Cascadia Code/Consolas preference, status bar and four-column soft tabs.
-  DWM: full Xfwm4 compositor, VBlank, opacity, focus, shadow, snap and switcher controls via flash-dwm.
-  Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
-  Desktop icons: This PC, Recycle Bin and attached drives; the Linux Home/File System/Trash labels are hidden.
-  Kali Undercover's desktop appearance toggle is hidden through a reversible per-user menu override.
-  Native shell apps: Start, File Explorer, Task View, Task Manager, Settings, Run, Snipping Tool,
-  winver, DWM controls, Windows Media Player and Photos.
-  Windows-key shortcuts: Win Start menu, Win+E Explorer, Win+R Run, Win+I Settings, Win+S Search,
-  Win+Shift+S Snipping Tool, Win+V clipboard history when xfce4-clipman is installed,
-  Win+L lock, Win+Tab Task View, Win+Left/Right snap, Win+Up maximize and Win+D show desktop.
-  File Explorer includes Windows 10-style right-click menus and media/photo Open With entries.
-  Existing Xfce panel plug-ins/arrays are preserved and restored by the explicit rollback command.
-  Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
-  dark text (#1F1F1F), classic blue (#0078D7), pale-blue selection (#CDE8FF) and square controls.
+Reversibility:
+  The first-run file, Xfconf and GSettings snapshot is preserved between applies.
+  'restore' returns the pre-FLASH appearance and panel state.
+  'uninstall' restores the snapshot and removes the per-user login apply entry.
+  No system packages are upgraded and no kernel, boot or login-manager settings
+  are changed by appearance mode.
 
-Commands:
-  install                 Apply theme, install CLI, and enable login apply.
-  apply                   Apply the theme now.
-  install --performance   Also install/enable the adaptive performance service.
-  apply --performance     Apply theme and enable the adaptive performance service.
-  performance enable      Install or update the adaptive performance service.
-  performance status      Show service and hardware-tuner status.
-  performance restore     Stop the service and restore its managed system settings.
-  restore                 Explicitly restore the original theme and prior FLASH-managed appearance settings.
-  repair                  Explicitly restore the saved pre-FLASH UI, then re-apply Windows 10 Light OLED.
-  install/apply           Preserve the active FLASH profile and first-run backup; never auto-restore user settings.
-  uninstall               Restore the theme and remove its CLI/autostart entry.
-  status                  Show theme and performance service status.
+Optional performance:
+  --performance enables the separate FLASH adaptive performance tuner. It is
+  opt-in and reversible; it is not required for OLED styling.
 
-The performance service is optional and separately reversible. Its thermal
-safeguards remain enabled. FLASH does not overclock, raise voltage, force CPU
-frequency limits, disable thermal controls, set real-time scheduling, force
-GPU clocks, or change kernel/boot settings. It respects TLP and other active
-power managers rather than competing with them.
-
-Run as your normal desktop user, never with sudo. This is a per-user Windows 10
-visual takeover for the supported graphical desktop session. The underlying OS,
-kernel, package manager, login manager and boot chain remain Linux; no Windows
-kernel or proprietary Windows shell binaries are installed. Only the explicitly
-requested Linux performance service uses sudo.
+Motion:
+  --motion full       Native desktop motion and animations.
+  --motion balanced   Native animation with restrained transitions.
+  --motion reduced    Disable non-essential animation.
 HELP
 }
 check_user() {
@@ -4282,7 +4241,7 @@ write_windows10_xfce_gtk_theme() {
   cat > "$root/index.theme" <<'WINDOWS10GTKINDEX'
 [Desktop Entry]
 Type=X-GNOME-Metatheme
-Name=FLASH Windows 10 Light OLED
+Name=FLASH Arch Kali Mint OLED
 Comment=Windows 10 22H2 light desktop surfaces, blue accents and square controls
 Encoding=UTF-8
 [X-GNOME-Metatheme]
@@ -4713,7 +4672,7 @@ write_windows10_light_oled_kde_colorscheme() {
   install -d -m 0700 "$(dirname "$file")"
   cat > "$file" <<'WIN10KDE'
 [General]
-Name=FLASH Windows 10 Light OLED
+Name=FLASH Arch Kali Mint OLED
 ColorScheme=FLASH-Windows10-Light-OLED
 
 [Colors:Window]
@@ -4855,7 +4814,7 @@ write_cinnamon_theme() {
   cat > "$theme/index.theme" <<'CINNAMONINDEX'
 [Desktop Entry]
 Type=X-GNOME-Metatheme
-Name=FLASH Windows 10 Light OLED
+Name=FLASH Arch Kali Mint OLED
 Comment=Windows 10 light neutral shell styling and classic blue accent
 CINNAMONINDEX
   chmod 0644 "$theme/index.theme"
@@ -5178,7 +5137,7 @@ install_autostart() {
   install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env bash
-# FLASH Windows 10 Light OLED — apply after the graphical desktop session starts.
+# FLASH Arch × Kali × Mint OLED — apply after the graphical desktop session starts.
 FLASH_MOTION="$MOTION_PROFILE"
 export FLASH_MOTION
 FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 "$INSTALL_PATH" apply --motion "\$FLASH_MOTION" >/dev/null 2>&1 || true
@@ -5194,8 +5153,8 @@ EOF
   cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=FLASH Windows 10 Light OLED
-Comment=Re-apply the Windows 10 Light OLED desktop design at login
+Name=FLASH Arch Kali Mint OLED
+Comment=Re-apply the Arch/Kali/Mint true OLED dark desktop at login
 Exec="$AUTOSTART_WRAPPER"
 Terminal=false
 X-GNOME-Autostart-enabled=true
@@ -5893,29 +5852,30 @@ apply_arch_kali_mint_desktop() {
 
 
 apply_theme() {
-  # Applying or upgrading the appearance must never restore the pre-FLASH
-  # snapshot. Preserve the first-run backup and update only FLASH-managed
-  # files/settings; an explicit "restore" or "repair" command owns rollback.
+  # First migrate a legacy Windows-shell installation back to the user's
+  # first-run Kali configuration. Subsequent OLED applies keep that snapshot.
+  migrate_windows10_profile
   create_backup
   choose_fonts
-  write_windows10_icon_theme
-  write_windows10_sound_theme
-  write_windows10_cursor_theme
-  write_gtk3_css
-  write_gtk4_css
-  write_gtk2_theme
-  write_xfce_terminal
-  write_mousepad_colorscheme
-  create_windows10_light_oled_wallpaper || true
-  # Generate GTK stylesheets and the selectable metatheme before Xfce reads
-  # /Net/ThemeName; the previous order selected a stock theme first.
-  write_windows10_light_oled_shell
-  apply_desktop_specific
+  choose_arch_kali_mint_assets
+
+  write_arch_kali_mint_gtk3
+  write_arch_kali_mint_gtk4
+  write_arch_kali_mint_gtk2
+  write_kali_terminal
+  write_arch_kali_mint_mousepad
+  write_kali_oled_wallpaper
+  apply_arch_kali_mint_desktop
   apply_motion_profile
 
-  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, native Explorer/Task Manager/Settings/Run/Snipping Tool/Photos/Media Player/winver apps, square-corner controls and classic blue accents."
-  info "Windows 10 desktop identity configured for $SELECTED_DESKTOP: themed shell, taskbar, Start menu, desktop shortcuts, icons, pointer, wallpaper, sounds and Windows-style applications. The Linux kernel and system components remain unchanged."
-  info "UI font: $UI_FONT; monospace font: $MONO_FONT."
+  install -d -m 0700 "$STATE_DIR"
+  printf '%s\n' "FLASH_ARCH_KALI_MINT_OLED_V1" > "$ARCH_KALI_MINT_PROFILE_MARKER_FILE"
+  chmod 0600 "$ARCH_KALI_MINT_PROFILE_MARKER_FILE"
+
+  info "FLASH Arch × Kali × Linux Mint true OLED dark mode applied."
+  info "OLED black (#000000) is used for application canvases, terminal/editor and desktop background."
+  info "Arch blue, Kali cyan and Mint green accents applied without replacing Kali's native panel, menu, icon pack, sound theme or desktop workflow."
+  info "UI font: $UI_FONT; monospace font: $MONO_FONT; desktop: $SELECTED_DESKTOP."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
 
@@ -6033,7 +5993,7 @@ repair_theme() {
   if [[ -x "$INSTALL_PATH" ]]; then
     install_autostart
   fi
-  info "Desktop repair completed: backed-up settings restored, then Windows 10 Light OLED applied."
+  info "Desktop repair completed: backed-up settings restored, then Arch/Kali/Mint OLED dark mode applied."
 }
 
 performance_status() {
@@ -6056,76 +6016,22 @@ performance_status() {
 }
 
 status() {
-  local current_wallpaper=""
-  if jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE"; then
-    current_wallpaper="$WINDOWS10_DEFAULT_WALLPAPER_FILE"
-  elif [[ -s "$WALLPAPER_FILE" ]]; then
-    current_wallpaper="$WALLPAPER_FILE"
-  fi
-  printf 'FLASH Windows 10 Light OLED (release %s)\n' "$WINDOWS10_RELEASE"
-  printf '  User: %s\n' "${USER:-$(id -un)}"
-  printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
-  printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
-  printf '  Desktop profile: %s\n' "${SELECTED_DESKTOP:-$(detect_desktop)}"
-  printf '  Appearance target: Windows 10 %s Light OLED\n' "$WINDOWS10_RELEASE"
+  local session="$XDG_CURRENT_DESKTOP"
+  [[ -n "$session" ]] || session="$XDG_SESSION_DESKTOP"
+  [[ -n "$session" ]] || session="unknown"
+  printf 'FLASH Arch × Kali × Linux Mint true OLED profile v%s\n' "$ARCH_KALI_MINT_OLED_VERSION"
+  printf '  User: %s\n' "$(id -un)"
+  printf '  Session: %s\n' "$session"
+  printf '  Theme marker: %s\n' "$([[ -f "$ARCH_KALI_MINT_PROFILE_MARKER_FILE" ]] && echo active || echo not-applied)"
+  printf '  GTK theme: %s\n' "$NATIVE_GTK_THEME"
+  printf '  Icon theme: %s\n' "$NATIVE_ICON_THEME"
+  printf '  Cursor theme: %s\n' "$NATIVE_CURSOR_THEME"
+  printf '  Wallpaper: %s\n' "$([[ -s "$ARCH_KALI_MINT_WALLPAPER" ]] && echo installed || echo missing)"
+  printf '  First-run backup: %s\n' "$([[ -f "$MANIFEST" ]] && echo available || echo not-created)"
   printf '  Motion profile: %s\n' "$MOTION_PROFILE"
-  if [[ "$(detect_desktop)" == "xfce" || "$DESKTOP_OVERRIDE" == "xfce" ]] &&
-     command -v xfconf-query >/dev/null 2>&1; then
-    local active_gtk_theme active_xfwm_theme taskbar_pid_file taskbar_pid taskbar_status
-    active_gtk_theme="$(xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || printf 'unavailable')"
-    active_xfwm_theme="$(xfconf-query -c xfwm4 -p /general/theme 2>/dev/null || printf 'unavailable')"
-    printf '  Active GTK theme: %s\n' "$active_gtk_theme"
-    printf '  Active Xfwm4 theme: %s\n' "$active_xfwm_theme"
-    printf '  Xfwm4 compositor: %s\n' "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || printf 'unavailable')"
-    printf '  Xfwm4 VBlank mode: %s\n' "$(xfconf-query -c xfwm4 -p /general/vblank_mode 2>/dev/null || printf 'auto/default')"
-    printf '  FLASH DWM controls: %s\n' "$( [[ -x "$HOME/.local/bin/flash-dwm" ]] && echo installed || echo missing )"
-    taskbar_pid_file="${XDG_RUNTIME_DIR:-$HOME/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
-    taskbar_status="not running"
-    if [[ -r "$taskbar_pid_file" ]]; then
-      read -r taskbar_pid < "$taskbar_pid_file" || taskbar_pid=""
-      if [[ "$taskbar_pid" =~ ^[0-9]+$ && -r "/proc/$taskbar_pid/cmdline" ]] &&
-         kill -0 "$taskbar_pid" 2>/dev/null &&
-         tr '\0' ' ' < "/proc/$taskbar_pid/cmdline" | grep -Fq -- "$WINDOWS10_TINT2_CONFIG"; then
-        taskbar_status="running"
-      fi
-    fi
-    printf '  Windows 10 Tint2 taskbar: %s (100%% width, 40px target)\n' "$taskbar_status"
-    printf '  FLASH Start menu: %s\n' "$( [[ -x "$HOME/.local/bin/flash-start-menu" ]] && echo installed || echo missing )"
-    printf '  FLASH Task View: %s\n' "$( [[ -x "$HOME/.local/bin/flash-task-view" ]] && echo installed || echo missing )"
-    printf '  Original Xfce panel state: snapshotted; plug-in arrays and geometry preserved\n'
-  fi
-  if [[ -f "$MANIFEST" ]]; then
-    printf '  Theme backup: present (%s)\n' "$STATE_DIR"
-    printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
-    printf '  GTK4 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] && echo present || echo missing )"
-    printf '  Windows 10 wallpaper: %s\n' "$( [[ -n "$current_wallpaper" ]] && echo present || echo missing )"
-    printf '  Windows 10 4K Hero JPEG: %s\n' "$( jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE" && echo verified || echo fallback-or-missing )"
-    printf '  Windows 10 icon theme: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/index.theme" ]] && echo present || echo missing )"
-    printf '  Windows 10 icon base: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/.flash-we10x-source" ]] && echo full-GPL-theme || echo FLASH-SVG-fallback )"
-    printf '  Windows 10 sound events: %s\n' "$(find "$WINDOWS10_SOUND_THEME_DIR/stereo" -maxdepth 1 -type f -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') WAV event aliases"
-    printf '  Windows 10 startup sound: %s\n' "$( [[ -f "$WINDOWS10_STARTUP_SOUND_AUTOSTART" ]] && echo enabled || echo not-configured )"
-    printf '  Thunar navigation sound module: %s\n' "$( [[ -f "$THUNAR_SOUND_MODULE" ]] && echo installed || echo unavailable )"
-    printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
-    if [[ "$(detect_desktop)" == "xfce" || "$DESKTOP_OVERRIDE" == "xfce" ]] &&
-       command -v xfconf-query >/dev/null 2>&1; then
-      printf '  Windows 10 taskbar target: bottom / full width / 40px; extra panels auto-hidden\n'
-      local panel_id panel_position panel_length panel_size panel_autohide
-      while IFS= read -r panel_id; do
-        panel_position="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/position" 2>/dev/null || printf 'unknown')"
-        panel_length="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/length" 2>/dev/null || printf 'unknown')"
-        panel_size="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/size" 2>/dev/null || printf 'unknown')"
-        panel_autohide="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/autohide-behavior" 2>/dev/null || printf 'unknown')"
-        printf '  Xfce panel %s: position=%s length=%s size=%s autohide=%s\n' "$panel_id" "$panel_position" "$panel_length" "$panel_size" "$panel_autohide"
-      done < <(xfce_panel_ids)
-      printf '  Desktop identity: This PC / Recycle Bin shortcuts; Linux Home/File System/Trash desktop labels hidden\n'
-    fi
-  else
-    printf '  Theme backup: not created\n'
-  fi
-  printf '  Installed command: %s\n' "$( [[ -x "$INSTALL_PATH" ]] && echo yes || echo no )"
-  if [[ -x "$HOME/.local/bin/flash-windows10-experience" ]]; then
-    printf '\n'
-    "$HOME/.local/bin/flash-windows10-experience" status || true
+  if command -v xfconf-query >/dev/null 2>&1; then
+    printf '  Xfwm4 compositor: %s\n' "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || echo unavailable)"
+    printf '  Xfwm4 VBlank: %s\n' "$(xfconf-query -c xfwm4 -p /general/vblank_mode 2>/dev/null || echo unavailable)"
   fi
   printf '\n'
   performance_status
@@ -6236,7 +6142,7 @@ main() {
       fi
       remove_autostart
       rm -f -- "$INSTALL_PATH"
-      info "FLASH Windows 10 Light OLED Workstation theme uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
+      info "FLASH Arch × Kali × Mint OLED appearance uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
       ;;
     *)
       usage
