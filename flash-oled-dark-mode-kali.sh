@@ -2767,7 +2767,7 @@ apply_theme() {
   apply_motion_profile
 
   info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, square-corner controls and classic blue accents."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK/Qt light styling, native window manager, Explorer-equivalent file manager and supported taskbar settings, terminal/editor colors and $MOTION_PROFILE motion."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: Windows 10 GTK/Qt styling, native window manager, Explorer-equivalent file manager, icons, pointer, wallpaper and terminal/editor colors; existing panel settings are preserved."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -2916,7 +2916,7 @@ status() {
     printf '  Windows 10 icon theme: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/index.theme" ]] && echo present || echo missing )"
     printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
     if [[ "$(detect_desktop)" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
-      printf '  Windows 10 taskbar: %s\n' "$( xfconf-query -c xfce4-panel -p /panels/panel-1/size >/dev/null 2>&1 && echo configured || echo unavailable )"
+      printf '  Existing Xfce panel: preserved (no panel settings changed)\n'
     fi
   else
     printf '  Theme backup: not created\n'
