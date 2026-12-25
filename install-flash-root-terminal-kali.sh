@@ -10,15 +10,15 @@ UNINSTALL=0
 STATUS=0
 TMP_DIR=""
 
-log() { printf '[FLASH][INFO] %s\\n' "$*"; }
-fail() { printf '[FLASH][ERROR] %s\\n' "$*" >&2; exit 1; }
+log() { printf '[FLASH][INFO] %s\n' "$*"; }
+fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat <<'USAGE'
 FLASH // Root Terminal Profile for Kali XFCE
 
 Install (run as your normal desktop user):
-  curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \\
+  curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
     https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-root-terminal-kali.sh | bash
 
 Options:
@@ -73,18 +73,18 @@ require_user() {
 }
 
 validate_raw_base() {
-    [[ "$RAW_BASE" =~ ^https://raw\\.githubusercontent\\.com/flashhez777/linux-tools/[A-Za-z0-9._/-]+$ ]] ||
+    [[ "$RAW_BASE" =~ ^https://raw\.githubusercontent\.com/flashhez777/linux-tools/[A-Za-z0-9._/-]+$ ]] ||
         fail "FLASH_RAW_BASE must be a branch path under raw.githubusercontent.com/flashhez777/linux-tools/."
     [[ "$RAW_BASE" != *"/../"* && "$RAW_BASE" != */.. ]] || fail "FLASH_RAW_BASE may not contain parent-directory segments."
 }
 
 fetch_cli() {
     local destination="$1"
-    curl --fail --location --silent --show-error \\
-        --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \\
-        --proto '=https' --tlsv1.2 \\
-        -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \\
-        "$RAW_BASE/flash-root-terminal.py?flash-installer=20261225-1" \\
+    curl --fail --location --silent --show-error \
+        --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \
+        --proto '=https' --tlsv1.2 \
+        -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+        "$RAW_BASE/flash-root-terminal.py?flash-installer=20261225-1" \
         --output "$destination"
     [[ -s "$destination" ]] || fail "Downloaded root-terminal CLI is empty."
     grep -Fq 'INSTALL_ID = "FLASH_ROOT_TERMINAL_V1"' "$destination" || 

@@ -21,7 +21,7 @@ class RootTerminalTests(unittest.TestCase):
 
     def test_installer_is_user_scoped_and_uses_verified_https_source(self):
         source = INSTALLER.read_text(encoding="utf-8")
-        self.assertTrue(source.startswith("#!/usr/bin/env bash\\n"))
+        self.assertTrue(source.startswith("#!/usr/bin/env bash\n"))
         self.assertIn("FLASH_ROOT_TERMINAL_INSTALLER_V1", source)
         self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-root-terminal-kali.sh", source)
         self.assertIn("--proto '=https'", source)
@@ -43,11 +43,11 @@ class RootTerminalTests(unittest.TestCase):
             fake_bin.mkdir()
             for name in ("sudo", "xfce4-terminal"):
                 command = fake_bin / name
-                command.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+                command.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
                 command.chmod(0o755)
             config = home / ".config/xfce4/terminal/terminalrc"
             config.parent.mkdir(parents=True)
-            original = "MiscBell=FALSE\\nRunCustomCommand=FALSE\\nCustomCommand=/bin/bash\\n"
+            original = "MiscBell=FALSE\nRunCustomCommand=FALSE\nCustomCommand=/bin/bash\n"
             config.write_text(original, encoding="utf-8")
             config.chmod(0o640)
 
@@ -78,7 +78,7 @@ class RootTerminalTests(unittest.TestCase):
             self.assertEqual(status.returncode, 0, status.stderr)
             self.assertIn("Root terminal profile: active", status.stdout)
 
-            config.write_text(active + "MiscKeepWindowOpen=TRUE\\n", encoding="utf-8")
+            config.write_text(active + "MiscKeepWindowOpen=TRUE\n", encoding="utf-8")
             removed = run("uninstall")
             self.assertEqual(removed.returncode, 0, removed.stderr)
             restored = config.read_text(encoding="utf-8")
@@ -95,11 +95,11 @@ class RootTerminalTests(unittest.TestCase):
             fake_bin.mkdir()
             for name in ("sudo", "xfce4-terminal"):
                 command = fake_bin / name
-                command.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+                command.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
                 command.chmod(0o755)
             config = home / ".config/xfce4/terminal/terminalrc"
             config.parent.mkdir(parents=True)
-            config.write_text("MiscBell=FALSE\\n", encoding="utf-8")
+            config.write_text("MiscBell=FALSE\n", encoding="utf-8")
             env = os.environ.copy()
             env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
                         "XDG_STATE_HOME": str(home / ".local/state"),
