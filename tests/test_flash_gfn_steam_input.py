@@ -92,7 +92,7 @@ class SteamInputShortcutTests(unittest.TestCase):
         self.assertIn("already", result.lower())
         self.assertEqual(len(self.shortcuts(self.user_a)), 1)
 
-    def test_install_preserves_existing_shortcuts_and_unknown_root_fields(self):
+    def test_install_preserves_existing_shortcuts_and_unknown_entry_fields(self):
         existing = {
             "shortcuts": {
                 "0": {
@@ -101,8 +101,8 @@ class SteamInputShortcutTests(unittest.TestCase):
                     "StartDir": '"/usr/bin"',
                     "appid": 1234,
                     "tags": {"0": "Existing"},
-                }
-                "RootExtension": "preserve",
+                    "RootExtension": "preserve",
+                },
             }
         }
         (self.user_a / "shortcuts.vdf").write_bytes(steam.encode_binary_vdf(existing))
