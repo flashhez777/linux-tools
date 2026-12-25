@@ -803,7 +803,6 @@ xfconf_targets() {
     'xfce4-terminal|/scrolling-on-output' \
     'xfce4-terminal|/scrolling-on-keystroke' \
     'xfce4-terminal|/scrolling-unlimited' \
-    'xfce4-terminal|/tab-position' \
     'xfce4-terminal|/title-mode' \
     'xfce4-terminal|/title-initial' \
     'xfce4-panel|/panels/panel-1/position' \
@@ -2677,7 +2676,6 @@ apply_xfce_appearance() {
   xfconf_set xfce4-terminal /scrolling-on-output false bool || warn "Could not auto-scroll on command output."
   xfconf_set xfce4-terminal /scrolling-on-keystroke true bool || warn "Could not enable key-triggered terminal scrolling."
   xfconf_set xfce4-terminal /scrolling-unlimited false bool || warn "Could not set bounded terminal scrollback."
-  xfconf_set xfce4-terminal /misc-tab-position GTK_POS_TOP || warn "Could not set terminal tabs to the top."
   xfconf_set xfce4-terminal /title-mode TERMINAL_TITLE_REPLACE || warn "Could not set terminal title mode."
   xfconf_set xfce4-terminal /title-initial "Command Prompt" || warn "Could not set terminal initial title."
   if [[ -z "$xfwm_theme" ]]; then
