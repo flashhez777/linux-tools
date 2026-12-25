@@ -153,10 +153,10 @@ class DesktopWindowManagerWindow(Gtk.Window):
         note = Gtk.Label(
             label=(
                 "Changes are written to the current user's Xfconf settings. "
-                "VBlank mode needs an Xfwm4 restart (log out/in) to take effect. "
-                "This panel does not restart the window manager, launch Picom, "
-                "or replace Xfwm4. The separate suckless DWM session tuner is "
-                "not the same compositor."
+                "VBlank mode requires an Xfwm4 restart (log out/in) to take effect. "
+                "This panel never restarts the window manager automatically and "
+                "does not launch a second compositor or replace Xfwm4. The separate "
+                "suckless DWM session tuner targets a different window manager."
             ),
             xalign=0,
         )
