@@ -57,8 +57,8 @@ publishes the virtual controller to the OS, evdev, joydev and Chromium's
 Gamepad API. Xbox, DualShock 4, DualSense and DualSense Edge family profiles,
 per-controller remaps, analog calibration, hotplug and output reports are
 managed in the same service. Existing profiles.json is preserved.
-The new path uses the kernel UHID interface and does not compile a DKMS module
-or require matching linux-headers packages. Secure Boot settings are untouched.
+The new path uses the kernel UHID interface and does not build a custom module
+or require a matching kernel-header package. Secure Boot settings are untouched.
 HELP
         exit 0 ;;
     *) fail "Unknown option: $1" ;;
@@ -123,7 +123,7 @@ case "$ID $ID_LIKE" in
 esac
 for cmd in curl python3 modprobe udevadm; do command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is required."; done
 
-log "Loading the kernel UHID transport (no DKMS build or kernel headers required)."
+log "Loading the kernel UHID transport; no custom module build or matching kernel headers are needed."
 sudo modprobe uhid || fail "The running kernel does not expose the uhid module. Check CONFIG_UHID in the kernel configuration."
 sudo modprobe evdev || fail "The running kernel does not expose evdev. Check CONFIG_INPUT_EVDEV; physical controller event nodes are required."
 grep -Fq 'evdev' /proc/bus/input/handlers 2>/dev/null || fail "evdev did not register; enable CONFIG_INPUT_EVDEV in the running kernel."

@@ -25,7 +25,7 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', self.base_installer)
         self.assertIn("--no-controller-bridge", self.base_installer)
         self.assertIn("flash-geforce-now-controller.service", self.base_installer)
-        self.assertIn("unified controller HID service", self.base_installer.lower())
+        self.assertIn("unified controller hid service", self.base_installer.lower())
 
     def test_installer_loads_uhid_without_compiling_a_custom_dkms_module(self):
         for marker in (
