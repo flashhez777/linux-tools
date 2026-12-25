@@ -82,7 +82,7 @@ trap 'rm -f -- "$tmp"' EXIT
 curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
   "https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-elliot-desktop-widgets.sh?cache=$(date +%s)" \
   -o "$tmp" &&
-grep -Fq "APP_VERSION='3.3.0'" "$tmp" &&
+grep -Fq "APP_VERSION='3.4.0'" "$tmp" &&
 bash -n "$tmp" &&
 bash "$tmp" uninstall --all-users --purge --purge-apt
 ```
