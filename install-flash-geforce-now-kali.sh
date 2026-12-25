@@ -248,15 +248,15 @@ download_file "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" "$BRIDG
 download_file "$RAW_BASE/install-flash-gfn-gamepad-kernel.sh" "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" 180 "FLASH kernel gamepad DKMS installer"
 download_file "$RAW_BASE/flash_gfn_native_integration.py" "$NATIVE_INTEGRATION_DOWNLOADED" 120 "NVIDIA desktop integration helper"
 [ -s "$DOWNLOADED" ] || fail "Downloaded Python app is empty."
-[ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded legacy controller bridge installer is empty."
+[ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded unified UHID controller installer is empty."
 [ -s "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" ] || fail "Downloaded kernel gamepad DKMS installer is empty."
 [ -s "$NATIVE_INTEGRATION_DOWNLOADED" ] || fail "Downloaded native GeForce NOW integration helper is empty."
 grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$DOWNLOADED" || fail "Application identity marker missing."
-grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Legacy controller bridge installer identity marker missing."
+grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Unified UHID controller installer identity marker missing."
 grep -Fq '# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1' "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" || fail "Kernel gamepad installer identity marker missing."
 grep -Fq '# FLASH_GFN_NATIVE_INTEGRATION_V1' "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Native integration helper identity marker missing."
 python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Python syntax validation failed."
-bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Legacy controller bridge installer syntax validation failed."
+bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Unified UHID controller installer syntax validation failed."
 bash -n "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" || fail "Kernel gamepad installer syntax validation failed."
 install -d -m 0755 "$APP_DIR" "$BIN_DIR" "$APPS_DIR"
 install -m 0755 "$DOWNLOADED" "$APP_FILE"
@@ -314,7 +314,7 @@ if [ "$INSTALL_CONTROLLER_BRIDGE" -eq 1 ]; then
         || fail "Linux joydev handler is missing; Chromium's Linux Gamepad API joystick path is unavailable."
 
     sudo install -d -o root -g root -m 0755 "$SOURCE_REF_DIR"
-    printf '%s\\n' "$RAW_REF" | sudo tee "$SOURCE_REF_FILE" >/dev/null
+    printf '%s\n' "$RAW_REF" | sudo tee "$SOURCE_REF_FILE" >/dev/null
     sudo chown root:root "$SOURCE_REF_FILE"
     sudo chmod 0644 "$SOURCE_REF_FILE"
     log "Unified FLASH UHID controller, evdev, joydev and pinned source reference are installed."
