@@ -273,6 +273,8 @@ public final class MainActivity extends Activity {
     }
 
     private void renderScreen() {
+        currentQuery = "";
+        listContainer = null;
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackgroundColor(BG);
@@ -395,7 +397,7 @@ public final class MainActivity extends Activity {
 
     private void renderApps(LinearLayout page) {
         page.addView(label("ALL APPS", 24, WHITE, true));
-        page.addView(label(catalog.size() + " launchable applications detected", 12, MUTED, false));
+        page.addView(label(catalog.size() + " launchable applications detected · long-press non-games to add them to Gaming Hub", 12, MUTED, false));
         EditText search = makeSearch("Search apps or package names...");
         page.addView(search);
         listContainer = new LinearLayout(this);
@@ -618,11 +620,16 @@ public final class MainActivity extends Activity {
 
         tile.setOnClickListener(view -> launchEntry(entry, gameMode));
         tile.setOnLongClickListener(view -> {
-            if (gameMode) {
-                manualGames = LauncherCatalog.togglePackage(manualGames, entry.packageName);
-                savePackageLists();
-                toast(manualGames.contains(entry.packageName) ? "Pinned to Gaming Hub" : "Removed manual game pin");
-                renderScreen();
+            if (gameMode || currentPage == Page.PAGE_APPS) {
+                if (entry.systemGameCategory) {
+                    toast("Android already classifies this app as a game.");
+                } else {
+                    manualGames = LauncherCatalog.togglePackage(manualGames, entry.packageName);
+                    savePackageLists();
+                    toast(manualGames.contains(entry.packageName)
+                            ? "Added to Gaming Hub" : "Removed from Gaming Hub");
+                    renderScreen();
+                }
             } else {
                 favorites = LauncherCatalog.togglePackage(favorites, entry.packageName);
                 savePackageLists();
