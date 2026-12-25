@@ -171,8 +171,8 @@ is_supported_system() {
 }
 apt_installed_package_list() {
   command -v dpkg-query >/dev/null 2>&1 || return 1
-  dpkg-query -W -f='\u0024{Package}\t\u0024{db:Status-Status}\n' 2>/dev/null |
-    awk -F '\t' '\u0024'\u00242 == "installed" { print \u0024'\u00241 }' |
+  dpkg-query -W -f='${Package}\t${db:Status-Status}\n' 2>/dev/null |
+    awk -F '\t' '$2 == "installed" { print $1 }' |
     LC_ALL=C sort -u
 }
 
@@ -985,7 +985,7 @@ remove_system_level_widget_artifacts() {
 
 apt_package_is_installed() {
   local package="$1"
-  dpkg-query -W -f='\u0024{db:Status-Status}\n' "$package" 2>/dev/null |
+  dpkg-query -W -f='${db:Status-Status}\n' "$package" 2>/dev/null |
     grep -Fxq 'installed'
 }
 
