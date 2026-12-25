@@ -253,6 +253,19 @@ def remove_native_desktop_integration(
         Path(home) if home is not None else None, environ
     )
     if not target.exists() and not target.is_symlink():
+        if backup.exists() or backup.is_symlink():
+            if backup.is_symlink() or not backup.is_file():
+                raise RuntimeError(f"Refusing to restore an invalid native desktop backup: {backup}.")
+            original = backup.read_bytes()
+            original_mode = backup.stat().st_mode & 0o777
+            _atomic_write(target, original, original_mode)
+            backup.unlink()
+            try:
+                backup.parent.rmdir()
+            except OSError:
+                pass
+            _refresh_desktop_database(target.parent)
+            return f"Recovered the original user GeForce NOW desktop entry from its saved backup at {target}."
         return "Native GeForce NOW automatic integration is not installed."
     if target.is_symlink():
         raise RuntimeError(f"Refusing to remove a symbolic link at {target}.")
