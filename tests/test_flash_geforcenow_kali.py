@@ -133,9 +133,9 @@ class SafeTuningTests(unittest.TestCase):
                  patch.object(app, "_privileged_iw") as privileged:
                 message = app.apply_wifi_low_latency()
 
-        privileged.assert_not_called()
-        self.assertIn("already disabled by FLASH", message)
-        self.assertEqual(__import__("json").loads(backup.read_text())["original_power_save"], "on")
+            privileged.assert_not_called()
+            self.assertIn("already disabled by FLASH", message)
+            self.assertEqual(__import__("json").loads(backup.read_text())["original_power_save"], "on")
 
     def test_wifi_tuning_reuses_backup_when_power_save_was_reenabled_manually(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -148,9 +148,9 @@ class SafeTuningTests(unittest.TestCase):
                  patch.object(app, "_privileged_iw", return_value=type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()) as privileged:
                 message = app.apply_wifi_low_latency()
 
-        privileged.assert_called_once_with(["dev", "wlan0", "set", "power_save", "off"])
-        self.assertIn("Disabled Wi-Fi power save", message)
-        self.assertEqual(__import__("json").loads(backup.read_text())["original_power_save"], "on")
+            privileged.assert_called_once_with(["dev", "wlan0", "set", "power_save", "off"])
+            self.assertIn("Disabled Wi-Fi power save", message)
+            self.assertEqual(__import__("json").loads(backup.read_text())["original_power_save"], "on")
 
     def test_freedesktop_runtime_metadata_is_parsed_from_nvidia_app_manifest(self):
         metadata = "[Application]\nruntime=org.freedesktop.Platform/x86_64/26.08\n"
