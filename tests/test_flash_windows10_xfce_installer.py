@@ -97,5 +97,23 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         self.assertIn("--proto '=https'", self.source)
 
 
+    def test_private_repository_download_uses_authenticated_contents_api(self):
+        for value in (
+            "https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main",
+            "${GH_TOKEN:-${GITHUB_TOKEN:-}}",
+            "gh auth token",
+            "Authorization: Bearer",
+            "application/vnd.github.raw+json",
+            "private repository",
+            "Contents: read",
+        ):
+            self.assertIn(value, self.source)
+
+        self.assertIn("download_profile()", self.source)
+        self.assertIn("Download failed: Windows 10 desktop profile", self.source)
+        self.assertIn("gh auth login", self.source)
+
+
+
 if __name__ == "__main__":
     unittest.main()
