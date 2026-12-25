@@ -3,12 +3,23 @@
 set -Eeuo pipefail
 
 RAW_BASE="${FLASH_GFN_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"
+RAW_BASE="${RAW_BASE%/}"
+FLASH_GFN_GAMEPAD_REF="${FLASH_GFN_GAMEPAD_REF:-${RAW_BASE##*/}}"
+case "$RAW_BASE" in
+    https://raw.githubusercontent.com/flashhez777/linux-tools/*) ;;
+    *) printf "[FLASH][ERROR] FLASH_GFN_RAW_BASE must use this repository over HTTPS.\\n" >&2; exit 2 ;;
+esac
+case "$FLASH_GFN_GAMEPAD_REF" in
+    ""|/*|*/../*|../*|*/..|*[!A-Za-z0-9._/-]*) printf "[FLASH][ERROR] Invalid FLASH_GFN_GAMEPAD_REF.\\n" >&2; exit 2 ;;
+esac
+export FLASH_GFN_RAW_BASE="$RAW_BASE" FLASH_GFN_GAMEPAD_REF
 APP_ID="com.nvidia.geforcenow"
 DATA_HOME="$HOME/.local/share"
 if printenv XDG_DATA_HOME >/dev/null 2>&1; then DATA_HOME="$(printenv XDG_DATA_HOME)"; fi
 APP_DIR="$DATA_HOME/flash-geforce-now-kali"
 APP_FILE="$APP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_FILE="$APP_DIR/install-flash-geforce-now-controller-bridge.sh"
+KERNEL_GAMEPAD_INSTALLER_FILE="$APP_DIR/install-flash-gfn-gamepad-kernel.sh"
 NATIVE_INTEGRATION_FILE="$APP_DIR/flash_gfn_native_integration.py"
 BRIDGE_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller-bridge.service"
 HID_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller.service"
@@ -83,25 +94,24 @@ Install as your normal desktop user (not with sudo):
 
 Options:
   --no-native       Install FLASH only; skip NVIDIA's native Flatpak.
-  --no-controller-bridge  Skip the unified FLASH kernel UHID controller service.
+  --no-controller-bridge  Skip the FLASH kernel gamepad DKMS driver and HID manager.
   --with-upscaling  Install optional Gamescope for explicitly requested FSR/NIS launches.
   --with-gamemode   Install optional Feral GameMode scheduling integration.
-  --uninstall       Remove the FLASH app, unified controller service, command and shortcuts.
+  --uninstall       Remove the FLASH app, kernel gamepad driver, legacy controller service, command and shortcuts.
   --remove-native   With --uninstall, also remove NVIDIA's user Flatpak and app data.
   --help            Show help.
 
-The installer creates a desktop shortcut, installs one unified controller service
-that creates real kernel HID devices through UHID by default, and installs NVIDIA's native Flatpak
-using NVIDIA's official Flatpak remote and letting Flatpak resolve the app's
-manifest-declared runtime dependencies. Download progress is streamed to the console.
-If the native app is present,
+The installer creates a desktop shortcut, installs the FLASH Xbox-compatible Linux
+input-core gamepad driver through DKMS by default, and installs NVIDIA's native
+Flatpak using NVIDIA's official Flatpak remote. The USB/HID manager identifies
+connected controllers and loads only allowlisted kernel drivers. Download progress
+is streamed to the console. If the native app is present,
 its own desktop-menu entry is routed through FLASH's reversible network tuning
 and direct native-client launch. Gamescope FSR/NIS is opt-in, not part of the
-default path. The original NVIDIA export is preserved; uninstall
-restores any prior user override. Native installation is verified after Flatpak reports success.
-The controller service exclusively grabs each supported physical gamepad and publishes one
-normalized virtual HID device to the OS and Chromium. It uses the kernel UHID transport,
-so matching kernel headers and a DKMS build are not required. Use --no-controller-bridge to skip it.
+default path. The original NVIDIA export is preserved; uninstall restores any
+prior user override. Native installation is verified after Flatpak reports success.
+The input-core driver exclusively grabs each supported physical gamepad and publishes
+a virtual Xbox 360-compatible Linux input device. Use --no-controller-bridge to skip it.
 The installer does not spoof location, rewrite DNS, or change routes.
 HELP
 }
