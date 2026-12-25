@@ -9,6 +9,7 @@ if printenv XDG_DATA_HOME >/dev/null 2>&1; then DATA_HOME="$(printenv XDG_DATA_H
 APP_DIR="$DATA_HOME/flash-geforce-now-kali"
 APP_FILE="$APP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_FILE="$APP_DIR/install-flash-geforce-now-controller-bridge.sh"
+KERNEL_GAMEPAD_INSTALLER_FILE="$APP_DIR/install-flash-gfn-gamepad-kernel.sh"
 NATIVE_INTEGRATION_FILE="$APP_DIR/flash_gfn_native_integration.py"
 BRIDGE_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller-bridge.service"
 BRIDGE_SYSTEM_INSTALL_DIR="/usr/local/lib/flash-geforce-now-kali"
@@ -41,7 +42,7 @@ Install as your normal desktop user (not with sudo):
 
 Options:
   --no-native       Install FLASH only; skip NVIDIA's native Flatpak.
-  --no-controller-bridge  Skip automatic controller bridge/dependency installation.
+  --no-controller-bridge  Skip automatic kernel gamepad driver/DKMS installation.
   --uninstall       Remove the FLASH app, controller bridge service, command and shortcuts.
   --remove-native   With --uninstall, also remove NVIDIA's user Flatpak and app data.
   --help            Show help.
@@ -85,6 +86,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     [ ! -L "$APP_DIR" ] || fail "Application directory is a symbolic link; refusing removal."
     [ ! -L "$BIN_FILE" ] || fail "Launcher is a symbolic link; refusing removal."
     [ ! -L "$NATIVE_INTEGRATION_FILE" ] || fail "Native integration helper is a symbolic link; refusing removal."
+    [ ! -L "$KERNEL_GAMEPAD_INSTALLER_FILE" ] || fail "Kernel gamepad installer is a symbolic link; refusing removal."
     [ ! -L "$MENU_FILE" ] || fail "Application entry is a symbolic link; refusing removal."
     [ ! -L "$DESKTOP_FILE" ] || fail "Desktop shortcut is a symbolic link; refusing removal."
     if [ -f "$MENU_FILE" ] && grep -Fq 'X-FLASH-GFN-Managed=true' "$MENU_FILE"; then rm -f -- "$MENU_FILE"; fi
@@ -94,12 +96,17 @@ if [ "$UNINSTALL" -eq 1 ]; then
         log "Restoring the original NVIDIA GeForce NOW application-menu entry."
         python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."
     fi
+    if [ -f "$KERNEL_GAMEPAD_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1' "$KERNEL_GAMEPAD_INSTALLER_FILE"; then
+        command -v sudo >/dev/null 2>&1 || fail "sudo is required to remove the FLASH kernel gamepad driver safely."
+        log "Removing the FLASH kernel gamepad driver and its DKMS registration."
+        sudo bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall || fail "Kernel gamepad driver removal failed; refusing to delete the installer and source files."
+    fi
     if [ -e "$BRIDGE_SERVICE_FILE" ] || [ -e "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]; then
         if [ -f "$BRIDGE_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_FILE"; then
-            log "Removing the FLASH controller bridge service."
-            bash "$BRIDGE_INSTALLER_FILE" --uninstall || warn "Could not fully remove the controller bridge service."
+            log "Removing the legacy FLASH userspace controller bridge service."
+            bash "$BRIDGE_INSTALLER_FILE" --uninstall || fail "Legacy controller bridge cleanup failed; refusing to remove its bundled uninstaller."
         else
-            warn "Controller bridge service exists but its bundled uninstaller is missing; remove it with the standalone controller bridge uninstaller."
+            warn "Legacy controller bridge service exists but its bundled uninstaller is missing; remove it using the standalone bridge installer."
         fi
     fi
     if [ -f "$APP_FILE" ] && grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$APP_FILE"; then rm -rf -- "$APP_DIR"; fi
@@ -147,21 +154,27 @@ TEMP_DIR="$(mktemp -d)"
 DOWNLOADED="$TEMP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_DOWNLOADED="$TEMP_DIR/install-flash-geforce-now-controller-bridge.sh"
 NATIVE_INTEGRATION_DOWNLOADED="$TEMP_DIR/flash_gfn_native_integration.py"
+KERNEL_GAMEPAD_INSTALLER_DOWNLOADED="$TEMP_DIR/install-flash-gfn-gamepad-kernel.sh"
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$RAW_BASE/flash-geforcenow-kali.py" -o "$DOWNLOADED"
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" -o "$BRIDGE_INSTALLER_DOWNLOADED"
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 "$RAW_BASE/flash_gfn_native_integration.py" -o "$NATIVE_INTEGRATION_DOWNLOADED"
+curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$RAW_BASE/install-flash-gfn-gamepad-kernel.sh" -o "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED"
 [ -s "$DOWNLOADED" ] || fail "Downloaded Python app is empty."
 [ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded optional controller bridge installer is empty."
 [ -s "$NATIVE_INTEGRATION_DOWNLOADED" ] || fail "Downloaded native GeForce NOW integration helper is empty."
+[ -s "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" ] || fail "Downloaded FLASH kernel gamepad installer is empty."
 grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$DOWNLOADED" || fail "Application identity marker missing."
 grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Controller bridge installer identity marker missing."
 grep -Fq '# FLASH_GFN_NATIVE_INTEGRATION_V1' "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Native integration helper identity marker missing."
+grep -Fq '# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1' "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" || fail "Kernel gamepad installer identity marker missing."
 python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Python syntax validation failed."
-bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Controller bridge installer syntax validation failed."
+bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Legacy controller bridge installer syntax validation failed."
+bash -n "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" || fail "Kernel gamepad installer syntax validation failed."
 install -d -m 0755 "$APP_DIR" "$BIN_DIR" "$APPS_DIR"
 install -m 0755 "$DOWNLOADED" "$APP_FILE"
 install -m 0644 "$NATIVE_INTEGRATION_DOWNLOADED" "$NATIVE_INTEGRATION_FILE"
 install -m 0755 "$BRIDGE_INSTALLER_DOWNLOADED" "$BRIDGE_INSTALLER_FILE"
+install -m 0755 "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" "$KERNEL_GAMEPAD_INSTALLER_FILE"
 printf '#!/usr/bin/env bash\nexec /usr/bin/python3 "%s" "$@"\n' "$APP_FILE" > "$BIN_FILE"
 chmod 0755 "$BIN_FILE"
 
@@ -191,17 +204,18 @@ log "Created desktop shortcut: $DESKTOP_FILE"
 log "Desktop shortcut launches the dedicated FLASH Chromium app profile, not the system default browser."
 
 if [ "$INSTALL_CONTROLLER_BRIDGE" -eq 1 ]; then
+    command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the FLASH kernel gamepad driver."
+    sudo -v || fail "Administrator authorization was not granted for the kernel gamepad driver."
     if systemctl is-active --quiet flash-geforce-now-controller-bridge.service 2>/dev/null; then
-        log "Controller compatibility bridge is already installed and active."
-    else
-        log "Optional controller compatibility bridge is bundled but not enabled; use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
-        log "Installing the controller bridge and all required dependencies as part of FLASH setup."
-        bash "$BRIDGE_INSTALLER_FILE" || fail "Controller bridge/dependency installation failed. The FLASH launcher files are installed; fix the reported error and rerun this installer."
-        systemctl is-active --quiet flash-geforce-now-controller-bridge.service || fail "Controller bridge installation returned but its systemd service is not active."
-        log "Controller bridge and dependencies are installed and active."
+        log "Stopping the legacy userspace controller bridge before enabling the kernel input driver."
+        bash "$BRIDGE_INSTALLER_FILE" --uninstall || fail "Legacy controller bridge could not be removed; refusing to run two competing input owners."
     fi
+    log "Installing the FLASH kernel gamepad driver with DKMS for the running kernel."
+    sudo bash "$KERNEL_GAMEPAD_INSTALLER_FILE" || fail "Kernel gamepad driver installation failed. Check matching kernel headers, DKMS build logs and Secure Boot signing."
+    grep -q '^flash_gfn_gamepad ' /proc/modules || fail "Kernel gamepad driver installer returned, but flash_gfn_gamepad is not loaded."
+    log "FLASH kernel gamepad driver is installed and loaded."
 else
-    log "Skipped automatic controller bridge installation because --no-controller-bridge was selected."
+    log "Skipped kernel gamepad driver installation because --no-controller-bridge was selected."
 fi
 
 if [ "$NO_NATIVE" -eq 0 ]; then
@@ -231,6 +245,6 @@ if [ "$NO_NATIVE" -eq 0 ] && command -v flatpak >/dev/null 2>&1 && flatpak info 
     fi
 fi
 
-log "Installation complete. Start from the FLASH GeForce NOW desktop shortcut."
+log "Installation complete. The FLASH kernel gamepad driver normalizes Xbox/PlayStation input for Chromium; Steam is not required."
 log "NVIDIA lists Ubuntu 24.04 LTS, not Kali, in its current Linux OS requirements; Kali support is best-effort."
 log "Run: $BIN_FILE"
