@@ -299,6 +299,34 @@ bash "$HOME/flash-android11-termux-tuner.sh" --auto
 
 The tuner performs Termux package maintenance and read-only device diagnostics without root. When root or an authorized Shizuku `rish` shell is already available, it can also apply reversible Android animation-scale settings after saving the original values. It does not exploit the device, self-grant root, bypass ADB pairing, silently unlock the bootloader, change CPU voltage/governors/thermal limits, disable Android packages, or delete user data. Use `--restore` to restore the saved animation values and `--adb-guide` for the supported ADB/Shizuku setup guidance.
 
+### Windows PC ADB edition — no Termux
+
+This edition runs from **Windows 10/11** and targets the **CUBOT Note 9 running Android 11 / API 30**. It uses Google's Android Debug Bridge (ADB); there is no Termux, Shizuku, Magisk or root requirement for the supported appearance changes.
+
+1. On the phone, enable **Developer options → USB debugging**. Keep the phone unlocked and accept the USB debugging RSA prompt for this PC.
+2. Connect the phone with a data-capable USB cable.
+3. Download both files into the same Windows folder:
+   - [PowerShell installer](https://github.com/flashhez777/linux-tools/blob/feature/win10-android-adb-cubot-note9-20261224/flash-win10-android11-cubot-note9.ps1)
+   - [Double-click launcher](https://github.com/flashhez777/linux-tools/blob/feature/win10-android-adb-cubot-note9-20261224/flash-win10-android11-cubot-note9.bat)
+4. Double-click `flash-win10-android11-cubot-note9.bat`. The script downloads Google's official Windows Platform-Tools if ADB is not already installed, verifies the connected model and Android API before changing anything, saves a first-run backup, and applies the supported profile.
+5. Confirm the wallpaper action on the phone. The script opens the Android wallpaper selection screen after copying a Windows 10-inspired image to Pictures.
+6. The script opens Square Home's Play Store listing. Install Square Home on the phone, return to the Windows terminal, and press Enter. The installer then requests it as the default Home app and verifies the result.
+
+Available commands from the same directory:
+
+```powershell
+.lash-win10-android11-cubot-note9.bat
+.lash-win10-android11-cubot-note9.bat -Mode Status
+.lash-win10-android11-cubot-note9.bat -Mode Launcher
+.lash-win10-android11-cubot-note9.bat -Mode Restore
+```
+
+The first-run backup is stored at `Documents\FLASH\Android11-Windows10\<serial>\first-run.json`. Restore returns backed-up Android animation/debug settings and the previous Home activity. The wallpaper is not backed up by Android's public ADB interface, so select the previous wallpaper manually to undo it.
+
+**Scope:** this applies Android's light-mode preference, disables the three framework animation scales, clears touch/pointer/key-press debug overlays, transfers the Windows 10 wallpaper, and configures a Windows 10 / Metro-style Home launcher. It does not replace Android's protected System UI: the status bar, notification shade/Quick Settings, Settings app, Recents, and lock-screen framework keep their CUBOT/AOSP implementation. Replacing those components requires a different system image/framework-level project; this ADB profile does not root, unlock the bootloader, or flash firmware.
+
+**Troubleshooting:** if ADB reports `unauthorized`, unlock the phone and accept the RSA prompt. If multiple devices are connected, use PowerShell with `-Serial <serial>` (the serial is shown by `adb devices -l`). If Windows blocks the downloaded batch file, use a local PowerShell window to run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\flash-win10-android11-cubot-note9.ps1`.
+
 ### Windows 10-style Android appearance
 
 Run this directly from **Termux**. The script generates a Windows 10-inspired PNG at the detected display resolution, then applies it to both the Home screen and Lock screen through Android's `WallpaperManager` using the official `termux-wallpaper` command:
