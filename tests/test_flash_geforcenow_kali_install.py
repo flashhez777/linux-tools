@@ -46,6 +46,8 @@ class InstallerContractTests(unittest.TestCase):
 
     def test_installer_propagates_the_same_pinned_ref_to_the_dkms_helper(self):
         self.assertIn('RAW_BASE="${FLASH_GFN_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
+        self.assertIn('RAW_REF="${RAW_BASE#https://raw.githubusercontent.com/flashhez777/linux-tools/}"', self.source)
+        self.assertIn("must exactly match the RAW_BASE revision", self.source)
         self.assertIn('FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF"', self.source)
         self.assertIn('FLASH_GFN_RAW_BASE="$RAW_BASE"', self.source)
         self.assertIn('sudo env FLASH_GFN_GAMEPAD_REF=', self.source)
