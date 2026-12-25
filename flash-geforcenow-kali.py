@@ -9,6 +9,7 @@ import os
 import queue
 import re
 import shutil
+import shlex
 import socket
 import subprocess
 import sys
@@ -48,8 +49,8 @@ QOS_UNINSTALLER_MARKER = "FLASH_QOS_SCHEDULER_UNINSTALLER_V1"
 CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-geforce-now-controller-bridge.sh"
 CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh"
 CONTROLLER_BRIDGE_INFO = (
-    "[FLASH][INFO] Optional controller compatibility bridge is bundled but not enabled; "
-    "use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
+    "[FLASH][INFO] Kernel controller mapper is not installed. "
+    "Use --install-controller-bridge to build the DKMS input driver for this kernel."
 )
 CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
 
@@ -366,6 +367,9 @@ def format_ultimate_features() -> str:
 
 def controller_bridge_install_command(uninstall: bool = False) -> str:
     suffix = " --uninstall" if uninstall else ""
+    local_installer = Path(__file__).with_name(CONTROLLER_BRIDGE_INSTALLER_NAME)
+    if local_installer.is_file() and not local_installer.is_symlink():
+        return "bash " + shlex.quote(str(local_installer)) + suffix
     return (
         "curl -fsSL --retry 3 "
         + CONTROLLER_BRIDGE_INSTALLER_URL
@@ -375,18 +379,22 @@ def controller_bridge_install_command(uninstall: bool = False) -> str:
 
 
 def controller_bridge_startup_message() -> str:
-    """Report the actual bridge state; retain the requested install hint when inactive."""
+    """Report the kernel mapper and its profile service without launching anything."""
+    module = Path("/sys/module/flash_gfn_input")
     systemctl = shutil.which("systemctl")
+    service_active = False
     if systemctl:
         try:
             status = run_command(
-                [systemctl, "is-active", "flash-geforce-now-controller-bridge.service"],
+                [systemctl, "is-active", "flash-gfn-input-profiles.service"],
                 timeout=5,
             )
-            if status.returncode == 0 and status.stdout.strip() == "active":
-                return "[FLASH][INFO] Controller compatibility bridge is installed and active."
+            service_active = status.returncode == 0 and status.stdout.strip() == "active"
         except (OSError, subprocess.SubprocessError):
             pass
+    if module.is_dir():
+        suffix = " Profile manager active." if service_active else " Profile manager is not active."
+        return "[FLASH][OK] Kernel-resident controller mapper is loaded." + suffix
     return CONTROLLER_BRIDGE_INFO
 
 
@@ -998,6 +1006,14 @@ def gamescope_upscale_prefix(
     ]
 
 
+def with_game_mode(command: list[str]) -> tuple[list[str], bool]:
+    """Wrap a game launch in Feral GameMode when the host provides it."""
+    executable = shutil.which("gamemoderun")
+    if not executable:
+        return list(command), False
+    return [executable, *command], True
+
+
 def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None = None) -> str:
     """Launch a dedicated Chromium app window with its own FLASH-only profile."""
     parsed = urlsplit(url)
@@ -1043,6 +1059,7 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None 
             "--",
             *command,
         ]
+    command, game_mode_enabled = with_game_mode(command)
     subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
@@ -1050,16 +1067,20 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None 
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+    performance_note = (
+        "Feral GameMode wrapper requested." if game_mode_enabled
+        else "Feral GameMode is unavailable; using the host's default scheduling policy."
+    )
     if upscaler_filter:
         return (
             f"Started FLASH Chromium inside Gamescope {upscaler_filter.upper()} upscaling. "
             f"The client renders at {render_width}x{render_height} and is scaled to {output_width}x{output_height}. "
-            "This is spatial GPU upscaling, not AI reconstruction; direct browser launch remains available."
+            f"{performance_note} This is spatial GPU upscaling, not AI reconstruction; direct browser launch remains available."
         )
     return (
         "Started FLASH Chromium in a dedicated app window with an isolated profile. "
         "Browser sync and extensions are disabled for this streaming profile; "
-        "Chromium's normal GPU, WebRTC, QUIC and video-decoder selection remains automatic."
+        f"{performance_note} Chromium's normal GPU, WebRTC, QUIC and video-decoder selection remains automatic."
     )
 
 
@@ -1078,10 +1099,36 @@ def launch_native(upscaler_filter: str | None = None) -> str:
     command = ["flatpak", "run", APP_ID]
     if upscaler_filter:
         command = [*gamescope_upscale_prefix(upscaler_filter), "--", *command]
+    command, game_mode_enabled = with_game_mode(command)
     subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    performance_note = (
+        "Feral GameMode wrapper requested." if game_mode_enabled
+        else "Feral GameMode is unavailable; using the host's default scheduling policy."
+    )
     if upscaler_filter:
-        return f"Started NVIDIA's official GeForce NOW Flatpak inside Gamescope {upscaler_filter.upper()} upscaling."
-    return "Started NVIDIA's official GeForce NOW Flatpak."
+        return f"Started NVIDIA's official GeForce NOW Flatpak inside Gamescope {upscaler_filter.upper()} upscaling. {performance_note}"
+    return f"Started NVIDIA's official GeForce NOW Flatpak. {performance_note}"
+
+
+def launch_flash_browser_optimized(upscaler_filter: str | None = None) -> str:
+    """Apply reversible network tuning and host GameMode before browser streaming."""
+    messages = ["FLASH automatic GeForce NOW browser launch"]
+    try:
+        messages.append(apply_network_optimizations())
+    except Exception as exc:
+        messages.append(f"Network optimization could not be fully applied; continuing with browser launch: {exc}")
+
+    try:
+        launch_message = launch_flash_browser(upscaler_filter=upscaler_filter)
+    except Exception as exc:
+        if upscaler_filter is None:
+            raise
+        messages.append(
+            f"Gamescope {upscaler_filter.upper()} was unavailable; retrying the browser without output upscaling: {exc}"
+        )
+        launch_message = launch_flash_browser()
+    messages.append(launch_message)
+    return "\n".join(messages)
 
 
 def launch_native_optimized(upscaler_filter: str = "fsr") -> str:
@@ -1109,13 +1156,61 @@ def launch_native_optimized(upscaler_filter: str = "fsr") -> str:
 
 def gamepad_tester_html() -> str:
     return r'''<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FLASH Gamepad Test</title>
-<style>body{background:#090d12;color:#e8eef5;font:16px system-ui;margin:2rem auto;max-width:900px;padding:0 1rem}h1{color:#76b900}section{border:1px solid #293744;border-radius:12px;padding:1rem;margin:1rem 0;background:#111923}.muted{color:#9baaba}.pad{font-family:monospace;white-space:pre-wrap;overflow-wrap:anywhere}.bar{height:8px;background:#263444;border-radius:10px;overflow:hidden}.fill{height:100%;background:#76b900;width:0}</style></head>
-<body><h1>FLASH // GAMEPAD DIAGNOSTICS</h1><p class="muted">Connect or wake your controller, then press any button. This page reads the browser Gamepad API only; it does not transmit controller data.</p><div id="status">Waiting for a controller…</div><div id="pads"></div>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FLASH Controller Profiles</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{background:#090d12;color:#e8eef5;font:15px system-ui;margin:1.5rem auto;max-width:1100px;padding:0 1rem}
+h1{color:#76b900;margin-bottom:.3rem}.muted{color:#9baaba}.pad{border:1px solid #293744;border-radius:12px;padding:1rem;margin:1rem 0;background:#111923}
+.meta{display:flex;gap:.5rem;flex-wrap:wrap}.pill{border:1px solid #425365;border-radius:999px;padding:.2rem .65rem;font-size:.85rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.5rem}.control{background:#0b131d;border:1px solid #263747;border-radius:8px;padding:.5rem}.control strong{display:block;font-size:.9rem}.track{height:8px;background:#263444;border-radius:10px;overflow:hidden;margin-top:.35rem}.fill{height:100%;width:0;background:#76b900}
+.axis{font-family:monospace;font-size:.9rem}.warning{color:#ffd27a}.good{color:#9ad47c}
+</style></head>
+<body><h1>FLASH // CONTROLLER PROFILE TEST</h1>
+<p class="muted">Test each controller through Chromium's real Gamepad API. FLASH normalizes Xbox 360, DualShock 4 and DualSense controls to one browser-standard Xbox-compatible layout. Nothing is sent to a remote server by this page.</p>
+<div id="status">Waiting for a browser-visible controller. Connect it, wake it, then press any button.</div>
+<div id="pads"></div>
 <script>
 const statusNode=document.getElementById('status'), padsNode=document.getElementById('pads');
-function render(){const pads=Array.from(navigator.getGamepads?navigator.getGamepads():[]).filter(Boolean);padsNode.replaceChildren();if(!pads.length){statusNode.textContent='No browser-visible gamepad yet. Press a button or reconnect the controller.';return;}statusNode.textContent=pads.length+' controller(s) visible to this browser.';for(const p of pads){const box=document.createElement('section');const title=document.createElement('h2');title.textContent=p.id||('Gamepad '+p.index);box.append(title);const meta=document.createElement('p');meta.className='muted';meta.textContent='Index '+p.index+' · '+p.buttons.length+' buttons · '+p.axes.length+' axes · '+(p.mapping||'standard mapping unavailable');box.append(meta);const detail=document.createElement('div');detail.className='pad';detail.textContent='Buttons: '+p.buttons.map((b,i)=>i+':'+(b.pressed?'DOWN':b.value.toFixed(2))).join(' | ')+'\\nAxes: '+p.axes.map((a,i)=>i+':'+a.toFixed(2)).join(' | ');box.append(detail);padsNode.append(box);}}
-window.addEventListener('gamepadconnected',e=>{statusNode.textContent='Connected: '+e.gamepad.id;render();});window.addEventListener('gamepaddisconnected',()=>render());setInterval(render,100);
+const buttonNames=['A / Cross (bottom)','B / Circle (right)','X / Square (left)','Y / Triangle (top)','LB / L1','RB / R1','LT / L2','RT / R2','Back / Share','Start / Options','Left stick click','Right stick click','D-pad up','D-pad down','D-pad left','D-pad right','Guide / PS'];
+const axisNames=['Left stick X','Left stick Y','Right stick X','Right stick Y'];
+function render(){
+ const pads=Array.from(navigator.getGamepads?navigator.getGamepads():[]).filter(Boolean);
+ padsNode.replaceChildren();
+ if(!pads.length){statusNode.textContent='No browser-visible gamepad yet. If Linux sees the controller but it is missing here, check the FLASH bridge service and udev permissions.';requestAnimationFrame(render);return;}
+ statusNode.textContent=pads.length+' controller(s) visible to Chromium.';
+ for(const p of pads){
+  const box=document.createElement('section');box.className='pad';
+  const title=document.createElement('h2');title.textContent=p.id||('Gamepad '+p.index);box.append(title);
+  const meta=document.createElement('div');meta.className='meta';
+  for(const item of ['Index '+p.index,p.buttons.length+' buttons',p.axes.length+' axes','Mapping: '+(p.mapping||'non-standard')]){
+   const pill=document.createElement('span');pill.className='pill';pill.textContent=item;meta.append(pill);
+  }
+  box.append(meta);
+  const mappingNote=document.createElement('p');
+  mappingNote.className=p.mapping==='standard'?'good':'warning';
+  mappingNote.textContent=p.mapping==='standard'
+   ?'Standard mapping confirmed: GeForce NOW can read the usual Xbox-style button positions.'
+   :'Chromium did not mark this device as standard. Check the bridge identity, browser permissions and mapping before launching a game.';
+  box.append(mappingNote);
+  const buttons=document.createElement('h3');buttons.textContent='Buttons';box.append(buttons);
+  const buttonGrid=document.createElement('div');buttonGrid.className='grid';
+  p.buttons.forEach((b,i)=>{
+   const cell=document.createElement('div');cell.className='control';
+   const label=document.createElement('strong');label.textContent=(buttonNames[i]||('Button '+i))+' · '+(b.pressed?'PRESSED':Number(b.value).toFixed(2));cell.append(label);
+   const track=document.createElement('div');track.className='track';const fill=document.createElement('div');fill.className='fill';fill.style.width=(Math.max(0,Math.min(1,b.value))*100).toFixed(1)+'%';track.append(fill);cell.append(track);buttonGrid.append(cell);
+  });
+  box.append(buttonGrid);
+  const axesTitle=document.createElement('h3');axesTitle.textContent='Sticks / axes';box.append(axesTitle);
+  const axes=document.createElement('div');axes.className='grid';
+  p.axes.forEach((v,i)=>{
+   const cell=document.createElement('div');cell.className='control axis';cell.textContent=(axisNames[i]||('Axis '+i))+': '+Number(v).toFixed(3);axes.append(cell);
+  });
+  box.append(axes);padsNode.append(box);
+ }
+ requestAnimationFrame(render);
+}
+window.addEventListener('gamepadconnected',e=>{statusNode.textContent='Connected: '+e.gamepad.id;});
+window.addEventListener('gamepaddisconnected',()=>{statusNode.textContent='Controller disconnected.';});
+requestAnimationFrame(render);
 </script></body></html>'''
 
 
@@ -1248,7 +1343,7 @@ class FlashApp:
             ("Restore original NVIDIA app-menu entry", lambda: self._background(remove_native_desktop_integration, "Restore native app menu")),
             ("Network diagnostics", lambda: self._background(lambda: format_network_report(network_diagnostics()), "Network test")),
             ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
-            ("Gamepad tester", self._launch_gamepad_test),
+            ("Controller profiles / browser input test", self._launch_gamepad_test),
             ("Ultimate streaming profiles", self._show_ultimate_profiles),
             ("Linux Ultimate feature matrix", lambda: self._write(format_ultimate_features())),
             ("Controller bridge setup", self._show_controller_bridge_instructions),
@@ -1304,10 +1399,13 @@ class FlashApp:
         self.root.after(120, self._drain_events)
 
     def _open_flash_browser(self, upscaler_filter: str | None = None) -> None:
-        try:
-            self._write("[OK] " + launch_flash_browser(upscaler_filter=upscaler_filter))
-        except Exception as exc:
-            self._write(f"[ERROR] FLASH browser: {exc}")
+        if upscaler_filter:
+            callback = lambda: launch_flash_browser_optimized(upscaler_filter)
+            label = f"GeForce NOW browser · {upscaler_filter.upper()} + Auto network + GameMode"
+        else:
+            callback = launch_flash_browser_optimized
+            label = "GeForce NOW browser · Auto network + GameMode"
+        self._background(callback, label)
 
     def _launch_native(self) -> None:
         self._background(
@@ -1331,9 +1429,15 @@ class FlashApp:
             self._background(lambda: run_qos_installer(uninstall=True), "QoS restore/removal")
 
     def _show_controller_bridge_instructions(self) -> None:
-        self._write("Controller bridge is optional. Run this command from a terminal to install the root-scoped evdev/uinput service:")
+        self._write("FLASH uses a dedicated DKMS kernel input driver. Xbox 360/xpad, DualShock 4, DualSense and DualSense Edge controls are mapped in the kernel to one standard Xbox-compatible virtual gamepad. Steam is not required.")
+        self._write("Install or repair the kernel module, per-controller profile manager and virtual-device udev ACL with:")
         self._write(controller_bridge_install_command())
-        self._write("The service exclusively grabs joystick-class devices and forwards them as virtual Xbox-compatible controllers. Remove it with:")
+        self._write("Detected devices and their unique profile IDs:")
+        self._write("/usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_input_profiles.py --list")
+        self._write("Per-controller keybinds, axis mappings and deadzones:")
+        self._write("sudoedit /etc/flash-geforce-now-controller-bridge/profiles.json")
+        self._write("The profile service applies changes live. The Gamepad API tester verifies the actual Chromium mapping.")
+        self._write("Remove the kernel mapper and restore native input ownership with:")
         self._write(controller_bridge_install_command(uninstall=True))
 
     def _launch_gamepad_test(self) -> None:
@@ -1368,8 +1472,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
     parser.add_argument("--gamepad-test", action="store_true", help="open the browser Gamepad API tester")
-    parser.add_argument("--install-controller-bridge", action="store_true", help="install the optional evdev/uinput bridge (run from a terminal)")
-    parser.add_argument("--remove-controller-bridge", action="store_true", help="disable and remove the optional evdev/uinput bridge")
+    parser.add_argument("--install-controller-bridge", action="store_true", help="build/install the FLASH kernel-native controller mapper with DKMS")
+    parser.add_argument("--remove-controller-bridge", action="store_true", help="uninstall the FLASH kernel-native controller mapper")
     parser.add_argument("--ultimate-profile", choices=tuple(ULTIMATE_STREAMING_PROFILES), help="print a bandwidth/eligibility preflight for an Ultimate streaming target")
     parser.add_argument("--ultimate-features", action="store_true", help="print the NVIDIA native Linux Ultimate feature and compatibility matrix")
     parser.add_argument("--install-qos-scheduler", action="store_true", help="install the optional FLASH adaptive CAKE/fq_codel system service")
@@ -1399,9 +1503,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.launch:
             print(launch_native_optimized())
         if args.web or args.browser:
-            print(launch_flash_browser(WEB_CLIENT_URL))
+            print(launch_flash_browser_optimized())
         if args.upscaled_browser:
-            print(launch_flash_browser(WEB_CLIENT_URL, args.upscaler or "fsr"))
+            print(launch_flash_browser_optimized(args.upscaler or "fsr"))
         if args.upscaled_native:
             print(launch_native_optimized(args.upscaler or "fsr"))
         if args.install_qos_scheduler or args.remove_qos_scheduler:

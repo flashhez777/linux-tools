@@ -12,7 +12,7 @@ curl -fsSL --retry 3 \
   | bash
 ~~~~
 
-The installer checks Kali/Debian-family dependencies, including a Chromium-family executable, requests administrator authorization for missing APT packages and for the controller bridge service, downloads and syntax-checks the launcher, creates a desktop shortcut and application-menu entry that start the dedicated FLASH Chromium window, installs/enables the controller bridge and its `python3-evdev`/`kmod` dependencies by default, then checks NVIDIA's published Flatpak runtime before any native-client installation. If NVIDIA's app still requires an EOL runtime, the native Flatpak is skipped and the FLASH browser/controller setup completes. Use `--no-controller-bridge` to skip controller service installation.
+The installer checks Kali/Debian-family dependencies, downloads and syntax-checks the launcher, creates a desktop shortcut and application-menu entry, and by default builds and installs the dedicated FLASH kernel input mapper through DKMS. It requires headers for the running kernel and preserves Secure Boot policy. If NVIDIA's published Flatpak still requires an EOL runtime, the native Flatpak is skipped while the FLASH browser and kernel controller driver remain available. Use `--no-controller-bridge` to skip the optional kernel input driver.
 
 For the NVIDIA Flatpak dependency, the installer adds Flathub and NVIDIA's official remote in the same **user** installation, then reads the NVIDIA app's published Flatpak metadata to discover its exact Freedesktop runtime branch. It calculates the branch's end-of-life date from the Freedesktop SDK's two-year support lifecycle and installs the declared runtime only while it is supported. Both runtime and application use `--user`; do not install one in system scope and the other in user scope.
 
@@ -70,8 +70,8 @@ flash-geforce-now-kali --remove-native-integration
 - Transparent native menu integration: clicking NVIDIA's own GeForce NOW app icon applies FLASH's reversible network tuning and Gamescope FSR first. The installer writes a managed per-user desktop override, disables D-Bus activation for that override so its command is honored, preserves the vendor Flatpak desktop export, and restores an existing user override on uninstall.
 - Dedicated FLASH Chromium browser window for https://play.geforcenow.com/mall/, using a private per-app profile under ~/.local/share/flash-geforce-now-kali/chromium-profile. It does not open the system default browser or share the user's normal browser cookies, extensions, or profile.
 - Gamepad discovery from Linux input devices and a loopback-only browser Gamepad API tester. NVIDIA explicitly lists Xbox and DualSense/DualShock 4 controllers; additional controllers may work depending on Linux kernel and browser support.
-- Linux evdev-to-uinput compatibility bridge for the case where a controller works in Linux but Chromium does not expose it through the Gamepad API. The main installer enables it by default and installs its Python/system dependencies; use the main installer's `--no-controller-bridge` option to skip it.
-- Automatic host-side optimization on the built-in native-client launch: FLASH applies its reversible Wi-Fi low-latency / adaptive CAKE-or-fq_codel tuning first, then wraps NVIDIA's native client in Gamescope FSR 1.0. If network authorization or tuning fails, launch continues with a warning; if Gamescope/FSR is unavailable, the client falls back to a normal native launch. The installer installs Gamescope when the configured APT repositories provide it.
+- Dedicated FLASH kernel input driver with Steam Input-style per-controller profiles: it detects Xbox 360/xpad, DualShock 4 and DualSense devices, remaps their controls in the kernel input event path, and exposes one standard Xbox 360-compatible virtual gamepad to Chromium. It does not require the Steam client, a Python evdev grabber or `/dev/uinput`; use `--no-controller-bridge` to skip DKMS installation.
+- Automatic host-side optimization on both native and FLASH Chromium launches: FLASH applies reversible Wi-Fi power-save tuning and ownership-checked adaptive CAKE/fq_codel QoS first, then requests Feral GameMode for the complete client/Gamescope process tree when installed. GameMode uses the host's configured policy; FLASH does not force a global governor, overclock, or GPU power limit. Native launches use Gamescope FSR by default, while browser FSR/NIS remains selectable. If network authorization or tuning fails, launch continues with a warning; if Gamescope/FSR is unavailable, the client falls back to a normal launch. The installer installs GameMode and Gamescope only when their packages are available from configured APT repositories.
 - Network diagnostics for gateway and public-reference ping, packet loss/jitter, Wi-Fi average signal/retries/failures, interface RX/TX errors and drops, qdisc drop/overlimit/backlog counters, negotiated link rates, NVIDIA web reachability and an opt-in bounded 8 MB throughput sample.
 - Reversible `--network-optimize` workflow, also run automatically before the built-in native-client launch: Wi-Fi power-save tuning (with a saved restore state) plus the existing ownership-checked adaptive CAKE/fq_codel scheduler. Active QoS is detected and not redundantly reinstalled. It does not guess a fixed WAN bitrate or replace a pre-existing custom qdisc.
 - Optional integration with FLASH's separate adaptive CAKE/fq_codel scheduler. The GUI/CLI can install it, show its status, or remove it and restore only its still-owned queue disciplines.
@@ -80,60 +80,115 @@ flash-geforce-now-kali --remove-native-integration
 
 
 
-## Controller recognition and browser compatibility
+## Controller recognition and kernel-side browser compatibility
 
-The normal Gamepad API tester reports only devices Chromium exposes to the page. A controller appearing in `/proc/bus/input/devices`, `/dev/input/event*`, `/dev/input/js*`, Steam or `evtest` does **not** prove that Chromium's `navigator.getGamepads()` layer can enumerate it. A Chromium Gamepad API issue reported in 2026 documents this exact Linux failure pattern: the gamepad works at OS level but is absent from Chromium and cloud-gaming pages.
+FLASH uses a dedicated Linux input-subsystem kernel module for gamepad compatibility. This is a Steam Input-style mapper implemented by FLASH itself; it does **not** call the Steam client, add a Steam Library shortcut, or rely on Steam's virtual controller.
 
-First connect/wake the controller before launching GeForce NOW, then run:
+The module matches supported physical gamepads, takes an exclusive input-core grab, applies their profile in the kernel event path, and publishes a virtual Microsoft Xbox 360-compatible device (\`045e:028e\`). Chromium reads that virtual device through the standard Linux input/Gamepad API path. The Python profile manager does not forward controller events; it only persists settings and writes the module's per-device sysfs attributes.
 
-~~~~bash
-flash-geforce-now-kali --gamepad-test
-~~~~
+### Installation, status and removal
 
-If Linux sees the controller but the browser tester remains empty, the FLASH controller bridge re-presents joystick-class evdev input as a virtual Xbox-compatible uinput gamepad. The main FLASH installer installs and enables it automatically. To install/retry the bridge separately:
+Install or repair the kernel module from the FLASH launcher:
 
 ~~~~bash
 flash-geforce-now-kali --install-controller-bridge
 ~~~~
 
-The bridge installer requests administrator authorization and installs `python3-evdev` plus `kmod` if missing, loads the kernel's `uinput` module, persists module loading across boots, and enables `flash-geforce-now-controller-bridge.service`. The bridge requires systemd and a kernel with `CONFIG_INPUT_UINPUT`. It does not add the account to the broad `input` group. Keyboard, mouse and touchpad collections are excluded. The main FLASH installer's `--no-controller-bridge` option skips automatic service installation.
+The installer installs the matching kernel headers where available, DKMS/build prerequisites, builds for the running kernel, and loads \`flash_gfn_input\`. It creates a root-owned profile manager service and a udev \`uaccess\` rule for the FLASH virtual gamepad only. It never adds the user to the broad \`input\` group, disables Secure Boot, relaxes module-signature enforcement or edits boot policy.
 
-### Canonical HID / XInput mapping and right-stick correction
-
-The bridge no longer copies arbitrary raw axis numbers directly. It classifies common Linux gamepad and legacy joystick event nodes, then builds a canonical virtual gamepad with independent `ABS_X/ABS_Y` and `ABS_RX/ABS_RY` stick pairs, two 0–255 trigger axes, D-pad hat axes, the standard face/shoulder/menu/thumb buttons, and additional legacy joystick buttons.
-
-Each physical axis is normalized using its own Linux `AbsInfo` minimum/maximum. This fixes controllers with ranges such as 0–255 or 0–1023, keeps stick centers at zero, and ensures the right stick remains mapped to RX/RY instead of being mistaken for triggers. A centered legacy Z/RZ pair is recognized as a possible second stick; non-centered Z/RZ and the Linux HAT1/GAS/BRAKE trigger layouts are treated as analog triggers. D-pad digital buttons and HAT0 axes are both retained when present. Input event frames are forwarded immediately and synchronized at the source `SYN_REPORT`; the worker waits on file-descriptor readiness rather than sleeping between events. The hot-plug scan interval is 0.5 seconds, but that interval does not delay an already-connected controller's input.
-
-The output follows the Linux gamepad specification and the XInput-shaped controller data model: four signed stick values and two analog triggers. Linux/browser Y polarity is deliberately preserved (negative is up, positive is down); a Linux `uinput` device is not a Windows XInput device, so applying Windows' Y sign convention inside this Linux layer would invert browser input. ViGEm/XOutput were research references only: ViGEmBus is archived/retired, and XOutput documents its ViGEm dependency as deprecated/unsupported. FLASH therefore uses Linux `uinput` rather than attempting to install a Windows kernel driver on Kali.
-
-Inspect the controller inventory and the exact mapping selected for each event node with:
+Check the kernel module, profile service and registered input handler:
 
 ~~~~bash
-sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_controller_bridge.py --list
-systemctl status flash-geforce-now-controller-bridge.service
-journalctl -u flash-geforce-now-controller-bridge.service -b
+bash ~/.local/share/flash-geforce-now-kali/install-flash-geforce-now-controller-bridge.sh --status
+bash ~/.local/share/flash-geforce-now-kali/install-flash-geforce-now-controller-bridge.sh --list
+systemctl status flash-gfn-input-profiles.service
+journalctl -k -b | grep -i flash_gfn_input
 ~~~~
 
-Some composite controllers expose buttons and axes as separate Linux event nodes. The service groups recognized nodes by their physical HID path (not by controller name alone), combines their capabilities, and exposes one aggregate virtual gamepad. Nodes without a physical path remain separate rather than risking accidental merging of two controllers with the same model/name. Vendor-specific HID layouts with undocumented controls, force-feedback/rumble, gyro sensors, touch surfaces, or proprietary calibration still need device-specific work. This bridge broadens generic gamepad compatibility but cannot promise every auxiliary feature on every controller without a hardware test.
-
-**Input ownership:** while the bridge is active, it takes an exclusive grab on each selected physical event node and forwards its gamepad controls to the virtual Xbox-compatible device. This avoids duplicate physical/virtual input reaching a game, but other local applications will see the virtual device instead of that grabbed physical node. Stop and remove the bridge with:
+Remove the kernel mapper while retaining the saved profile JSON:
 
 ~~~~bash
 flash-geforce-now-kali --remove-controller-bridge
 ~~~~
 
-This is a compatibility workaround, not a universal controller mapper. It preserves Linux EV_KEY and EV_ABS codes and exposes a Microsoft Xbox 360-compatible VID/PID to Chromium. Controllers whose kernel driver uses unusual/non-standard axis or button layouts may still need a device-specific mapping. Disconnecting/reconnecting is handled by the service's hot-plug scan. Inspect service activity with `systemctl status flash-geforce-now-controller-bridge.service` and logs with `journalctl -u flash-geforce-now-controller-bridge.service -b`.
+The installer requires headers for the exact running kernel. If DKMS fails, or the kernel rejects the unsigned module under Secure Boot, it reports the blocker. Enroll a trusted DKMS signing key using the distribution's supported MOK process; FLASH does not disable Secure Boot as a workaround.
+
+### Automatic controller-family profiles
+
+| Physical controller | Detected profile | Browser-facing layout |
+|---|---|---|
+| Xbox 360 / Xbox-compatible \`xpad\` | \`xbox360\` | Standard Xbox face positions, shoulders, analog triggers, both sticks and D-pad |
+| DualShock 4 (USB/Bluetooth) | \`dualshock4\` | Cross, Circle, Square and Triangle mapped by physical position |
+| DualSense | \`dualsense\` | Cross, Circle, Square and Triangle mapped by physical position |
+| DualSense Edge | \`dualsense-edge\` | Same standard positions with its own profile identity |
+| Other supported Linux gamepads | \`generic\` | Capability-based fallback mapping |
+
+The module identifies Sony products by USB vendor/product IDs and known Xbox 360-compatible products or the \`xpad\`-reported name. Its face-button conversion follows the Linux drivers: \`xpad\` emits physical Xbox X/Y using legacy \`BTN_X\`/\`BTN_Y\` aliases (\`BTN_NORTH\`/\`BTN_WEST\`), so FLASH swaps those two codes when creating the spatial Xbox-compatible virtual pad. The Linux \`hid-playstation\` driver already emits Square as \`BTN_WEST\` and Triangle as \`BTN_NORTH\`, so DualShock 4/DualSense positions pass through unchanged. It creates a separate virtual gamepad for each accepted physical gamepad. Each virtual device reports the canonical Xbox-compatible VID/PID and standard browser-facing buttons/axes. Device identity is exposed as a 16-character profile ID; the device serial itself is not printed.
+
+The event callback does only bounded mapping and reporting while in the kernel input event path. It does not sleep, launch a process or call back into Python. Kernel input handlers are called from input-core event processing under the source device's event lock, so their callback must remain atomic; \`input_grab_device()\` is the supported exclusive-ownership mechanism. See the [Linux input subsystem documentation](https://docs.kernel.org/input/input.html) and [input programming API](https://docs.kernel.org/driver-api/input.html).
+
+### Per-controller keybinds and calibration
+
+The persistent configuration is:
+
+\`/etc/flash-geforce-now-controller-bridge/profiles.json\`
+
+List the live virtual devices and their profile IDs:
+
+~~~~bash
+/usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_input_profiles.py --list
+~~~~
+
+Example configuration:
+
+~~~~json
+{
+  "version": 1,
+  "controllers": {
+    "0123456789abcdef": {
+      "deadzone": 0.12,
+      "button_map": {
+        "304": 305,
+        "305": 304
+      },
+      "axis_map": {},
+      "invert_axes": [1]
+    }
+  }
+}
+~~~~
+
+The example swaps two Linux button codes for just the controller with profile ID \`0123456789abcdef\`, sets a 12% stick deadzone and inverts source axis 1. Button and axis codes are decimal Linux input event codes. \`axis_map\` remaps a source absolute axis to a canonical output axis, while \`invert_axes\` reverses selected source axes. The helper validates the JSON and writes only the module's allow-listed sysfs attributes. The profile service watches for hot-plug and configuration changes, so settings are applied when the virtual device appears. Removing a controller's JSON entry returns that device to its family defaults.
+
+The profile file is root-managed because the profile service runs as root. Do not write directly to kernel sysfs attributes; edit the JSON file instead. Existing profile entries are preserved across installer upgrades and module removal.
+
+### Browser and GeForce NOW verification
+
+Open the browser Gamepad API tester:
+
+~~~~bash
+flash-geforce-now-kali --gamepad-test
+~~~~
+
+Connect or wake the controller before starting the FLASH browser. The tester reads Chromium's actual \`navigator.getGamepads()\` result. Confirm that the virtual pad appears with \`Mapping: standard\`, then test face buttons, L1/R1, both analog triggers, both sticks, stick clicks, Start/Options, Back/Share and every D-pad direction before launching a game.
+
+The bridge does not turn buttons into keyboard presses. GeForce NOW's browser client consumes the browser Gamepad API. A controller visible in Linux but absent in Chromium indicates a kernel-module, permissions, udev or browser enumeration problem; a controller visible in the tester but not accepted by a particular game may be a GeForce NOW browser-client or game-specific limitation.
+
+### Scope and limitations
+
+The kernel mapper currently targets standard gamepad buttons, two sticks, two analog triggers and D-pad. It does not yet emulate every Valve Steam Input action layer, chord, radial/touch menu, gyro-to-mouse behavior, touch surface, rumble/force-feedback effect, adaptive trigger effect, or proprietary calibration feature. Those require additional per-device feature work and hardware validation. No physical Xbox 360, DS4 or DualSense device test has been performed in this build environment; supported-family detection and event mapping are validated through code-level fixtures and kernel build CI only.
+
+**Input ownership:** while the module is active, it grabs supported physical gamepad input and exposes the FLASH virtual device to applications. Other local applications may not receive events from the original physical device. Unloading the module releases the grabs and removes the virtual devices. Do not run the old userspace \`flash-geforce-now-controller-bridge.service\` alongside the kernel module.
 
 To verify where the fault sits:
-- If no controller appears in the Linux inventory, troubleshoot USB/Bluetooth pairing, kernel driver and firmware first.
-- If Linux sees it but the standalone browser Gamepad tester does not, test the bridge and reload the FLASH browser.
-- If the Gamepad tester sees buttons/axes but GeForce NOW does not, the remaining issue is in NVIDIA's browser client/platform compatibility or game support; a local uinput bridge cannot alter NVIDIA's service code.
-
-The bridge is a root-owned input-forwarding service with no network access. The main installer enables it by default at the user's request. While it is active it exclusively grabs supported physical gamepads, so other local applications receive the virtual device instead. To stop and disable it without removing the files, run `sudo systemctl disable --now flash-geforce-now-controller-bridge.service`; the next FLASH setup run re-enables it. The FLASH application uninstaller also removes the bridge service and its installed helper, but leaves shared Debian packages such as `python3-evdev` and `kmod` installed.
+- If the physical gamepad is absent from Linux input inventory, investigate pairing, USB/Bluetooth transport and the kernel's native HID driver first.
+- If Linux sees the physical device but the FLASH virtual device is absent, inspect \`flash_gfn_input\` load logs and DKMS/module-signature errors.
+- If the virtual device exists but Chromium's Gamepad tester does not show it, inspect the udev active-seat ACL and browser permissions.
+- If Chromium reports standard buttons/axes but a particular GeForce NOW game ignores them, the remaining issue may be in NVIDIA's browser client or that game's controller support.
 
 ## Network tuning limits
 
-The FLASH Chromium instance uses a clean, isolated profile with browser sync and extensions disabled to avoid unrelated profile activity. Chromium retains its normal platform GPU, video-decoder, WebRTC and QUIC selection; the launcher does not force unverified codec or GPU flags. FLASH does not rewrite DNS, routes, MTU, TCP sysctls, congestion-control settings, firewall policy, or arbitrary queue disciplines.
+The FLASH Chromium instance uses a clean, isolated profile with browser sync and extensions disabled to avoid unrelated profile activity. Chromium retains its normal platform GPU, video-decoder, WebRTC and QUIC selection; the launcher does not force unverified codec or GPU flags. The default browser launch now runs the same reversible Wi-Fi/QoS optimization pipeline as the native client. When available, `gamemoderun` wraps the host-side launch command (Gamescope for upscaled sessions, or the browser/Flatpak command directly otherwise) to request the host's configured GameMode policy. Host-wide CPU/GPU policy applies for the wrapper session; per-process tuning inside NVIDIA's Flatpak depends on whether that application requests the GameMode portal. FLASH does not inject code into NVIDIA's proprietary application or grant unverified Flatpak permissions. Without GameMode, the client launches normally. FLASH does not rewrite DNS, routes, MTU, TCP sysctls, congestion-control settings, firewall policy, or arbitrary queue disciplines.
 
 When the NVIDIA native Flatpak is installed, the normal **GeForce NOW** app-menu entry is routed through FLASH automatically; there is no separate network or upscaler command to run. The same pipeline is available from the built-in FLASH window's **Launch NVIDIA native app · Auto network + FSR** action. Network tuning runs before the client starts. The first QoS install or Wi-Fi change may request PolicyKit authorization. To inspect or undo the menu integration:
 
@@ -179,6 +234,10 @@ The default **Launch NVIDIA native app · Auto network + FSR** action applies th
 After tuning, FLASH starts the NVIDIA client under Gamescope FSR 1.0. If local tuning is unavailable or authorization is declined, the client still starts and the status pane records the reason. If Gamescope, the display mode, or FSR startup fails, FLASH retries the native client without Gamescope. Restore the host-side network changes using the restore controls or the maintenance commands above.
 
 This integration is implemented by FLASH around the official client. It does **not** inject code into NVIDIA's proprietary application, rewrite its private configuration, force an encoded bitrate, or alter NVIDIA account/server settings. Keep the NVIDIA client's **Max bit rate** on Auto and choose its own network-adaptation mode there. FSR is local spatial output upscaling; it does not improve the encoded stream bitrate or repair loss outside the local network.
+
+### Host performance policy
+
+The main installer adds the optional `gamemode` package when it is published by the configured APT repositories. GeForce NOW launches use `gamemoderun` automatically when present. For Gamescope launches, the wrapper is around the host-side compositor command; for direct launches it wraps Chromium or the Flatpak command. GameMode can request CPU governor, I/O priority, process niceness, scheduler and GPU performance policies, depending on host configuration and hardware. Per-process optimization of the application inside NVIDIA's Flatpak additionally depends on that app using the GameMode portal; FLASH does not assume or force this. FLASH does not apply a permanent global governor, change GPU clocks, disable thermal safeguards or overclock. If GameMode is absent or unavailable, the command still launches through the normal host scheduler. Check availability with `command -v gamemoderun` and inspect the GameMode daemon using `gamemoded -t` where supported.
 
 ### Dynamic upscaling and image-quality limits
 
