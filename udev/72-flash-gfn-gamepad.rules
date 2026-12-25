@@ -1,0 +1,3 @@
+# FLASH_GFN_GAMEPAD_UDEV_V1
+# Apply only the matching root-managed profile when a FLASH virtual gamepad appears.
+SUBSYSTEM=="input", KERNEL=="input[0-9]*", ATTR{name}=="FLASH Steam Input Compatible Xbox 360 Gamepad", RUN+="/usr/bin/python3 /usr/local/lib/flash-geforce-now-gamepad/flash_gfn_gamepad_profiles.py --apply-device /sys%p"
