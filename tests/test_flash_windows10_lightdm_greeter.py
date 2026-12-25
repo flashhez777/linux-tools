@@ -186,7 +186,7 @@ class Windows10LightDMGreeterTests(unittest.TestCase):
         link.symlink_to("/lib/systemd/system/gdm3.service")
         result = self._run("install")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("not the selected display manager", result.stderr)
+        self.assertIn("does not select LightDM", result.stderr)
         self.assertEqual(self.config.read_text(encoding="utf-8"), self.original_config)
         self.assertFalse((self.system / "var/lib/flash-windows10-lightdm-greeter").exists())
 
