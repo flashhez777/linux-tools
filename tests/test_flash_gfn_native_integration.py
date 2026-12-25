@@ -111,6 +111,24 @@ class NativeDesktopIntegrationTests(unittest.TestCase):
         self.assertFalse(self.target_file.exists())
         self.assertTrue(self.vendor_file.exists())
 
+    def test_removal_restores_saved_user_entry_even_if_managed_override_was_deleted(self):
+        original = (
+            "[Desktop Entry]\\n"
+            "Type=Application\\n"
+            "Name=My GeForce NOW shortcut\\n"
+            "Exec=/usr/bin/flatpak run com.nvidia.geforcenow\\n"
+        )
+        self.backup_file.parent.mkdir(parents=True)
+        self.backup_file.write_text(original, encoding="utf-8")
+        self.backup_file.chmod(0o640)
+
+        result = integration.remove_native_desktop_integration(home=self.home, environ=self.environ)
+
+        self.assertIn("restored", result.lower())
+        self.assertEqual(self.target_file.read_text(encoding="utf-8"), original)
+        self.assertEqual(self.target_file.stat().st_mode & 0o777, 0o640)
+        self.assertFalse(self.backup_file.exists())
+
     def test_install_is_idempotent_and_does_not_replace_the_original_backup(self):
         self.write_vendor_entry()
         self.install()
