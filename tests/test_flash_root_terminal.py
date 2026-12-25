@@ -79,8 +79,8 @@ class UniversalRootTerminalTests(unittest.TestCase):
         self.assertNotIn("xfce4-terminal is not installed", self.cli)
 
     def test_cli_has_reversible_install_status_uninstall_and_user_shell_actions(self):
-        for action in ('"install"', '"status"', '"uninstall"', '"user-shell"'):
-            self.assertIn(f'sub.add_parser({action}', self.cli)
+        for action in ('("install", install,', '("status", status,', '("uninstall", uninstall,', '("user-shell", user_shell,'):
+            self.assertIn(action, self.cli)
         self.assertIn("original_shell", self.cli)
         self.assertIn("SUDO_UID", self.cli)
 
