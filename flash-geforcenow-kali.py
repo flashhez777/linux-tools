@@ -866,13 +866,14 @@ def install_official_client(as_of: date | None = None) -> str:
     check_date = as_of or date.today()
     eol_date = freedesktop_runtime_eol_date(runtime_branch)
     if check_date >= eol_date:
-        return (
+        skip_message = (
             f"Native NVIDIA Flatpak skipped: NVIDIA's published app currently requires "
             f"{runtime_ref}, which reached end of life on {eol_date.isoformat()}. "
             "FLASH will not install or force an unsupported runtime. The dedicated "
             "FLASH Chromium launcher remains available. Re-run the installer after "
             "NVIDIA republishes GeForce NOW against a supported Freedesktop branch."
         )
+        return skip_message + "\n" + configure_native_menu_integration()
 
     runtime_command = [
         "flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update",
