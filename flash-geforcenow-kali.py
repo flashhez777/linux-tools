@@ -490,7 +490,7 @@ def controller_kernel_sync_status(
         if absent_handlers:
             details.append("handler(s): " + ", ".join(absent_handlers))
         if not kernel_driver_loaded and not uhid_available:
-            details.append("neither the FLASH kernel gamepad module nor /dev/uhid is available")
+            details.append("uhid (/dev/uhid) and the FLASH kernel gamepad module are both unavailable")
         return (
             "[FLASH][WARN] Linux HID kernel manager is not ready"
             + (": " + "; ".join(details) if details else ".")
