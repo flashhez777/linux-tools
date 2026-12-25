@@ -207,7 +207,7 @@ def install_autostart(dpi: int = DEFAULT_DPI) -> list[str]:
         "Type=Application\n"
         "Version=1.0\n"
         "Name=FLASH Display DPI Override\n"
-        "Comment=Disable HiDPI scaling and enforce 96 DPI after desktop login\n"
+        f"Comment=Disable HiDPI scaling and enforce {validate_dpi(dpi)} DPI after desktop login\n"
         f"Exec={desktop_exec_escape(str(AUTOSTART_WRAPPER))}\n"
         "Terminal=false\n"
         "NoDisplay=true\n"
@@ -465,6 +465,9 @@ def kscreen_outputs() -> list[dict[str, Any]]:
 
 
 def apply_kscreen(state: dict[str, Any]) -> list[str]:
+    session_name = f"{os.environ.get('XDG_CURRENT_DESKTOP', '')} {os.environ.get('DESKTOP_SESSION', '')}".lower()
+    if "kde" not in session_name and "plasma" not in session_name:
+        return []
     executable = shutil.which("kscreen-doctor")
     if not executable:
         return []
