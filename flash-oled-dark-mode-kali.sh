@@ -5773,7 +5773,7 @@ install_kali_xfwm_control_panel() {
     warn "The downloaded Xfwm4 control panel does not match the Arch/Kali/Mint OLED release."
     return 0
   fi
-  if ! python3 -m py_compile "$downloaded"; then
+  if ! python3 -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$downloaded"; then
     rm -f -- "$downloaded"
     warn "The downloaded Xfwm4 control panel failed Python syntax validation."
     return 0
@@ -5781,7 +5781,7 @@ install_kali_xfwm_control_panel() {
   install -m 0600 "$downloaded" "$app"
   rm -f -- "$downloaded"
 
-  launcher_tmp="$launcher.flash-new.$"
+  launcher_tmp="$launcher.flash-new.$BASHPID"
   [[ ! -e "$launcher_tmp" && ! -L "$launcher_tmp" ]] || {
     warn "Refusing to overwrite an existing Xfwm4 launcher staging path."
     return 0
