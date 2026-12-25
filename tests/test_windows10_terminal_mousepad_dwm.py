@@ -5,7 +5,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = (ROOT / "flash-windows10-light-oled-legacy.sh").read_text(encoding="utf-8")
-DWM_APP = (ROOT / "apps/flash_dwm.py").read_text(encoding="utf-8")
+DWM_APP = (ROOT / "apps/flash_dwm_windows10_legacy.py").read_text(encoding="utf-8")
 
 
 class Windows10TerminalMousepadDwmTests(unittest.TestCase):
