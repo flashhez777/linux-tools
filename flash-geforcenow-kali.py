@@ -378,20 +378,78 @@ def controller_bridge_install_command(uninstall: bool = False) -> str:
     )
 
 
+def parse_flash_virtual_gamepads(contents: str) -> list[dict[str, list[str] | str]]:
+    """Find FLASH-owned virtual HID devices and their kernel input handlers."""
+    found: list[dict[str, list[str] | str]] = []
+    for block in re.split(r"\n\s*\n", contents):
+        name_match = re.search(r'^N:\s*Name="([^"]*)"\s*$', block, re.MULTILINE)
+        if not name_match or name_match.group(1) != "FLASH GeForce NOW HID Controller":
+            continue
+        handlers_match = re.search(r"^H:\s*Handlers=(.*)$", block, re.MULTILINE)
+        handlers = handlers_match.group(1).split() if handlers_match else []
+        found.append({
+            "name": name_match.group(1),
+            "event_nodes": [node for node in handlers if re.fullmatch(r"event\d+", node)],
+            "js_nodes": [node for node in handlers if re.fullmatch(r"js\d+", node)],
+        })
+    return found
+
+
 def controller_bridge_startup_message() -> str:
-    """Report the single UHID-backed controller owner without starting it."""
+    """Verify service state, virtual kernel publication and active-seat device access."""
     systemctl = shutil.which("systemctl")
-    if systemctl:
-        try:
-            status = run_command(
-                [systemctl, "is-active", "flash-geforce-now-controller.service"],
-                timeout=5,
-            )
-            if status.returncode == 0 and status.stdout.strip() == "active":
-                return "[FLASH][OK] Unified UHID controller service is active; OS and GeForce NOW share the virtual HID devices."
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return CONTROLLER_BRIDGE_INFO
+    if not systemctl:
+        return CONTROLLER_BRIDGE_INFO
+    try:
+        status = run_command(
+            [systemctl, "is-active", "flash-geforce-now-controller.service"],
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return CONTROLLER_BRIDGE_INFO
+    if status.returncode != 0 or status.stdout.strip() != "active":
+        return CONTROLLER_BRIDGE_INFO
+    try:
+        devices = Path("/proc/bus/input/devices").read_text(encoding="utf-8")
+    except OSError as exc:
+        return (
+            "[FLASH][WARN] UHID service is active, but Linux input enumeration could not be read: "
+            f"{exc}. Check journalctl -u flash-geforce-now-controller.service."
+        )
+    gamepads = parse_flash_virtual_gamepads(devices)
+    if not gamepads:
+        return (
+            "[FLASH][WARN] UHID service is active, but no FLASH virtual gamepad is published yet. "
+            "Connect or wake the controller; then inspect journalctl -u flash-geforce-now-controller.service."
+        )
+    missing_joydev = []
+    unreadable = []
+    for gamepad in gamepads:
+        event_nodes = gamepad["event_nodes"]
+        js_nodes = gamepad["js_nodes"]
+        if not js_nodes:
+            missing_joydev.append(str(gamepad["name"]))
+        for node in [*event_nodes, *js_nodes]:
+            device_path = Path("/dev/input") / node
+            if not os.access(device_path, os.R_OK):
+                unreadable.append(str(device_path))
+    if missing_joydev:
+        return (
+            "[FLASH][WARN] Virtual HID exists, but joydev did not publish a joystick node for "
+            + ", ".join(missing_joydev)
+            + ". Check CONFIG_INPUT_JOYDEV and /proc/bus/input/handlers."
+        )
+    if unreadable:
+        return (
+            "[FLASH][WARN] Virtual gamepad node(s) are not readable by this desktop session: "
+            + ", ".join(unreadable)
+            + ". Reload the FLASH udev rules, reconnect the controller, and sign in through the local desktop seat."
+        )
+    return (
+        f"[FLASH][OK] UHID service active; {len(gamepads)} virtual controller(s) are published "
+        "through readable evdev and joydev nodes. Host Chromium can use the seat ACL; "
+        "FLASH's native GeForce NOW Flatpak launch is granted only --device=input."
+    )
 
 
 def run_qos_installer(uninstall: bool = False) -> str:
@@ -1085,6 +1143,52 @@ def open_flash_page(url: str) -> str:
     return launch_flash_browser(url)
 
 
+FLATPAK_INPUT_PERMISSION_MIN_VERSION = (1, 15, 6)
+
+
+def parse_flatpak_version(output: str) -> tuple[int, int, int] | None:
+    """Extract Flatpak's semantic version from its --version output."""
+    match = re.search(r"\bFlatpak\s+(\d+)\.(\d+)\.(\d+)", output, re.IGNORECASE)
+    if not match:
+        match = re.search(r"\b(\d+)\.(\d+)\.(\d+)", output)
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+def build_native_flatpak_command(
+    flatpak_executable: str,
+    version_output: str,
+    app_id: str = APP_ID,
+) -> list[str]:
+    """Build the native launch with only Flatpak's /dev/input device permission."""
+    version = parse_flatpak_version(version_output)
+    if version is None:
+        raise RuntimeError(
+            "Could not determine the installed Flatpak version; controller-safe native launch was not attempted."
+        )
+    if version < FLATPAK_INPUT_PERMISSION_MIN_VERSION:
+        minimum = ".".join(str(part) for part in FLATPAK_INPUT_PERMISSION_MIN_VERSION)
+        raise RuntimeError(
+            f"Flatpak {version[0]}.{version[1]}.{version[2]} is too old for --device=input. "
+            f"Update Flatpak to {minimum} or newer; FLASH will not use the broader --device=all permission."
+        )
+    return [flatpak_executable, "run", "--device=input", app_id]
+
+
+def native_flatpak_command() -> list[str]:
+    """Resolve Flatpak and require support for the narrow game-controller permission."""
+    executable = shutil.which("flatpak")
+    if not executable:
+        raise RuntimeError("The Flatpak executable is not available in PATH.")
+    version_result = run_command([executable, "--version"], timeout=5)
+    if version_result.returncode != 0:
+        detail = (version_result.stderr or version_result.stdout).strip()
+        raise RuntimeError(f"Could not query Flatpak version: {detail or 'flatpak --version failed'}.")
+    return build_native_flatpak_command(
+        executable,
+        version_result.stdout or version_result.stderr,
+    )
+
+
 def launch_native(upscaler_filter: str | None = None) -> str:
     if not flatpak_installed():
         if upscaler_filter is None:
@@ -1092,7 +1196,7 @@ def launch_native(upscaler_filter: str | None = None) -> str:
         else:
             fallback = launch_flash_browser(WEB_CLIENT_URL, upscaler_filter)
         return "The NVIDIA native app is not installed; " + fallback
-    command = ["flatpak", "run", APP_ID]
+    command = native_flatpak_command()
     if upscaler_filter:
         command = [*gamescope_upscale_prefix(upscaler_filter), "--", *command]
     command, game_mode_enabled = with_game_mode(command)
@@ -1425,14 +1529,14 @@ class FlashApp:
             self._background(lambda: run_qos_installer(uninstall=True), "QoS restore/removal")
 
     def _show_controller_bridge_instructions(self) -> None:
-        self._write("FLASH uses one controller service backed by the Linux UHID kernel transport. It exclusively owns each physical gamepad and publishes a real kernel HID device to the OS, Chromium and GeForce NOW. Xbox, DualShock 4, DualSense and DualSense Edge layouts are normalized to one Xbox-compatible report. Steam and DKMS headers are not required.")
+        self._write("FLASH uses one root-owned UHID service: physical evdev -> /dev/uhid -> Linux HID -> evdev/joydev. The virtual gamepad is exposed to the active desktop seat by udev ACLs; Chromium uses the host joydev path. The native GeForce NOW Flatpak is launched with the narrow --device=input permission so its sandbox can access /dev/input. Xbox, DualShock 4, DualSense and DualSense Edge layouts are normalized to an Xbox-compatible report. No custom DKMS module or matching kernel headers are required.")
         self._write("Install or repair the unified controller HID service and virtual-device udev ACL with:")
         self._write(controller_bridge_install_command())
         self._write("Detected devices and their unique profile IDs:")
         self._write("sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_hid_service.py --list")
         self._write("Per-controller keybinds, axis mappings and deadzones:")
         self._write("sudoedit /etc/flash-geforce-now-controller-bridge/profiles.json")
-        self._write("The single HID service reloads profiles live, replays current controller state after every remap and releases physical devices cleanly on stop. The UHID output-report channel is present, but standard Linux EV_FF/browser vibration is not enabled yet. The Gamepad API tester verifies Chromium's actual mapping.")
+        self._write("The single HID service reloads profiles live, replays current controller state after every remap and releases physical devices cleanly on stop. Native launches fail clearly when Flatpak is too old to support --device=input; FLASH never falls back to unrestricted --device=all. The UHID output-report channel is present, but standard Linux EV_FF/browser vibration is not enabled yet. The Gamepad API tester verifies Chromium's actual mapping.")
         self._write("Remove the unified controller service and restore native physical-device ownership with:")
         self._write(controller_bridge_install_command(uninstall=True))
 
