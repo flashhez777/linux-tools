@@ -143,7 +143,7 @@ class SteamInputLaunchTests(unittest.TestCase):
 
         run.assert_called_once()
         popen.assert_not_called()
-        self.assertIn("Steam Input session exited normally", message)
+        self.assertIn("Steam Input session exited with status 0", message)
 
 
 class SafeTuningTests(unittest.TestCase):
