@@ -266,6 +266,18 @@ PCI_BDF_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
 def _read_max_performance_state() -> dict[str, Any] | None:
     """Read the root-owned baseline needed to reverse the no-power-save profile."""
     path = MAX_PERFORMANCE_STATE_PATH
+    directory = path.parent
+    try:
+        directory_metadata = directory.lstat()
+    except FileNotFoundError:
+        return None
+    if (
+        not stat.S_ISDIR(directory_metadata.st_mode)
+        or stat.S_ISLNK(directory_metadata.st_mode)
+        or directory_metadata.st_uid != os.geteuid()
+        or directory_metadata.st_mode & 0o022
+    ):
+        raise PermissionError("The maximum-performance state directory has unsafe ownership or permissions.")
     try:
         metadata = path.lstat()
     except FileNotFoundError:
