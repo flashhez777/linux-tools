@@ -121,7 +121,7 @@ The driver uses an exclusive grab of recognized physical gamepads by default. Th
 Each virtual controller exposes its detected profile and per-device controls under:
 
 ~~~~text
-/sys/class/input/inputN/device/flash_gfn/
+/sys/class/input/inputN/flash_gfn/
 ~~~~
 
 Find the current profile directory:
@@ -144,22 +144,54 @@ Available attributes:
 Example: swap South/East for one controller only:
 
 ~~~~bash
-echo '304:305 305:304' | sudo tee /sys/class/input/inputN/device/flash_gfn/button_map
+echo '304:305 305:304' | sudo tee /sys/class/input/inputN/flash_gfn/button_map
 ~~~~
 
 Set the stick deadzone to 5%:
 
 ~~~~bash
-echo 1638 | sudo tee /sys/class/input/inputN/device/flash_gfn/deadzone
+echo 1638 | sudo tee /sys/class/input/inputN/flash_gfn/deadzone
 ~~~~
 
 Invert left and right Y axes (bits 1 and 3):
 
 ~~~~bash
-echo 10 | sudo tee /sys/class/input/inputN/device/flash_gfn/invert_axes
+echo 10 | sudo tee /sys/class/input/inputN/flash_gfn/invert_axes
 ~~~~
 
-These settings apply to the individual virtual controller, not to all connected devices. They are runtime controls; they reset when the device is recreated or the module is reloaded. Persistent JSON profile management is not included in this initial kernel module release.
+These settings apply to the individual virtual controller, not to all connected devices. FLASH also persists profiles across reconnects and reboots. Every virtual device exposes a stable hashed `profile_id`; the original device serial is never printed. The root-owned profile store is:
+
+~~~~text
+/etc/flash-geforce-now-gamepad/profiles.json
+~~~~
+
+Example:
+
+~~~~json
+{
+  "version": 1,
+  "controllers": {
+    "0123456789abcdef": {
+      "deadzone": 1200,
+      "invert_axes": 10,
+      "button_map": {
+        "304": 305,
+        "305": 304
+      }
+    }
+  }
+}
+~~~~
+
+Edit the JSON with root privileges, validate it, and apply it to connected pads:
+
+~~~~bash
+sudo nano /etc/flash-geforce-now-gamepad/profiles.json
+sudo python3 /usr/local/lib/flash-geforce-now-gamepad/flash_gfn_gamepad_profiles.py --validate
+sudo python3 /usr/local/lib/flash-geforce-now-gamepad/flash_gfn_gamepad_profiles.py --apply-all
+~~~~
+
+The udev rule also applies the matching saved profile automatically when a new virtual gamepad is created. Profiles are keyed per physical controller identity, not per game/process. The profile manager rejects unknown fields, invalid button codes, duplicate output buttons, out-of-range deadzones and symbolic-link paths.
 
 ### Browser / GeForce NOW verification
 
