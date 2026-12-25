@@ -51,6 +51,16 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
             self.installer.index("disable --now flash-gfn-input-profiles.service", retire),
         )
 
+    def test_existing_root_owned_profile_store_is_validated_with_sudo(self):
+        start = self.installer.index("# Validate old profile content")
+        end = self.installer.index("# Retire the older userspace bridge", start)
+        validation = self.installer[start:end]
+        self.assertIn('[ ! -L "$PROFILE_CONFIG_FILE" ]', validation)
+        self.assertIn('sudo /usr/bin/python3 - "$TMP_DIR/flash_gfn_hid_service.py" "$PROFILE_CONFIG_FILE"', validation)
+        self.assertNotIn('\n    /usr/bin/python3 - "$TMP_DIR/flash_gfn_hid_service.py"', validation)
+        self.assertIn("module._load_profiles(pathlib.Path(sys.argv[2]))", validation)
+        self.assertIn("sudo -v || fail", self.installer)
+
     def test_installer_loads_and_persists_joydev_for_chromium_gamepad_mapping(self):
         self.assertIn("sudo modprobe joydev", self.installer)
         self.assertIn("uhid\\nevdev\\njoydev\\n", self.installer)
