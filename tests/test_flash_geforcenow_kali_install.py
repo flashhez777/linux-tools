@@ -65,16 +65,20 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('HID_HELPER_SYSTEM_FILE="$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_hid_service.py"', self.source)
         self.assertIn('[ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]', self.source)
 
-    def test_installer_delegates_native_runtime_validation_to_manifest_aware_app(self):
-        self.assertIn('python3 "$APP_FILE" --install-native', self.source)
-        self.assertIn("Inspecting NVIDIA's published Flatpak runtime requirement", self.source)
-        self.assertIn("NVIDIA's native GeForce NOW client was not installed", self.source)
+    def test_installer_uses_live_official_flatpak_install_output(self):
+        self.assertIn('if ! python3 "$APP_FILE" --install-native; then', self.source)
+        self.assertIn("Download progress will remain visible in this console", self.source)
+        self.assertNotIn("NATIVE_INSTALL_OUTPUT=", self.source)
+        self.assertNotIn('$(python3 "$APP_FILE" --install-native', self.source)
         self.assertIn('flatpak info --user "$APP_ID"', self.source)
-        self.assertNotIn("EOL runtimes are skipped.", self.source)
-        self.assertIn("Native NVIDIA Flatpak skipped:", self.source)
         self.assertIn("--no-native", self.source)
-        self.assertNotIn('FREEDESKTOP_RUNTIME="org.freedesktop.Platform//24.08"', self.source)
-        self.assertNotIn('flatpak install --user --noninteractive --assumeyes --or-update "$FLATHUB_REMOTE" "$FREEDESKTOP_RUNTIME"', self.source)
+        self.assertNotIn("EOL runtimes are skipped.", self.source)
+        self.assertIn('flatpak info --user "$APP_ID"', self.source)
+
+    def test_installer_keeps_error_terminal_open_for_user_readback(self):
+        self.assertIn('FLASH_INSTALL_NO_PAUSE:-0', self.source)
+        self.assertIn('Press Enter to close this error message', self.source)
+        self.assertIn('read -r _FLASH_INSTALL_ACK </dev/tty', self.source)
 
     def test_installer_downloads_and_validates_reversible_native_menu_integration(self):
         self.assertIn('flash_gfn_native_integration.py', self.source)

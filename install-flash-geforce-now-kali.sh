@@ -32,7 +32,17 @@ MISSING=""
 
 log() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
-fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
+fail() {
+    printf '[FLASH][ERROR] %s\n' "$*" >&2
+    # File-manager launched terminals commonly close as soon as the script
+    # exits. Keep an interactive terminal open so the actual error remains
+    # visible; automation and curl-piped invocations without a TTY never block.
+    if [ "${FLASH_INSTALL_NO_PAUSE:-0}" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+        printf '[FLASH] Press Enter to close this error message.\n' > /dev/tty
+        IFS= read -r _FLASH_INSTALL_ACK </dev/tty || true
+    fi
+    exit 1
+}
 cleanup() { if [ -n "$TEMP_DIR" ] && [ -d "$TEMP_DIR" ]; then rm -rf -- "$TEMP_DIR"; fi; }
 add_missing() { if [ -z "$MISSING" ]; then MISSING="$1"; else MISSING="$MISSING $1"; fi; }
 trap cleanup EXIT
@@ -55,9 +65,9 @@ Options:
 
 The installer creates a desktop shortcut, installs one unified controller service
 that creates real kernel HID devices through UHID by default, and installs NVIDIA's native Flatpak
-using the exact Freedesktop runtime declared by NVIDIA's published manifest. A runtime
-past its upstream EOL date is still attempted when NVIDIA's app currently requires it,
-with a warning rather than a silent skip. If the native app is present,
+using NVIDIA's official Flatpak remote and letting Flatpak resolve the app's
+manifest-declared runtime dependencies. Download progress is streamed to the console.
+If the native app is present,
 its own desktop-menu entry is routed through FLASH's reversible network tuning
 and direct native-client launch. Gamescope FSR/NIS is opt-in, not part of the
 default path. The original NVIDIA export is preserved; uninstall
@@ -117,7 +127,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     fi
     if [ -f "$APP_FILE" ] && grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$APP_FILE"; then rm -rf -- "$APP_DIR"; fi
     if [ -f "$BIN_FILE" ] && grep -Fq 'flash-geforcenow-kali.py' "$BIN_FILE"; then rm -f -- "$BIN_FILE"; fi
-    if [ "$REMOVE_NATIVE" -eq 1 ] && command -v flatpak >/dev/null 2>&1 && flatpak info "$APP_ID" >/dev/null 2>&1; then
+    if [ "$REMOVE_NATIVE" -eq 1 ] && command -v flatpak >/dev/null 2>&1 && flatpak info --user "$APP_ID" >/dev/null 2>&1; then
         flatpak uninstall --user --noninteractive --assumeyes --delete-data "$APP_ID" || warn "Could not remove the NVIDIA Flatpak."
     else
         log "NVIDIA's Flatpak was left installed."
@@ -222,14 +232,9 @@ else
     log "Skipped the unified controller HID service because --no-controller-bridge was selected."
 fi
 if [ "$NO_NATIVE" -eq 0 ]; then
-    log "Inspecting NVIDIA's published Flatpak runtime requirement before installing the native client."
-    if ! NATIVE_INSTALL_OUTPUT="$(python3 "$APP_FILE" --install-native 2>&1)"; then
-        printf '%s\n' "$NATIVE_INSTALL_OUTPUT" >&2
-        fail "NVIDIA's native GeForce NOW client was not installed. The installer stopped instead of reporting success; fix the Flatpak/network/runtime error above and rerun it."
-    fi
-    printf '%s\n' "$NATIVE_INSTALL_OUTPUT"
-    if [[ "$NATIVE_INSTALL_OUTPUT" == *"Native NVIDIA Flatpak skipped:"* ]]; then
-        fail "NVIDIA's native client installer reported a skip. The default install requires the native client; use --no-native only when you intentionally want the FLASH browser without it."
+    log "Installing NVIDIA's official GeForce NOW Flatpak. Download progress will remain visible in this console."
+    if ! python3 "$APP_FILE" --install-native; then
+        fail "NVIDIA's native GeForce NOW installation failed. The error above is the actual Flatpak failure; rerun after fixing the reported network/remote/dependency issue."
     fi
     flatpak info --user "$APP_ID" >/dev/null 2>&1 || fail "NVIDIA's native GeForce NOW Flatpak is not installed for this user after the install command."
     log "NVIDIA's official GeForce NOW Flatpak installation and read-back verification completed."
