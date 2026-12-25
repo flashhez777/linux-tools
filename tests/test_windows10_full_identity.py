@@ -236,7 +236,7 @@ class Windows10SoundIntegrationTests(unittest.TestCase):
         self.assertIn("WINDOWS10_STARTUP_SOUND_AUTOSTART", body)
 
     def test_status_reports_generated_sound_and_navigation_module(self):
-        self.assertIn("Windows 10 imported sounds:", self.profile)
+        self.assertIn("Windows 10 sound events:", self.profile)
         self.assertIn("Windows 10 startup sound:", self.profile)
         self.assertIn("Thunar navigation sound module:", self.profile)
 
