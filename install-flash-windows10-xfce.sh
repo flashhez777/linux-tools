@@ -203,7 +203,7 @@ download_profile() {
 
   if ! download_private_profile "$downloaded"; then
     if [[ -z "$(github_auth_token)" ]]; then
-      fail "Download failed: Windows 10 desktop profile. This repository is private; run 'gh auth login' first or export GH_TOKEN/GITHUB_TOKEN with Contents: read permission."
+      fail "Download failed: Windows 10 desktop profile. This private repository requires authentication; run 'gh auth login' first or export GH_TOKEN/GITHUB_TOKEN with Contents: read permission."
     fi
     fail "Download failed: Windows 10 desktop profile. The GitHub token must have Contents: read access to flashhez777/linux-tools."
   fi
