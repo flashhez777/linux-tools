@@ -3,6 +3,7 @@
 # FLASH_WINDOWS10_START_MENU_V1
 from __future__ import annotations
 
+import argparse
 import shutil
 import subprocess
 
@@ -73,8 +74,9 @@ def _app_icon(app_info: Gio.AppInfo, fallback: str = "application-x-executable")
 class StartMenuWindow(Gtk.Window):
     """Searchable Start menu with pinned tiles and the installed app catalogue."""
 
-    def __init__(self) -> None:
+    def __init__(self, focus_search: bool = False) -> None:
         super().__init__(title="Start")
+        self.focus_search = focus_search
         self.set_default_size(720, 590)
         self.set_decorated(False)
         self.get_style_context().add_class("flash-start-menu")
@@ -98,7 +100,7 @@ class StartMenuWindow(Gtk.Window):
         title.get_style_context().add_class("start-title")
         header.pack_start(title, False, False, 0)
         self.search = Gtk.SearchEntry()
-        self.search.set_placeholder_text("Search for apps, settings and documents")
+        self.search.set_placeholder_text("Type here to search apps")
         self.search.get_style_context().add_class("start-search")
         self.search.set_hexpand(True)
         self.search.connect("search-changed", self._search_changed)
@@ -342,10 +344,14 @@ class StartMenuWindow(Gtk.Window):
 
 
 def main() -> int:
-    window = StartMenuWindow()
+    parser = argparse.ArgumentParser(description="FLASH Windows 10 Start menu")
+    parser.add_argument("--search", action="store_true", help="open directly in app-search mode")
+    args = parser.parse_args()
+    window = StartMenuWindow(focus_search=args.search)
     window.connect("destroy", Gtk.main_quit)
     window.show_all()
-    GLib.idle_add(window.search.grab_focus)
+    if args.search:
+        GLib.idle_add(window.search.grab_focus)
     Gtk.main()
     return 0
 
