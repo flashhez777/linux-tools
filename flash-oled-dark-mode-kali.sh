@@ -250,6 +250,7 @@ target_files() {
     '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-windows10-light-oled.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-windows10-light-oled.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-windows10-light-oled.xml' \
+    '.themes/FLASH-Windows10/xfwm4' \
     '.themes/FLASH-Elliot-OLED/index.theme' \
     '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
     '.themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css' \
@@ -1768,6 +1769,172 @@ choose_existing_cursor_theme() {
   return 1
 }
 
+write_windows10_xfwm_theme() {
+  local theme_root="$HOME/.themes/FLASH-Windows10/xfwm4"
+  local state piece button variant fill border glyph glyph_color button_bg
+  if [[ -L "$HOME/.themes" || -L "$HOME/.themes/FLASH-Windows10" ||
+        -L "$theme_root" || -L "$theme_root/themerc" ]]; then
+    warn "Refusing to write the FLASH Windows 10 Xfwm theme through a symbolic-link path."
+    return 1
+  fi
+  install -d -m 0755 "$theme_root"
+
+  cat > "$theme_root/themerc" <<'WINDOWS10XFWMTHEMERC'
+active_text_color=#1F1F1F
+inactive_text_color=#626B75
+active_text_shadow_color=#FFFFFF
+inactive_text_shadow_color=#FFFFFF
+button_offset=0
+button_spacing=0
+full_width_title=true
+frame_border_top=34
+maximized_offset=0
+show_app_icon=true
+shadow_delta_height=8
+shadow_delta_width=0
+shadow_delta_x=0
+shadow_delta_y=3
+shadow_opacity=35
+title_horizontal_offset=10
+title_shadow_active=false
+title_shadow_inactive=false
+title_vertical_offset_active=1
+title_vertical_offset_inactive=1
+WINDOWS10XFWMTHEMERC
+
+  for state in active inactive; do
+    if [[ "$state" == active ]]; then
+      fill="#FFFFFF"
+      border="#BFCAD4"
+    else
+      fill="#F3F3F3"
+      border="#D7DCE1"
+    fi
+
+    for piece in top-left top-right title-1 title-2 title-3 title-4 title-5; do
+      if [[ "$piece" == "top-left" ]]; then
+        cat > "$theme_root/$piece-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="34" viewBox="0 0 8 34">
+  <path d="M2 0H8V34H0V8Q0 0 8 0Z" fill="$fill"/>
+  <path d="M0 8Q0 0 8 0" fill="none" stroke="$border"/>
+  <path d="M0 33H8" stroke="#0078D7" stroke-width="1"/>
+</svg>
+EOF
+      elif [[ "$piece" == "top-right" ]]; then
+        cat > "$theme_root/$piece-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="34" viewBox="0 0 8 34">
+  <path d="M0 0Q8 0 8 8V34H0Z" fill="$fill"/>
+  <path d="M0 0Q8 0 8 8" fill="none" stroke="$border"/>
+  <path d="M0 33H8" stroke="#0078D7" stroke-width="1"/>
+</svg>
+EOF
+      else
+        cat > "$theme_root/$piece-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="34" viewBox="0 0 8 34">
+  <rect x="0" y="0" width="8" height="34" fill="$fill"/>
+  <path d="M0 33.5H8" stroke="$border"/>
+  <path d="M0 33H8" stroke="#0078D7" stroke-width="1"/>
+</svg>
+EOF
+      fi
+    done
+
+    for piece in left right; do
+      cat > "$theme_root/$piece-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="2" height="8" viewBox="0 0 2 8">
+  <rect width="2" height="8" fill="$border"/>
+</svg>
+EOF
+    done
+    cat > "$theme_root/bottom-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="2" viewBox="0 0 8 2">
+  <rect width="8" height="2" fill="$border"/>
+</svg>
+EOF
+    for piece in bottom-left bottom-right; do
+      cat > "$theme_root/$piece-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4" viewBox="0 0 8 4">
+  <rect width="8" height="4" fill="$fill"/>
+  <path d="M0 0V4M0 3H8" stroke="$border"/>
+</svg>
+EOF
+    done
+  done
+
+  for button in close maximize hide menu shade stick; do
+    for variant in active inactive prelight pressed; do
+      if [[ "$variant" == inactive ]]; then
+        glyph_color="#6B737C"
+        button_bg="#F3F3F3"
+      else
+        glyph_color="#1F1F1F"
+        button_bg="#FFFFFF"
+      fi
+      if [[ "$variant" == prelight ]]; then
+        if [[ "$button" == close ]]; then
+          button_bg="#C42B1C"
+          glyph_color="#FFFFFF"
+        else
+          button_bg="#E5F3FB"
+        fi
+      elif [[ "$variant" == pressed ]]; then
+        if [[ "$button" == close ]]; then
+          button_bg="#A4262C"
+          glyph_color="#FFFFFF"
+        else
+          button_bg="#D7EBF7"
+        fi
+      fi
+
+      case "$button" in
+        close) glyph='<path d="M17 11 29 23M29 11 17 23" stroke="GLYPH" stroke-width="2" stroke-linecap="square"/>' ;;
+        maximize) glyph='<rect x="15" y="10" width="16" height="14" fill="none" stroke="GLYPH" stroke-width="2"/>' ;;
+        hide) glyph='<path d="M15 18H31" stroke="GLYPH" stroke-width="2"/>' ;;
+        menu) glyph='<path d="M13 13H33M13 18H33M13 23H33" stroke="GLYPH" stroke-width="2"/>' ;;
+        shade) glyph='<path d="M14 13 23 22 32 13" fill="none" stroke="GLYPH" stroke-width="2"/>' ;;
+        stick) glyph='<path d="M23 9V26M15 17H31" fill="none" stroke="GLYPH" stroke-width="2"/>' ;;
+      esac
+      glyph="${glyph//GLYPH/$glyph_color}"
+      cat > "$theme_root/$button-$variant.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="46" height="34" viewBox="0 0 46 34">
+  <rect x="0" y="0" width="46" height="34" fill="$button_bg"/>
+  $glyph
+</svg>
+EOF
+    done
+  done
+
+  for button in maximize shade stick; do
+    for variant in active inactive prelight pressed; do
+      fill="#FFFFFF"
+      glyph_color="#1F1F1F"
+      [[ "$variant" == inactive ]] && glyph_color="#6B737C"
+      [[ "$variant" == prelight ]] && fill="#E5F3FB"
+      [[ "$variant" == pressed ]] && fill="#D7EBF7"
+      case "$button" in
+        maximize) glyph='<rect x="14" y="12" width="15" height="13" fill="none" stroke="GLYPH" stroke-width="2"/><path d="M18 9H33V22" fill="none" stroke="GLYPH" stroke-width="1.5"/>' ;;
+        shade) glyph='<path d="M14 22 23 13 32 22" fill="none" stroke="GLYPH" stroke-width="2"/>' ;;
+        stick) glyph='<path d="M23 8V27M14 17H32" fill="none" stroke="GLYPH" stroke-width="2"/>' ;;
+      esac
+      glyph="${glyph//GLYPH/$glyph_color}"
+      cat > "$theme_root/$button-toggled-$variant.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="46" height="34" viewBox="0 0 46 34">
+  <rect width="46" height="34" fill="$fill"/>
+  $glyph
+</svg>
+EOF
+    done
+  done
+
+  cat > "$theme_root/README" <<'WINDOWS10XFWMREADME'
+FLASH Windows 10 Xfwm4 theme
+A FLASH-authored Windows 10 light titlebar and window-control theme.
+Xfwm4 remains the native Linux window manager and compositor.
+No Windows binary, shell replacement or second compositor is installed.
+WINDOWS10XFWMREADME
+  info "Installed the FLASH Windows 10 Xfwm4 window-decoration and compositor theme."
+}
+
 apply_xfce_appearance() {
   local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
@@ -1781,7 +1948,8 @@ apply_xfce_appearance() {
     return 0
   }
   local xfwm_theme gtk_theme icon_theme cursor_theme
-  xfwm_theme="$(choose_existing_theme xfwm || true)"
+  write_windows10_xfwm_theme || warn "Could not install the FLASH Windows 10 Xfwm4 theme."
+  xfwm_theme="FLASH-Windows10"
   gtk_theme="$(choose_existing_theme gtk || true)"
   icon_theme="$(choose_existing_icon_theme || true)"
   cursor_theme="$(choose_existing_cursor_theme || true)"
