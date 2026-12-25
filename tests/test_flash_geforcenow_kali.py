@@ -81,25 +81,103 @@ class ControllerBridgeInfoTests(unittest.TestCase):
         import inspect
         self.assertIn("self._write(controller_bridge_startup_message())", inspect.getsource(app.FlashApp.__init__))
 
-    def test_active_unified_controller_service_status_is_reported(self):
+    def test_active_unified_controller_service_requires_published_readable_virtual_nodes(self):
+        proc_devices = (
+            'I: Bus=0006 Vendor=045e Product=028e Version=0114\\n'
+            'N: Name="FLASH GeForce NOW HID Controller"\\n'
+            'H: Handlers=event7 js0\\n'
+        )
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
              patch.object(app, "run_command", return_value=type("R", (), {
                  "returncode": 0, "stdout": "active", "stderr": ""
-             })()) as run:
+             })()) as run, \
+             patch.object(app.Path, "read_text", return_value=proc_devices), \
+             patch.object(app.os, "access", return_value=True):
             message = app.controller_bridge_startup_message()
 
-        self.assertEqual(
-            message,
-            "[FLASH][OK] Unified UHID controller service is active; OS and GeForce NOW share the virtual HID devices.",
-        )
+        self.assertIn("[FLASH][OK]", message)
+        self.assertIn("1 virtual controller(s)", message)
+        self.assertIn("evdev and joydev", message)
+        self.assertIn("--device=input", message)
         run.assert_called_once_with(
             ["/usr/bin/systemctl", "is-active", "flash-geforce-now-controller.service"],
             timeout=5,
         )
 
+    def test_controller_status_warns_when_service_has_no_virtual_gamepad(self):
+        with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
+             patch.object(app, "run_command", return_value=type("R", (), {
+                 "returncode": 0, "stdout": "active", "stderr": ""
+             })()), \
+             patch.object(app.Path, "read_text", return_value=""):
+            message = app.controller_bridge_startup_message()
+        self.assertIn("no FLASH virtual gamepad", message)
+
+    def test_controller_status_warns_when_gamepad_nodes_are_not_readable(self):
+        proc_devices = (
+            'N: Name="FLASH GeForce NOW HID Controller"\\n'
+            'H: Handlers=event7 js0\\n'
+        )
+        with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
+             patch.object(app, "run_command", return_value=type("R", (), {
+                 "returncode": 0, "stdout": "active", "stderr": ""
+             })()), \
+             patch.object(app.Path, "read_text", return_value=proc_devices), \
+             patch.object(app.os, "access", return_value=False):
+            message = app.controller_bridge_startup_message()
+        self.assertIn("not readable", message)
+        self.assertIn("/dev/input/event7", message)
+
+
     def test_missing_systemctl_returns_actionable_unified_service_message(self):
         with patch.object(app.shutil, "which", return_value=None):
             self.assertEqual(app.controller_bridge_startup_message(), app.CONTROLLER_BRIDGE_INFO)
+
+
+class ControllerPublicationTests(unittest.TestCase):
+    def test_parses_flash_virtual_hid_event_and_joydev_handlers(self):
+        contents = (
+            'N: Name="FLASH GeForce NOW HID Controller"\\n'
+            'H: Handlers=kbd event7 js0\\n\\n'
+            'N: Name="Unrelated keyboard"\\n'
+            'H: Handlers=event1\\n'
+        )
+        self.assertEqual(
+            app.parse_flash_virtual_gamepads(contents),
+            [{
+                "name": "FLASH GeForce NOW HID Controller",
+                "event_nodes": ["event7"],
+                "js_nodes": ["js0"],
+            }],
+        )
+
+    def test_ignores_flash_like_but_non_owned_virtual_names(self):
+        contents = (
+            'N: Name="FLASH Custom Keyboard"\\n'
+            'H: Handlers=event7 js0\\n'
+        )
+        self.assertEqual(app.parse_flash_virtual_gamepads(contents), [])
+
+
+class NativeFlatpakControllerAccessTests(unittest.TestCase):
+    def test_parses_supported_flatpak_version_formats(self):
+        self.assertEqual(app.parse_flatpak_version("Flatpak 1.16.2"), (1, 16, 2))
+        self.assertEqual(app.parse_flatpak_version("flatpak 1.15.6-1"), (1, 15, 6))
+        self.assertIsNone(app.parse_flatpak_version("Flatpak unknown"))
+
+    def test_native_command_grants_only_input_device_access(self):
+        self.assertEqual(
+            app.build_native_flatpak_command("/usr/bin/flatpak", "Flatpak 1.16.2"),
+            ["/usr/bin/flatpak", "run", "--device=input", app.APP_ID],
+        )
+
+    def test_native_command_rejects_flatpak_without_narrow_input_permission(self):
+        with self.assertRaisesRegex(RuntimeError, "--device=all"):
+            app.build_native_flatpak_command("/usr/bin/flatpak", "Flatpak 1.14.10")
+
+    def test_native_command_rejects_unparseable_flatpak_version(self):
+        with self.assertRaisesRegex(RuntimeError, "Could not determine"):
+            app.build_native_flatpak_command("/usr/bin/flatpak", "Flatpak development build")
 
 
 class GamepadTests(unittest.TestCase):
@@ -541,9 +619,15 @@ class GamescopeUpscalingTests(unittest.TestCase):
             self.assertIn("1920x1080", message)
             self.assertIn("spatial GPU upscaling", message)
 
-    def test_native_flatpak_can_launch_inside_gamescope_nis(self):
+    def test_native_flatpak_can_launch_inside_gamescope_nis_with_input_access(self):
         with patch.object(app, "flatpak_installed", return_value=True), \
-             patch.object(app.shutil, "which", side_effect=lambda name: "/usr/bin/gamescope" if name == "gamescope" else None), \
+             patch.object(app.shutil, "which", side_effect=lambda name: {
+                 "gamescope": "/usr/bin/gamescope",
+                 "flatpak": "/usr/bin/flatpak",
+             }.get(name)), \
+             patch.object(app, "run_command", return_value=type("R", (), {
+                 "returncode": 0, "stdout": "Flatpak 1.16.2", "stderr": ""
+             })()), \
              patch.object(app, "detect_display_resolution", return_value=(2560, 1440)), \
              patch.object(app.subprocess, "Popen") as popen:
             message = app.launch_native(upscaler_filter="nis")
@@ -551,8 +635,24 @@ class GamescopeUpscalingTests(unittest.TestCase):
         self.assertEqual(args[0], "/usr/bin/gamescope")
         self.assertIn("-F", args)
         self.assertIn("nis", args)
-        self.assertIn(["flatpak", "run", app.APP_ID], [args[i:i+3] for i in range(len(args) - 2)])
+        self.assertIn(
+            ["/usr/bin/flatpak", "run", "--device=input", app.APP_ID],
+            [args[i:i+4] for i in range(len(args) - 3)],
+        )
         self.assertIn("NIS upscaling", message)
+
+    def test_native_flatpak_direct_launch_passes_input_access(self):
+        with patch.object(app, "flatpak_installed", return_value=True), \
+             patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
+             patch.object(app, "run_command", return_value=type("R", (), {
+                 "returncode": 0, "stdout": "Flatpak 1.16.2", "stderr": ""
+             })()), \
+             patch.object(app.subprocess, "Popen") as popen:
+            app.launch_native()
+        self.assertEqual(
+            popen.call_args.args[0],
+            ["/usr/bin/flatpak", "run", "--device=input", app.APP_ID],
+        )
 
 
 class AutomaticNativeLaunchTests(unittest.TestCase):
