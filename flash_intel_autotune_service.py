@@ -44,7 +44,7 @@ POLICY_VERSION = 1
 DEFAULT_INTERVAL = 30
 MIN_INTERVAL = 15
 MAX_INTERVAL = 300
-PROFILE_CHOICES = ("auto", "balanced", "performance", "battery", "gaming")
+PROFILE_CHOICES = ("auto", "balanced", "performance", "max-performance", "battery", "gaming")
 MAX_POLICY_BYTES = 8192
 
 
@@ -257,6 +257,263 @@ def power_profile_snapshot(
 def _device_pci_address(card: str) -> str:
     device = (Path("/sys/class/drm") / card / "device").resolve(strict=True)
     return device.name.lower()
+
+
+MAX_PERFORMANCE_STATE_PATH = Path("/var/lib/flash-intel-autotune/max-performance-state.json")
+PCI_BDF_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]")
+
+
+def _read_max_performance_state() -> dict[str, Any] | None:
+    """Read the root-owned baseline needed to reverse the no-power-save profile."""
+    path = MAX_PERFORMANCE_STATE_PATH
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return None
+    if (
+        not stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode)
+        or metadata.st_uid != os.geteuid() or metadata.st_mode & 0o077
+        or metadata.st_size > 32768
+    ):
+        raise PermissionError("The maximum-performance baseline must be a private, owner-owned regular file.")
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
+        opened = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(opened.st_mode) or opened.st_uid != os.geteuid()
+            or opened.st_ino != metadata.st_ino or opened.st_size > 32768
+        ):
+            raise PermissionError("The maximum-performance baseline changed during secure open.")
+        raw = stream.read(32769)
+    payload = json.loads(raw)
+    if not isinstance(payload, dict) or set(payload) != {"version", "devices"}:
+        raise ValueError("Malformed maximum-performance baseline.")
+    if payload.get("version") != 1 or not isinstance(payload.get("devices"), dict):
+        raise ValueError("Unsupported maximum-performance baseline.")
+    clean: dict[str, Any] = {"version": 1, "devices": {}}
+    for bdf, item in payload["devices"].items():
+        if not isinstance(bdf, str) or not PCI_BDF_RE.fullmatch(bdf):
+            raise ValueError("Invalid PCI address in maximum-performance baseline.")
+        if not isinstance(item, dict) or set(item) != {"driver", "runtime_pm", "rc6_enabled"}:
+            raise ValueError("Invalid Intel device baseline entry.")
+        driver = item.get("driver")
+        runtime_pm = item.get("runtime_pm")
+        rc6_enabled = item.get("rc6_enabled")
+        if driver not in {"i915", "xe"}:
+            raise ValueError("Invalid kernel driver in maximum-performance baseline.")
+        if runtime_pm not in {None, "on", "auto"}:
+            raise ValueError("Invalid runtime power state in maximum-performance baseline.")
+        if rc6_enabled is not None and (
+            isinstance(rc6_enabled, bool) or not isinstance(rc6_enabled, int)
+            or not 0 <= rc6_enabled <= 7 or driver != "i915"
+        ):
+            raise ValueError("Invalid i915 RC6 baseline.")
+        clean["devices"][bdf] = {
+            "driver": driver, "runtime_pm": runtime_pm, "rc6_enabled": rc6_enabled,
+        }
+    return clean
+
+
+def _write_max_performance_state(payload: Mapping[str, Any]) -> None:
+    """Atomically persist a private baseline owned by the privileged service."""
+    path = MAX_PERFORMANCE_STATE_PATH
+    directory = path.parent
+    if not directory.exists():
+        directory.mkdir(parents=True, mode=0o700)
+    metadata = directory.lstat()
+    if (
+        not stat.S_ISDIR(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode)
+        or metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022
+    ):
+        raise PermissionError("The maximum-performance state directory has unsafe ownership or permissions.")
+    if path.exists() or path.is_symlink():
+        old = path.lstat()
+        if (
+            not stat.S_ISREG(old.st_mode) or stat.S_ISLNK(old.st_mode)
+            or old.st_uid != os.geteuid() or old.st_mode & 0o077
+        ):
+            raise PermissionError("Refusing to overwrite an unsafe maximum-performance baseline.")
+    descriptor, temporary = tempfile.mkstemp(prefix=".max-performance-state.", dir=str(directory))
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, indent=2, allow_nan=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        os.chmod(path, 0o600)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def _remove_max_performance_state() -> None:
+    path = MAX_PERFORMANCE_STATE_PATH
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return
+    if (
+        not stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode)
+        or metadata.st_uid != os.geteuid() or metadata.st_mode & 0o077
+    ):
+        raise PermissionError("Refusing to remove an unsafe maximum-performance baseline.")
+    path.unlink()
+
+
+def _baseline_from_snapshot(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+    devices: dict[str, Any] = {}
+    raw_devices = snapshot.get("devices", [])
+    if not isinstance(raw_devices, list):
+        raw_devices = []
+    for device in raw_devices:
+        if not isinstance(device, Mapping):
+            continue
+        driver = str(device.get("driver", "")).lower()
+        bdf = str(device.get("pci_address", "")).lower()
+        if driver not in {"i915", "xe"} or not PCI_BDF_RE.fullmatch(bdf):
+            continue
+        runtime = device.get("runtime_power")
+        runtime_pm = runtime.get("control") if isinstance(runtime, Mapping) else None
+        if runtime_pm not in {"on", "auto"}:
+            runtime_pm = None
+        legacy = device.get("legacy_frequency")
+        rc6_enabled = None
+        if driver == "i915" and isinstance(legacy, Mapping) and legacy.get("rc6_write_supported"):
+            candidate = legacy.get("rc6_enabled")
+            if isinstance(candidate, int) and not isinstance(candidate, bool) and 0 <= candidate <= 7:
+                rc6_enabled = candidate
+        if runtime_pm is not None or rc6_enabled is not None:
+            devices[bdf] = {
+                "driver": driver, "runtime_pm": runtime_pm, "rc6_enabled": rc6_enabled,
+            }
+    return {"version": 1, "devices": devices}
+
+
+def apply_max_performance_controls(
+    snapshot: Mapping[str, Any],
+) -> dict[str, list[dict[str, Any]]]:
+    """Disable supported runtime power saving for Intel iGPU without bypassing firmware."""
+    state = _read_max_performance_state()
+    current = _baseline_from_snapshot(snapshot)
+    if state is None:
+        state = {"version": 1, "devices": {}}
+    # Keep the first-observed baseline, while adding newly appeared Intel GPUs.
+    for bdf, item in current["devices"].items():
+        state["devices"].setdefault(bdf, item)
+    if state["devices"]:
+        _write_max_performance_state(state)
+
+    applied: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    for device in snapshot.get("devices", []):
+        if not isinstance(device, Mapping):
+            continue
+        driver = str(device.get("driver", "")).lower()
+        bdf = str(device.get("pci_address", "")).lower()
+        card = str(device.get("card", ""))
+        if driver not in {"i915", "xe"} or not PCI_BDF_RE.fullmatch(bdf):
+            continue
+        runtime = device.get("runtime_power")
+        mode = runtime.get("control") if isinstance(runtime, Mapping) else None
+        if mode in {"auto", "on"}:
+            if mode != "on":
+                kernel.apply_runtime_power_control(bdf, "on")
+            applied.append({
+                "type": "intel-runtime-pm", "pci_address": bdf,
+                "target": "on", "driver": driver,
+            })
+        else:
+            skipped.append({
+                "category": f"Intel {driver} runtime power • {bdf}",
+                "reason": "The kernel does not expose a recognized writable power/control state.",
+            })
+        if driver == "i915":
+            legacy = device.get("legacy_frequency")
+            if isinstance(legacy, Mapping) and legacy.get("rc6_write_supported"):
+                current_rc6 = legacy.get("rc6_enabled")
+                if current_rc6 != 0:
+                    kernel.apply_i915_rc6_enabled(
+                        kernel.resolve_i915_card_path(card), 0
+                    )
+                applied.append({
+                    "type": "i915-rc6", "pci_address": bdf,
+                    "target": 0, "driver": driver,
+                })
+            else:
+                skipped.append({
+                    "category": f"Intel i915 RC6 • {bdf}",
+                    "reason": "This kernel does not expose a writable gt_rc6_enable control.",
+                })
+        else:
+            skipped.append({
+                "category": f"Intel Xe RC6 • {bdf}",
+                "reason": "The Xe driver does not expose a supported RC6-disable control; no debugfs forcewake workaround is used.",
+            })
+    if not applied:
+        skipped.append({
+            "category": "Intel maximum-performance controls",
+            "reason": "No supported Intel runtime-PM or RC6 controls were available to change.",
+        })
+    return {"applied": applied, "skipped": skipped}
+
+
+def restore_max_performance_controls(
+    snapshot: Mapping[str, Any],
+) -> dict[str, list[dict[str, Any]]]:
+    """Restore the first-observed runtime-PM and i915 RC6 settings."""
+    state = _read_max_performance_state()
+    if state is None:
+        return {"applied": [], "skipped": []}
+    by_bdf = {
+        str(item.get("pci_address", "")).lower(): item
+        for item in snapshot.get("devices", [])
+        if isinstance(item, Mapping)
+    }
+    remaining: dict[str, Any] = {}
+    applied: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    for bdf, baseline in state["devices"].items():
+        device = by_bdf.get(bdf)
+        if not isinstance(device, Mapping):
+            remaining[bdf] = baseline
+            skipped.append({
+                "category": f"Intel baseline • {bdf}",
+                "reason": "Device is not currently present; its saved baseline will be retained for a later service cycle.",
+            })
+            continue
+        driver = str(device.get("driver", "")).lower()
+        if driver != baseline["driver"]:
+            remaining[bdf] = baseline
+            skipped.append({
+                "category": f"Intel baseline • {bdf}",
+                "reason": "The PCI device is no longer bound to its original driver; refusing to restore through a different driver.",
+            })
+            continue
+        runtime_pm = baseline["runtime_pm"]
+        if runtime_pm is not None:
+            kernel.apply_runtime_power_control(bdf, runtime_pm)
+            applied.append({
+                "type": "intel-runtime-pm", "pci_address": bdf,
+                "target": runtime_pm, "driver": driver,
+            })
+        rc6 = baseline["rc6_enabled"]
+        if rc6 is not None:
+            card = str(device.get("card", ""))
+            kernel.apply_i915_rc6_enabled(kernel.resolve_i915_card_path(card), rc6)
+            applied.append({
+                "type": "i915-rc6", "pci_address": bdf,
+                "target": rc6, "driver": driver,
+            })
+    if remaining:
+        _write_max_performance_state({"version": 1, "devices": remaining})
+    else:
+        _remove_max_performance_state()
+    return {"applied": applied, "skipped": skipped}
 
 
 def apply_frequency_action(action: Mapping[str, Any], *, rollback: bool = False) -> None:
@@ -524,6 +781,11 @@ def apply_policy_once(
         apply_action=lambda action: apply_action(action, runner=runner),
         rollback_action=lambda action: rollback_action(action, runner=runner),
     )
+    power_controls = (
+        apply_max_performance_controls(snapshot)
+        if validated["profile"] == "max-performance"
+        else restore_max_performance_controls(snapshot)
+    )
     gpu_devices = gpu_snapshot_provider()
     vendor_profile = apply_vendor_gpu_profile(plan["effective_profile"], gpu_devices)
     power_limits = apply_gpu_power_limits(
@@ -534,10 +796,10 @@ def apply_policy_once(
         "profile": validated["profile"],
         "effective_profile": plan["effective_profile"],
         "power_source": power_source,
-        "applied": result["applied"],
+        "applied": result["applied"] + power_controls["applied"],
         "vendor_applied": vendor_profile["applied"],
         "gpu_power_applied": power_limits["applied"],
-        "skipped": plan["skipped"] + vendor_profile["skipped"] + power_limits["skipped"],
+        "skipped": plan["skipped"] + power_controls["skipped"] + vendor_profile["skipped"] + power_limits["skipped"],
         "preserved": plan["preserved"],
     }
 
