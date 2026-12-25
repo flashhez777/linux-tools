@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FLASH Elliot Desktop Widgets 3.3.0 — Windows 10 Undercover-compatible HUD.
+# FLASH Elliot Desktop Widgets 3.4.0 — Windows 10 Undercover-compatible HUD.
 set -Eeuo pipefail
 
 APP_NAME='FLASH Elliot Desktop Widgets'
