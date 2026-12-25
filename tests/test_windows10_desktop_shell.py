@@ -29,25 +29,37 @@ class Windows10DesktopShellTests(unittest.TestCase):
                       "File Explorer", "window manager", "restore"):
             self.assertIn(value.lower(), help_result.stdout.lower())
 
-    def test_existing_xfce_panel_becomes_a_full_width_windows10_taskbar(self):
+    def test_tint2_replaces_the_visible_xfce_panel_without_mutating_its_config(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
         end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
-        for operation in (
-            "xfce_panel_ids",
+        self.assertIn("write_windows10_tint2_taskbar", panel_function)
+        for forbidden in (
             "xfconf_set xfce4-panel",
-            "WINDOWS10_TASKBAR_POSITION",
+            "xfconf_array_set xfce4-panel",
+            "plugin-ids",
             "/position",
             "/length",
             "/size",
-            "/icon-size",
             "/autohide-behavior",
+            "xfce4-panel --add",
         ):
-            self.assertIn(operation, panel_function)
-        self.assertIn('WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"', self.source)
-        self.assertIn("Windows 10 taskbar applied", panel_function)
-        self.assertIn("autohide-behavior", self.source)
+            self.assertNotIn(forbidden, panel_function)
+        tint2_start = self.source.index("write_windows10_tint2_taskbar() {")
+        tint2_end = self.source.index("\n}\n", tint2_start)
+        tint2_function = self.source[tint2_start:tint2_end]
+        for value in (
+            'panel_position = bottom center horizontal',
+            'panel_size = 100% 40',
+            'panel_items = LTSC',
+            'launcher_item_app = ~/.local/share/applications/flash-windows10-start.desktop',
+            'Exec=flash-start-menu',
+            'tint2 -c',
+            'xfce4-panel --quit',
+        ):
+            self.assertIn(value, tint2_function)
         self.assertIn("save_xfconf_backup", self.source)
+        self.assertIn("stop_windows10_tint2_taskbar", self.source)
 
     def test_all_detected_panel_geometry_and_plugin_arrays_are_snapshotted(self):
         targets_start = self.source.index("xfconf_targets() {")
