@@ -262,13 +262,14 @@ target_files() {
     '.themes/FLASH-Windows10-Light-OLED/cinnamon/metadata.json' \
     '.themes/FLASH-Windows10-Light-OLED/cinnamon/cinnamon.css' \
     '.themes/FLASH-Windows10-Light-OLED/gnome-shell/gnome-shell.css'
-  # Older Whisker Menu releases store their settings in a per-plugin RC file.
-  # Include only files belonging to an already-existing Whisker panel item.
-  local menu_plugin_id menu_plugin_type
-  while IFS='|' read -r menu_plugin_id menu_plugin_type; do
-    [[ "$menu_plugin_type" == "whiskermenu" ]] || continue
-    printf '.config/xfce4/panel/whiskermenu-%s.rc\n' "$menu_plugin_id"
-  done < <(xfce_menu_plugins)
+  # Older Whisker Menu releases store settings in per-plugin RC files.
+  # Snapshot only files already present; avoid spawning Xfconf probes while
+  # the backup manifest is repeatedly enumerated during install and restore.
+  local legacy_whisker_file
+  for legacy_whisker_file in "$HOME"/.config/xfce4/panel/whiskermenu-[0-9]*.rc; do
+    [[ -f "$legacy_whisker_file" && ! -L "$legacy_whisker_file" ]] || continue
+    printf '.config/xfce4/panel/%s\n' "${legacy_whisker_file##*/}"
+  done
 
 }
 
