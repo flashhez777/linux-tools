@@ -5,10 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -23,6 +27,15 @@ DWM_FRAGMENT = FLASH_CONFIG_DIR / "dwm-oled-colors.h"
 MISSING = "__FLASH_DESKTOP_TUNER_MISSING__"
 OLED_THEME_COMMAND = Path.home() / ".local/bin/flash-oled-dark-mode-kali.sh"
 ANIMATED_WALLPAPER_COMMAND = Path.home() / ".local/bin/flash-kali-animated-wallpaper.sh"
+SCRIPT_PATH = Path(__file__).resolve()
+ANIMATION_CONFIG_PATH = FLASH_CONFIG_DIR / "picom-full-animations.conf"
+ANIMATION_CONFIG_MARKER = "FLASH_KALI_PICOM_FULL_ANIMATIONS_V1"
+ANIMATION_AUTOSTART_FILE = CONFIG_ROOT / "autostart/flash-kali-desktop-animations.desktop"
+ANIMATION_AUTOSTART_WRAPPER = Path.home() / ".local/bin/flash-kali-desktop-animations-autostart"
+ANIMATION_AUTOSTART_MARKER = "FLASH_KALI_DESKTOP_ANIMATIONS_AUTOSTART_V1"
+ANIMATION_PID_FILE = STATE_DIR / "picom.pid"
+ANIMATION_PID_MARKER = "FLASH_KALI_PICOM_PID_V1"
+ANIMATION_LOG_FILE = STATE_DIR / "picom.log"
 OLED_STATE_MANIFEST = Path(
     os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")
 ) / "flash-oled-dark-mode" / "manifest"
@@ -231,14 +244,14 @@ def load_state() -> dict[str, Any]:
     if STATE_DIR.is_symlink() or STATE_FILE.is_symlink():
         raise RuntimeError("Refusing to follow a symbolic-link FLASH state path")
     if not STATE_FILE.exists():
-        return {"version": 1, "gsettings": {}, "xfconf": {}, "kconfig": {}}
+        return {"version": 1, "gsettings": {}, "xfconf": {}, "kconfig": {}, "picom": {}}
     try:
         value = json.loads(STATE_FILE.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Saved desktop-tuner state is unreadable: {exc}") from exc
     if not isinstance(value, dict) or value.get("version") != 1:
         raise RuntimeError("Saved desktop-tuner state has an unsupported format")
-    for group in ("gsettings", "xfconf", "kconfig"):
+    for group in ("gsettings", "xfconf", "kconfig", "picom"):
         if not isinstance(value.get(group), dict):
             value[group] = {}
     return value
@@ -369,6 +382,429 @@ def restore_xfconf(state: dict[str, Any]) -> list[str]:
         messages.append(f"Restored Xfconf {channel}:{property_name}." if ok else f"Could not restore Xfconf {channel}:{property_name}.")
     return messages
 
+
+
+def opengl_version_supports_glx(version_text: str) -> bool:
+    """Picom GLX is enabled only with desktop OpenGL 3.3+; ES and unknown are rejected."""
+    if "opengl es" in version_text.casefold():
+        return False
+    match = re.search(r"\b(\d+)\.(\d+)\b", version_text)
+    if not match:
+        return False
+    return (int(match.group(1)), int(match.group(2))) >= (3, 3)
+
+
+def detect_picom_backend() -> str:
+    """Use GLX when desktop OpenGL 3.3+ is reported; otherwise choose XRender."""
+    glxinfo = shutil.which("glxinfo")
+    if glxinfo:
+        result = run([glxinfo, "-B"], timeout=5)
+        if result and result.returncode == 0:
+            for line in result.stdout.splitlines():
+                if "OpenGL version string:" in line:
+                    version = line.split(":", 1)[1].strip()
+                    if opengl_version_supports_glx(version):
+                        return "glx"
+    return "xrender"
+
+
+def picom_animation_config(
+    motion: str = "full",
+    animation_scripts: bool = True,
+    backend: str = "xrender",
+) -> str:
+    """Build a conservative Picom profile with modern window lifecycle animations when supported."""
+    if motion not in ("full", "balanced", "normal", "reduced"):
+        raise ValueError("Motion must be full, balanced, normal, or reduced.")
+    if backend not in ("xrender", "glx"):
+        raise ValueError("Picom backend must be xrender or glx.")
+
+    enabled = motion != "reduced"
+    lines = [
+        f"# {ANIMATION_CONFIG_MARKER}",
+        "# FLASH full-motion profile. X11 only; one compositor owns the screen.",
+        f'backend = "{backend}";',
+        "vsync = true;",
+        f"fading = {'true' if enabled else 'false'};",
+        "fade-in-step = 0.075;",
+        "fade-out-step = 0.075;",
+        "fade-delta = 8;",
+        "no-fading-openclose = false;",
+        "shadow = true;",
+        "shadow-radius = 14;",
+        "shadow-opacity = 0.22;",
+        "shadow-offset-x = -8;",
+        "shadow-offset-y = -8;",
+        "detect-client-opacity = true;",
+        "unredir-if-possible = true;",
+        "wintypes:",
+        "{",
+        '  tooltip = { fade = true; shadow = true; opacity = 0.96; };',
+        '  menu = { fade = true; shadow = true; };',
+        '  dropdown_menu = { fade = true; shadow = true; };',
+        '  popup_menu = { fade = true; shadow = true; };',
+        "}",
+    ]
+    if motion == "full" and animation_scripts:
+        lines.extend([
+            "animations = (",
+            "  {",
+            '    triggers = [ "open" ];',
+            '    preset = "appear";',
+            "    scale = 0.94;",
+            "    duration = 0.20;",
+            "  },",
+            "  {",
+            '    triggers = [ "close" ];',
+            '    preset = "disappear";',
+            "    scale = 0.96;",
+            "    duration = 0.16;",
+            "  },",
+            "  {",
+            '    triggers = [ "show" ];',
+            '    preset = "slide-in";',
+            '    direction = "up";',
+            "    duration = 0.18;",
+            "  },",
+            "  {",
+            '    triggers = [ "hide" ];',
+            '    preset = "slide-out";',
+            '    direction = "down";',
+            "    duration = 0.15;",
+            "  },",
+            "  {",
+            '    triggers = [ "geometry" ];',
+            '    preset = "geometry-change";',
+            "    duration = 0.16;",
+            "  }",
+            ");",
+        ])
+    return "\n".join(lines) + "\n"
+
+
+def write_managed_file(
+    path: Path,
+    marker: str,
+    content: str,
+    mode: int = 0o644,
+) -> tuple[bool, str]:
+    """Atomically update a FLASH-owned file and preserve user-owned files and symlinks."""
+    if path.is_symlink() or path.parent.is_symlink():
+        return False, f"Refused a symbolic-link managed path: {path}"
+    if path.exists():
+        try:
+            existing = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return False, f"Could not inspect existing file; preserved: {path}"
+        if marker not in existing:
+            return False, f"Existing file is not FLASH-managed; preserved: {path}"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(content)
+                if not content.endswith("\n"):
+                    handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temporary, mode)
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return True, f"Installed {path}."
+    except OSError as exc:
+        return False, f"Could not install {path}: {exc}"
+
+
+def remove_managed_file(path: Path, marker: str) -> str:
+    if path.is_symlink():
+        return f"Preserved symbolic-link path: {path}"
+    if not path.exists():
+        return f"No managed file to remove: {path}"
+    try:
+        existing = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return f"Could not inspect file; preserved: {path}"
+    if marker not in existing:
+        return f"Preserved file not owned by FLASH: {path}"
+    try:
+        path.unlink()
+        return f"Removed FLASH-managed file: {path}"
+    except OSError as exc:
+        return f"Could not remove {path}: {exc}"
+
+
+def desktop_exec_escape(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace(" ", "\\s")
+    for character in ('"', "'", "$", chr(96)):
+        escaped = escaped.replace(character, "\\" + character)
+    return escaped
+
+
+def install_animation_autostart() -> list[str]:
+    """Persist only the Picom animation engine; native desktop animation keys persist themselves."""
+    wrapper = (
+        "#!/usr/bin/env bash\n"
+        f"# {ANIMATION_AUTOSTART_MARKER}\n"
+        "set -Eeuo pipefail\n"
+        f"exec {shlex.quote(sys.executable)} {shlex.quote(str(SCRIPT_PATH))} animations apply --quiet\n"
+    )
+    wrapper_ok, wrapper_message = write_managed_file(
+        ANIMATION_AUTOSTART_WRAPPER, ANIMATION_AUTOSTART_MARKER, wrapper, 0o755
+    )
+    messages = [wrapper_message]
+    if not wrapper_ok:
+        return messages
+
+    desktop = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Version=1.0\n"
+        "Name=FLASH Full Desktop Animations\n"
+        "Comment=Restore X11 window animations and Picom compositing at login\n"
+        f"Exec={desktop_exec_escape(str(ANIMATION_AUTOSTART_WRAPPER))}\n"
+        "Terminal=false\n"
+        "NoDisplay=true\n"
+        "X-GNOME-Autostart-enabled=true\n"
+        f"# {ANIMATION_AUTOSTART_MARKER}\n"
+    )
+    _desktop_ok, desktop_message = write_managed_file(
+        ANIMATION_AUTOSTART_FILE, ANIMATION_AUTOSTART_MARKER, desktop, 0o644
+    )
+    messages.append(desktop_message)
+    return messages
+
+
+def remove_animation_autostart() -> list[str]:
+    return [
+        remove_managed_file(ANIMATION_AUTOSTART_FILE, ANIMATION_AUTOSTART_MARKER),
+        remove_managed_file(ANIMATION_AUTOSTART_WRAPPER, ANIMATION_AUTOSTART_MARKER),
+    ]
+
+
+def _pid_is_flash_picom(pid: int) -> bool:
+    if pid <= 1:
+        return False
+    process_dir = Path(f"/proc/{pid}")
+    try:
+        if process_dir.stat().st_uid != os.geteuid():
+            return False
+        command_line = (process_dir / "cmdline").read_bytes().replace(b"\0", b" ").decode(
+            "utf-8", errors="replace"
+        )
+    except OSError:
+        return False
+    return "picom" in Path(command_line.split(" ", 1)[0]).name and str(ANIMATION_CONFIG_PATH) in command_line
+
+
+def _read_managed_picom_pid() -> int | None:
+    if ANIMATION_PID_FILE.is_symlink():
+        return None
+    try:
+        lines = ANIMATION_PID_FILE.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return None
+    if len(lines) < 2 or lines[0].strip() != ANIMATION_PID_MARKER:
+        return None
+    try:
+        return int(lines[1].strip())
+    except ValueError:
+        return None
+
+
+def _write_managed_picom_pid(pid: int) -> tuple[bool, str]:
+    return write_managed_file(
+        ANIMATION_PID_FILE,
+        ANIMATION_PID_MARKER,
+        f"{ANIMATION_PID_MARKER}\n{int(pid)}\n",
+        0o600,
+    )
+
+
+def _spawn_picom(config_path: Path) -> tuple[int | None, str]:
+    executable = shutil.which("picom")
+    if not executable:
+        return None, "Picom is not installed."
+    try:
+        ANIMATION_LOG_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with ANIMATION_LOG_FILE.open("ab") as log_file:
+            process = subprocess.Popen(
+                [executable, "--config", str(config_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                close_fds=True,
+                env=os.environ.copy(),
+            )
+    except OSError as exc:
+        return None, f"Could not start Picom: {exc}"
+
+    # Picom is a foreground process here; the PID is stable and owned by this profile.
+    for _ in range(8):
+        time.sleep(0.15)
+        if process.poll() is not None:
+            try:
+                tail = ANIMATION_LOG_FILE.read_text(encoding="utf-8", errors="replace").splitlines()[-4:]
+            except OSError:
+                tail = []
+            return None, f"Picom rejected the requested configuration: {' | '.join(tail)}"
+    return process.pid, f"Picom started with PID {process.pid}."
+
+
+def _restore_xfwm_compositor(state: dict[str, Any]) -> str:
+    token = "xfwm4|/general/use_compositing"
+    entry = state.get("xfconf", {}).get(token)
+    if not entry:
+        return "No saved Xfwm compositor setting."
+    current = xfconf_get("xfwm4", "/general/use_compositing")
+    if current != entry.get("applied"):
+        return "Preserved Xfwm compositor setting because it changed after FLASH."
+    if entry.get("exists", False):
+        ok = xfconf_set(
+            "xfwm4", "/general/use_compositing",
+            str(entry.get("value", "")), str(entry.get("type", "bool")),
+        )
+    else:
+        result = run(["xfconf-query", "-c", "xfwm4", "-p", "/general/use_compositing", "--reset"])
+        ok = result is not None and result.returncode == 0
+    if ok:
+        state["xfconf"].pop(token, None)
+        save_state(state)
+        return "Restored the original Xfwm compositor setting."
+    return "Could not restore the original Xfwm compositor setting."
+
+
+def apply_desktop_animation_engine(
+    desktop: str,
+    motion: str,
+    state: dict[str, Any],
+) -> list[str]:
+    """Use Picom for X11/Xfce; leave Wayland and native DE compositors untouched."""
+    if motion == "reduced":
+        return stop_desktop_animation_engine(state)
+    if desktop != "xfce":
+        if desktop == "dwm":
+            return ["DWM uses its dedicated FLASH Picom session service; no second compositor was started."]
+        return [f"{desktop.capitalize()} uses its native compositor and persistent animation settings."]
+    if not os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return ["Xfce Picom animations require X11; the current session was left unchanged."]
+    if detect_window_manager() != "xfwm4":
+        return ["Xfce does not currently use xfwm4; no compositor was forced."]
+    executable = shutil.which("picom")
+    if not executable:
+        return ["Picom is not installed; Xfwm native compositing remains enabled."]
+
+    existing_pid = _read_managed_picom_pid()
+    if existing_pid and _pid_is_flash_picom(existing_pid):
+        return [f"FLASH Picom animation engine is already running (PID {existing_pid})."]
+
+    pgrep = shutil.which("pgrep")
+    if pgrep:
+        external = run([pgrep, "-u", str(os.geteuid()), "-x", "picom"], timeout=2)
+        if external and external.returncode == 0 and external.stdout.strip():
+            return ["An unmanaged Picom process is already running; it was left untouched."]
+
+    token = "xfwm4|/general/use_compositing"
+    previous = xfconf_get("xfwm4", "/general/use_compositing")
+    entry = state["xfconf"].setdefault(
+        token,
+        {"exists": previous is not None, "value": previous, "type": "bool"},
+    )
+    if not xfconf_set("xfwm4", "/general/use_compositing", "false", "bool"):
+        return ["Could not safely disable Xfwm's compositor; its current setting was retained."]
+    entry["applied"] = "false"
+    save_state(state)
+
+    backend = detect_picom_backend()
+    attempts = [True, False] if motion == "full" else [False]
+    messages: list[str] = []
+    for animation_scripts in attempts:
+        config = picom_animation_config(motion, animation_scripts=animation_scripts, backend=backend)
+        ok, message = write_managed_file(
+            ANIMATION_CONFIG_PATH, ANIMATION_CONFIG_MARKER, config, 0o600
+        )
+        messages.append(message)
+        if not ok:
+            break
+        pid, start_message = _spawn_picom(ANIMATION_CONFIG_PATH)
+        messages.append(start_message)
+        if pid is not None:
+            pid_ok, pid_message = _write_managed_picom_pid(pid)
+            messages.append(pid_message)
+            if not pid_ok:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+                messages.append("Could not save Picom ownership state; the compositor was stopped.")
+                break
+            state["picom"] = {
+                "pid": pid,
+                "mode": motion,
+                "backend": backend,
+                "animation_scripts": animation_scripts,
+                "config": str(ANIMATION_CONFIG_PATH),
+            }
+            save_state(state)
+            messages.append(
+                "Full X11 window animations enabled."
+                if animation_scripts
+                else "X11 window fade, popup, and shadow animations enabled."
+            )
+            return messages
+        if animation_scripts:
+            messages.append("Retrying with the portable Picom fade profile.")
+        else:
+            break
+
+    messages.append(_restore_xfwm_compositor(state))
+    messages.append(remove_managed_file(ANIMATION_CONFIG_PATH, ANIMATION_CONFIG_MARKER))
+    messages.append(remove_managed_file(ANIMATION_PID_FILE, ANIMATION_PID_MARKER))
+    state["picom"] = {}
+    save_state(state)
+    return messages
+
+
+def stop_desktop_animation_engine(state: dict[str, Any]) -> list[str]:
+    """Stop only a PID previously recorded by FLASH and restore Xfwm when unchanged."""
+    messages: list[str] = []
+    pid = _read_managed_picom_pid()
+    if pid is not None and _pid_is_flash_picom(pid):
+        try:
+            os.kill(pid, signal.SIGTERM)
+            for _ in range(15):
+                if not _pid_is_flash_picom(pid):
+                    break
+                time.sleep(0.1)
+            messages.append(f"Stopped FLASH Picom animation compositor (PID {pid}).")
+        except OSError as exc:
+            messages.append(f"Could not stop FLASH Picom PID {pid}: {exc}")
+    elif pid is not None:
+        messages.append("Preserved the recorded Picom PID because it is no longer the FLASH-owned process.")
+    messages.append(_restore_xfwm_compositor(state))
+    messages.append(remove_managed_file(ANIMATION_PID_FILE, ANIMATION_PID_MARKER))
+    messages.append(remove_managed_file(ANIMATION_CONFIG_PATH, ANIMATION_CONFIG_MARKER))
+    state["picom"] = {}
+    save_state(state)
+    return messages
+
+
+def desktop_animation_status() -> list[str]:
+    messages = [
+        f"Picom animation config: {'present' if ANIMATION_CONFIG_PATH.is_file() and not ANIMATION_CONFIG_PATH.is_symlink() else 'absent'}",
+        f"Animation autostart: {'present' if ANIMATION_AUTOSTART_FILE.is_file() and not ANIMATION_AUTOSTART_FILE.is_symlink() else 'absent'}",
+    ]
+    pid = _read_managed_picom_pid()
+    messages.append(
+        f"FLASH Picom process: running (PID {pid})"
+        if pid is not None and _pid_is_flash_picom(pid)
+        else "FLASH Picom process: not running"
+    )
+    messages.append(f"Detected compositor stack: {', '.join(detect_compositor_processes()) or 'none'}")
+    return messages
 
 def kde_tools() -> tuple[str | None, str | None]:
     for version in ("6", "5"):
@@ -765,6 +1201,17 @@ def apply_profile(args: argparse.Namespace) -> int:
     else:
         print("Unknown desktop session; no window-manager/compositor settings were forced.")
 
+    if args.motion == "reduced":
+        print("\n".join(stop_desktop_animation_engine(state)))
+        print("\n".join(remove_animation_autostart()))
+    else:
+        animation_messages = apply_desktop_animation_engine(desktop, args.motion, state)
+        print("\n".join(animation_messages))
+        managed_pid = _read_managed_picom_pid()
+        if desktop == "xfce" and managed_pid is not None and _pid_is_flash_picom(managed_pid):
+            print("\n".join(install_animation_autostart()))
+        print("Native desktop animations remain controlled by the active desktop environment.")
+
     print("\n".join(apply_oled_appearance(args.motion)))
     if args.motion == "reduced":
         print("\n".join(restore_animated_wallpaper()))
@@ -795,6 +1242,8 @@ def status() -> int:
         print(f"DWM OLED fragment: {'present' if DWM_FRAGMENT.is_file() else 'not generated'} (manual config.h integration required)")
     print(f"Fallen Angelcore appearance engine: {'installed' if OLED_THEME_COMMAND.is_file() and not OLED_THEME_COMMAND.is_symlink() else 'not installed'}")
     print(f"Animated wallpaper controller: {'installed' if ANIMATED_WALLPAPER_COMMAND.is_file() and not ANIMATED_WALLPAPER_COMMAND.is_symlink() and 'FLASH_KALI_ANIMATED_WALLPAPER_V1' in read_text(ANIMATED_WALLPAPER_COMMAND) else 'not installed'}")
+    for animation_status in desktop_animation_status():
+        print(animation_status)
     print(f"Full OLED appearance backup: {'present' if OLED_STATE_MANIFEST.is_file() and not OLED_STATE_MANIFEST.is_symlink() else 'not created'}")
     state_exists = STATE_FILE.is_file() and not STATE_FILE.is_symlink()
     print(f"Restore snapshot: {'present' if state_exists else 'not created'}")
@@ -807,6 +1256,8 @@ def restore(args: argparse.Namespace) -> int:
         return 2
     state = load_state()
     messages = restore_animated_wallpaper()
+    messages.extend(stop_desktop_animation_engine(state))
+    messages.extend(remove_animation_autostart())
     messages.extend(restore_oled_appearance())
     messages.extend(restore_gsettings(state))
     messages.extend(restore_xfconf(state))
@@ -863,12 +1314,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     apply_parser.add_argument("--file-manager", choices=("auto", "thunar", "nautilus", "nemo", "dolphin", "none"), default="auto")
     apply_parser.add_argument("--motion", choices=("full", "balanced", "reduced", "normal"), default="full")
     apply_parser.add_argument("--vblank", choices=("auto", "glx", "xpresent", "off"), default="auto")
+    animation_parser = sub.add_parser("animations", help="Apply, restore, or inspect persistent desktop motion/compositor effects")
+    animation_parser.add_argument("action", choices=("apply", "restore", "status"), nargs="?", default="status")
+    animation_parser.add_argument("--quiet", action="store_true")
     sub.add_parser("restore", help="Restore only unchanged FLASH-managed desktop preferences")
     sub.add_parser("repair", help="Restore saved settings and reapply Fallen Angelcore Mono")
     args = parser.parse_args(argv)
     command = args.command or "status"
     if command == "apply":
         return apply_profile(args)
+    if command == "animations":
+        if os.geteuid() == 0:
+            print("Run as your logged-in Kali desktop user, not with sudo.", file=sys.stderr)
+            return 2
+        state = load_state()
+        if args.action == "apply":
+            desktop = detect_desktop()
+            messages = apply_desktop_animation_engine(desktop, "full", state)
+            pid = _read_managed_picom_pid()
+            if desktop == "xfce" and pid is not None and _pid_is_flash_picom(pid):
+                messages.extend(install_animation_autostart())
+        elif args.action == "restore":
+            messages = stop_desktop_animation_engine(state)
+            messages.extend(remove_animation_autostart())
+        else:
+            messages = desktop_animation_status()
+        save_state(state)
+        if not args.quiet:
+            print("\n".join(messages))
+        return 0
     if command == "restore":
         return restore(args)
     if command == "repair":

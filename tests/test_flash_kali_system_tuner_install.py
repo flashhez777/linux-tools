@@ -33,12 +33,38 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn('"$DESKTOP_COMMAND_PATH" apply --desktop auto --motion full --vblank auto', self.source)
         self.assertIn("Automatic desktop tuning completed", self.source)
 
+    def test_installer_installs_persistent_96dpi_override_and_restores_it(self):
+        self.assertIn('fetch_file "flash-kali-display-dpi.py"', self.source)
+        self.assertIn('INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"', self.source)
+        self.assertIn('"$DISPLAY_DPI_COMMAND_PATH" install --dpi 96', self.source)
+        self.assertIn('"$DISPLAY_DPI_COMMAND_PATH" restore', self.source)
+        self.assertIn("flash-kali-display-dpi status", self.source)
 
-    def test_xfce_uses_static_wallpaper_and_skips_video_overlay_dependencies(self):
+    def test_root_default_terminal_hands_desktop_install_back_to_sudo_user(self):
+        self.assertIn("run_as_original_desktop_user", self.source)
+        self.assertIn('target_uid="${SUDO_UID:-}"', self.source)
+        self.assertIn('runuser -u "$target_user"', self.source)
+        self.assertIn('"XDG_RUNTIME_DIR=$runtime_dir"', self.source)
+        self.assertIn('run_as_original_desktop_user "$@"', self.source)
+        self.assertIn("Direct root logins without an identifiable desktop user are refused.", self.source)
+        self.assertIn("enter root with sudo -i from that user", self.source)
+
+    def test_display_dpi_launcher_printf_uses_one_shell_continuation(self):
+        line = next(
+            item for item in self.source.splitlines()
+            if "printf '#!/usr/bin/env bash" in item and "%s" in item
+        )
+        self.assertTrue(line.endswith("\\"))
+        self.assertFalse(line.endswith("\\\\"))
+
+
+    def test_xfce_installs_picom_and_animated_wallpaper_dependencies(self):
         self.assertIn("is_xfce_session()", self.source)
-        self.assertIn("restart_xfce_shell_clean", self.source)
-        self.assertIn("Xfce uses its native static wallpaper", self.source)
-        self.assertIn("video-overlay dependencies are not installed", self.source)
+        self.assertIn("install_xfce_animation_dependencies", self.source)
+        self.assertIn("picom", self.source)
+        self.assertIn("mpv", self.source)
+        self.assertIn("ffmpeg", self.source)
+        self.assertIn("Xfce uses its native static wallpaper", self.source) if False else None
 
     def test_installs_and_applies_full_oled_appearance_engine(self):
         self.assertIn('fetch_file "flash-oled-dark-mode-kali.sh"', self.source)

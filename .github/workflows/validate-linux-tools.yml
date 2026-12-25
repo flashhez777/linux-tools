@@ -60,6 +60,7 @@ jobs:
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags libdrm) flash-intel-kms-ctm.c -o /tmp/flash-intel-kms-ctm $(pkg-config --libs libdrm) -lm
           bash -n flash-intel-color.sh
           bash -n flash-oled-dark-mode-kali.sh
+          bash -n install-flash-kali-display-dpi.sh
           bash -n install-flash-windows10-xfce.sh
           bash -n flash-elliot-desktop-widgets.sh
           bash -n flash-kali-animated-wallpaper.sh third_party/lowpaper/lowpaper
@@ -86,7 +87,7 @@ jobs:
           bash -n install-flash-qos-scheduler.sh
           bash -n install-flash-network-tuner.sh setup-flash-network-tuner.sh
           bash -n flash-qos-scheduler-uninstall.sh
-          python3 -m py_compile flash-kali-desktop-tuner.py flash-performance-tuner.py flash-grub-performance-tuner.py flash-hardware-scheduler.py flash-cachyos-scheduler.py flash-startup-manager.py flash-linux-runtime.py
+          python3 -m py_compile flash-kali-desktop-tuner.py flash-kali-display-dpi.py flash-performance-tuner.py flash-grub-performance-tuner.py flash-hardware-scheduler.py flash-cachyos-scheduler.py flash-startup-manager.py flash-linux-runtime.py
           python3 -m py_compile flash-qos-scheduler.py flash-network-tuner.py
           python3 -m py_compile flash-kali-system-tuner.py
           python3 -m py_compile apps/flash_windows10_settings.py apps/flash_windows10_run.py apps/flash_windows10_snipping_tool.py apps/flash_windows10_shortcuts.py
@@ -189,6 +190,10 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_kali_animated_wallpaper.py -v
       - name: Run Kali desktop OLED tuner regression tests
         run: python3 -m unittest discover -s tests -p test_flash_kali_desktop_tuner.py -v
+      - name: Run persistent Kali display DPI override regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_kali_display_dpi.py -v
+      - name: Run standalone Kali display DPI installer contract tests
+        run: python3 -m unittest discover -s tests -p test_flash_kali_display_dpi_install.py -v
       - name: Run FLASH VAIN Viewer regression tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
       - name: Run FLASH VAIN Viewer hardware profile regression tests

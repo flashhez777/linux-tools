@@ -10,8 +10,12 @@ STATE_BASE="$HOME/.local/state"
 if [[ -v XDG_DATA_HOME && -n "$XDG_DATA_HOME" ]]; then APP_BASE="$XDG_DATA_HOME"; fi
 if [[ -v XDG_STATE_HOME && -n "$XDG_STATE_HOME" ]]; then STATE_BASE="$XDG_STATE_HOME"; fi
 APP_DIR="$APP_BASE/flash-kali-system-tuner"
+DPI_APP_DIR="$APP_BASE/flash-kali-display-dpi"
+DPI_MODULE_PATH="$DPI_APP_DIR/flash-kali-display-dpi.py"
 COMMAND_PATH="$BIN_DIR/flash-kali-system-tuner"
 DESKTOP_COMMAND_PATH="$BIN_DIR/flash-kali-desktop-tuner"
+DISPLAY_DPI_COMMAND_PATH="$BIN_DIR/flash-kali-display-dpi"
+DISPLAY_DPI_COMMAND_MARKER="# FLASH_KALI_DISPLAY_DPI_COMMAND_V1"
 OLED_THEME_COMMAND_PATH="$BIN_DIR/flash-oled-dark-mode-kali.sh"
 WALLPAPER_COMMAND_PATH="$BIN_DIR/flash-kali-animated-wallpaper.sh"
 STATE_DIR="$STATE_BASE/flash-kali-system-tuner"
@@ -38,6 +42,8 @@ FLASH // Kali System & DWM Tuner installer
 
 Install automatically (run as your normal desktop user):
   curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash
+
+When started from the FLASH root-default terminal opened via sudo, the installer validates a fresh copy and re-runs as the original desktop user identified by SUDO_UID. Direct root logins without an identifiable desktop user are refused.
 
 Options:
   --no-cpu-service  Install the CLI but do not install/enable the CPU tuning service.
@@ -117,6 +123,83 @@ fetch_file() {
         --output "$destination"
     [[ -s "$destination" ]] || fail "Downloaded file is empty: $relative_path"
 }
+
+
+run_as_original_desktop_user() {
+    (( EUID == 0 )) || return 0
+
+    local target_uid="${SUDO_UID:-}" target_record target_user target_gid target_home resolved_uid
+    local runtime_dir candidate display_value result=0
+    [[ "$target_uid" =~ ^[1-9][0-9]*$ ]] ||
+        fail "Root terminal detected without a non-root SUDO_UID. Run this installer as the desktop user, or enter root with sudo -i from that user."
+    target_record="$(getent passwd "$target_uid" 2>/dev/null)" ||
+        fail "Could not resolve the original desktop account for SUDO_UID=$target_uid."
+    IFS=: read -r target_user _ resolved_uid target_gid _ target_home _ <<< "$target_record"
+    [[ "$resolved_uid" == "$target_uid" && "$target_uid" != 0 && -n "$target_home" && -d "$target_home" ]] ||
+        fail "SUDO_UID does not identify a valid non-root desktop account."
+    command -v runuser >/dev/null 2>&1 || fail "runuser is required to hand installation back to the desktop user."
+
+    validate_raw_base
+    TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-kali-installer-user.XXXXXX")" ||
+        fail "Could not create a temporary directory for the user-context installer."
+    local installer_copy="$TMP_DIR/install-flash-kali-system-tuner.sh"
+    fetch_file "install-flash-kali-system-tuner.sh" "$installer_copy"
+    grep -Fqx '# FLASH_KALI_SYSTEM_TUNER_INSTALLER_V1' "$installer_copy" ||
+        fail "Re-downloaded installer identity check failed."
+    bash -n "$installer_copy" || fail "Re-downloaded installer failed Bash syntax validation."
+    chown -R "$target_uid:$target_gid" "$TMP_DIR" ||
+        fail "Could not grant the desktop user access to the validated temporary installer."
+
+    local -a target_environment=(
+        "HOME=$target_home"
+        "USER=$target_user"
+        "LOGNAME=$target_user"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$target_home/.local/bin"
+        "FLASH_RAW_BASE=$RAW_BASE"
+    )
+    local variable
+    for variable in DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP DESKTOP_SESSION; do
+        if [[ -n "${!variable:-}" ]]; then
+            target_environment+=("$variable=${!variable}")
+        fi
+    done
+
+    runtime_dir="/run/user/$target_uid"
+    if [[ -d "$runtime_dir" && "$(stat -c '%u' "$runtime_dir" 2>/dev/null || true)" == "$target_uid" ]]; then
+        target_environment+=("XDG_RUNTIME_DIR=$runtime_dir")
+        if [[ -S "$runtime_dir/bus" ]]; then
+            target_environment+=("DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime_dir/bus")
+        fi
+        if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
+            for candidate in "$runtime_dir"/wayland-*; do
+                if [[ -S "$candidate" ]]; then
+                    target_environment+=("WAYLAND_DISPLAY=${candidate##*/}")
+                    break
+                fi
+            done
+        fi
+    fi
+
+    if [[ -n "${XAUTHORITY:-}" && -f "$XAUTHORITY" &&
+          "$(stat -c '%u' "$XAUTHORITY" 2>/dev/null || true)" == "$target_uid" ]]; then
+        target_environment+=("XAUTHORITY=$XAUTHORITY")
+    elif [[ -f "$target_home/.Xauthority" ]]; then
+        target_environment+=("XAUTHORITY=$target_home/.Xauthority")
+    fi
+    if [[ -z "${DISPLAY:-}" ]] && command -v loginctl >/dev/null 2>&1; then
+        display_value="$(loginctl show-user "$target_uid" -p Display --value 2>/dev/null || true)"
+        [[ "$display_value" =~ ^:[0-9]+([.][0-9]+)?$ ]] && target_environment+=("DISPLAY=$display_value")
+    fi
+
+    log "Root terminal detected; re-running the validated installer as $target_user (UID $target_uid)."
+    if runuser -u "$target_user" -- env "${target_environment[@]}" bash "$installer_copy" "$@"; then
+        result=0
+    else
+        result=$?
+    fi
+    exit "$result"
+}
+
 
 service_unit_exists() {
     [[ -f "/etc/systemd/system/$SYSTEM_SERVICE" ]] ||
@@ -361,6 +444,7 @@ install_app() {
     log "Downloading FLASH Kali System Tuner, OLED theme and CPU tuning dependency..."
     fetch_file "flash-kali-system-tuner.py" "$TMP_DIR/flash-kali-system-tuner.py"
     fetch_file "flash-kali-desktop-tuner.py" "$TMP_DIR/flash-kali-desktop-tuner.py"
+    fetch_file "flash-kali-display-dpi.py" "$TMP_DIR/flash-kali-display-dpi.py"
     fetch_file "flash-oled-dark-mode-kali.sh" "$TMP_DIR/flash-oled-dark-mode-kali.sh"
     fetch_file "flash-performance-tuner.py" "$TMP_DIR/flash-performance-tuner.py"
     fetch_file "install-flash-os-hardware-tuner.sh" "$TMP_DIR/install-flash-os-hardware-tuner.sh"
@@ -374,6 +458,8 @@ install_app() {
         fail "System tuner identity check failed."
     grep -Fq 'INSTALL_ID = "FLASH_KALI_DESKTOP_TUNER_V1"' "$TMP_DIR/flash-kali-desktop-tuner.py" ||
         fail "Desktop tuner identity check failed."
+    grep -Fq 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$TMP_DIR/flash-kali-display-dpi.py" ||
+        fail "Display DPI controller identity check failed."
     grep -Fq 'INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"' "$TMP_DIR/flash-performance-tuner.py" ||
         fail "CPU tuner identity check failed."
     grep -Fq '# FLASH_OS_HARDWARE_TUNER_INSTALLER_V1' "$TMP_DIR/install-flash-os-hardware-tuner.sh" ||
@@ -400,10 +486,13 @@ install_app() {
     python3 -m py_compile \
         "$TMP_DIR/flash-kali-system-tuner.py" \
         "$TMP_DIR/flash-kali-desktop-tuner.py" \
+        "$TMP_DIR/flash-kali-display-dpi.py" \
         "$TMP_DIR/flash-performance-tuner.py" ||
         fail "Downloaded Python validation failed."
     python3 "$TMP_DIR/flash-kali-system-tuner.py" --help >/dev/null ||
         fail "System tuner command-line validation failed."
+    python3 "$TMP_DIR/flash-kali-display-dpi.py" --help >/dev/null ||
+        fail "Display DPI controller command-line validation failed."
 
     if (( ! NO_CPU_SERVICE )); then
         fetch_file "flash-performance-tuner-install.sh" "$TMP_DIR/flash-performance-tuner-install.sh"
@@ -422,8 +511,28 @@ install_app() {
     if [[ -d "$APP_DIR" ]] && [[ "$(stat -c '%u' "$APP_DIR")" != "$EUID" ]]; then
         fail "Application directory is not owned by the current user: $APP_DIR"
     fi
+    [[ ! -L "$DPI_APP_DIR" ]] || fail "Refusing a symbolic-link display DPI application directory: $DPI_APP_DIR"
+    [[ ! -e "$DPI_APP_DIR" || -d "$DPI_APP_DIR" ]] || fail "Display DPI application path is not a directory: $DPI_APP_DIR"
+    if [[ -d "$DPI_APP_DIR" ]] && [[ "$(stat -c '%u' "$DPI_APP_DIR")" != "$EUID" ]]; then
+        fail "Display DPI application directory is not owned by the current user: $DPI_APP_DIR"
+    fi
+    [[ ! -L "$DPI_MODULE_PATH" ]] || fail "Display DPI controller is a symbolic link; preserving it: $DPI_MODULE_PATH"
+    [[ ! -L "$DPI_MODULE_PATH.new" ]] || fail "Display DPI staging path is a symbolic link; preserving it: $DPI_MODULE_PATH.new"
+    if [[ -e "$DPI_MODULE_PATH" ]] && [[ "$(stat -c '%u' "$DPI_MODULE_PATH")" != "$EUID" ]]; then
+        fail "Display DPI controller is not owned by the current user: $DPI_MODULE_PATH"
+    fi
+    if [[ -e "$DPI_MODULE_PATH" || -L "$DPI_MODULE_PATH" ]] &&
+       ! grep -Fq 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$DPI_MODULE_PATH" 2>/dev/null; then
+        fail "A non-FLASH display DPI controller already exists at $DPI_MODULE_PATH; preserving it."
+    fi
 
-    install -d -m 0755 "$APP_DIR" "$BIN_DIR"
+    install -d -m 0755 "$APP_DIR" "$BIN_DIR" "$DPI_APP_DIR"
+    [[ ! -L "$DISPLAY_DPI_COMMAND_PATH" ]] || fail "Display DPI command is a symbolic link; preserving it: $DISPLAY_DPI_COMMAND_PATH"
+    [[ ! -L "$DISPLAY_DPI_COMMAND_PATH.new" ]] || fail "Display DPI command staging path is a symbolic link; preserving it: $DISPLAY_DPI_COMMAND_PATH.new"
+    if [[ -e "$DISPLAY_DPI_COMMAND_PATH" || -L "$DISPLAY_DPI_COMMAND_PATH" ]] &&
+       ! grep -Fq "$DISPLAY_DPI_COMMAND_MARKER" "$DISPLAY_DPI_COMMAND_PATH" 2>/dev/null; then
+        fail "A non-FLASH display DPI command already exists at $DISPLAY_DPI_COMMAND_PATH; preserving it."
+    fi
     if (( ! NO_ANIMATED_WALLPAPER )) &&
        { [[ -e "$WALLPAPER_COMMAND_PATH" || -L "$WALLPAPER_COMMAND_PATH" ]] &&
          ! grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$WALLPAPER_COMMAND_PATH" 2>/dev/null; }; then
@@ -439,6 +548,9 @@ install_app() {
         chmod 0755 "$APP_DIR/$file.new"
         mv -f -- "$APP_DIR/$file.new" "$APP_DIR/$file"
     done
+    install -m 0755 "$TMP_DIR/flash-kali-display-dpi.py" "$DPI_MODULE_PATH.new"
+    mv -f -- "$DPI_MODULE_PATH.new" "$DPI_MODULE_PATH"
+
     install -m 0755 "$TMP_DIR/flash-oled-dark-mode-kali.sh" "$APP_DIR/flash-oled-dark-mode-kali.sh.new"
     mv -f -- "$APP_DIR/flash-oled-dark-mode-kali.sh.new" "$APP_DIR/flash-oled-dark-mode-kali.sh"
 
@@ -472,8 +584,14 @@ install_app() {
     install -m 0755 "$TMP_DIR/flash-kali-desktop-tuner" "$DESKTOP_COMMAND_PATH.new"
     mv -f -- "$DESKTOP_COMMAND_PATH.new" "$DESKTOP_COMMAND_PATH"
 
+    printf '#!/usr/bin/env bash\n%s\nset -Eeuo pipefail\nexec python3 %q "$@"\n' \
+        "$DISPLAY_DPI_COMMAND_MARKER" "$DPI_MODULE_PATH" > "$TMP_DIR/flash-kali-display-dpi"
+    install -m 0755 "$TMP_DIR/flash-kali-display-dpi" "$DISPLAY_DPI_COMMAND_PATH.new"
+    mv -f -- "$DISPLAY_DPI_COMMAND_PATH.new" "$DISPLAY_DPI_COMMAND_PATH"
+
     log "Installed CLI: $COMMAND_PATH"
     log "Installed desktop CLI: $DESKTOP_COMMAND_PATH"
+    log "Installed display DPI CLI: $DISPLAY_DPI_COMMAND_PATH"
     if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
         warn "$BIN_DIR is not currently in PATH. Run: export PATH=\"$BIN_DIR:\$PATH\""
     fi
@@ -536,6 +654,12 @@ install_app() {
     else
         warn "Installation completed, but automatic desktop tuning could not be fully applied. Run: flash-kali-desktop-tuner apply"
     fi
+    log "Disabling automatic HiDPI scaling and enforcing a persistent 96-DPI desktop override..."
+    if "$DISPLAY_DPI_COMMAND_PATH" install --dpi 96; then
+        log "Persistent 96-DPI / 100% display override installed and applied."
+    else
+        warn "Display DPI override could not be fully applied. Run: flash-kali-display-dpi install --dpi 96"
+    fi
     if (( ! NO_ANIMATED_WALLPAPER )) && [[ -x "$WALLPAPER_COMMAND_PATH" ]]; then
         "$WALLPAPER_COMMAND_PATH" start || warn "Animated wallpaper did not start; the static OLED wallpaper remains active."
     fi
@@ -549,6 +673,9 @@ install_app() {
     printf '  flash-oled-dark-mode-kali.sh status\n'
     printf '  flash-kali-desktop-tuner apply\n'
     printf '  flash-kali-desktop-tuner restore\n'
+    printf '  flash-kali-display-dpi status\n'
+    printf '  flash-kali-display-dpi apply\n'
+    printf '  flash-kali-display-dpi restore\n'
     printf '  flash-kali-system-tuner apply\n'
     printf '  flash-kali-system-tuner hardware status\n'
     printf '  flash-kali-system-tuner hardware plan --profile gaming\n'
@@ -588,6 +715,23 @@ uninstall_app() {
     elif [[ -x "$OLED_THEME_COMMAND_PATH" ]]; then
         "$OLED_THEME_COMMAND_PATH" restore || warn "Some FLASH OLED appearance settings could not be restored."
     fi
+    if [[ -x "$DISPLAY_DPI_COMMAND_PATH" && ! -L "$DISPLAY_DPI_COMMAND_PATH" ]] &&
+       grep -Fqx "$DISPLAY_DPI_COMMAND_MARKER" "$DISPLAY_DPI_COMMAND_PATH"; then
+        "$DISPLAY_DPI_COMMAND_PATH" restore || warn "Some FLASH display DPI settings could not be restored."
+    elif [[ -f "$DPI_MODULE_PATH" && ! -L "$DPI_MODULE_PATH" ]] &&
+         grep -Fq 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$DPI_MODULE_PATH"; then
+        python3 "$DPI_MODULE_PATH" restore || warn "Some FLASH display DPI settings could not be restored."
+    fi
+    if [[ -f "$DPI_MODULE_PATH" && ! -L "$DPI_MODULE_PATH" ]] && grep -Fq 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$DPI_MODULE_PATH"; then
+        rm -f -- "$DPI_MODULE_PATH"
+    elif [[ -e "$DPI_MODULE_PATH" || -L "$DPI_MODULE_PATH" ]]; then
+        warn "Unrecognized or symlinked display DPI controller was preserved: $DPI_MODULE_PATH"
+    fi
+    if [[ -f "$DISPLAY_DPI_COMMAND_PATH" && ! -L "$DISPLAY_DPI_COMMAND_PATH" ]] && grep -Fqx "$DISPLAY_DPI_COMMAND_MARKER" "$DISPLAY_DPI_COMMAND_PATH"; then
+        rm -f -- "$DISPLAY_DPI_COMMAND_PATH"
+    elif [[ -e "$DISPLAY_DPI_COMMAND_PATH" || -L "$DISPLAY_DPI_COMMAND_PATH" ]]; then
+        warn "Unrecognized or symlinked display DPI command was preserved: $DISPLAY_DPI_COMMAND_PATH"
+    fi
     if [[ -x "$COMMAND_PATH" ]]; then
         "$COMMAND_PATH" restore --hardware || fail "Could not restore the native hardware profile; keeping the FLASH CLI installed."
     fi
@@ -622,6 +766,7 @@ uninstall_app() {
         "$OS_HARDWARE_INSTALLER.new" \
         "$COMMAND_PATH" \
         "$COMMAND_PATH.new"
+    rmdir "$DPI_APP_DIR" 2>/dev/null || true
     rmdir "$APP_DIR/third_party/lowpaper" "$APP_DIR/third_party" 2>/dev/null || true
     rmdir "$APP_DIR" 2>/dev/null || warn "Kept $APP_DIR because it contains files not owned by this installer."
     rm -f -- "$CPU_SERVICE_MARKER"
@@ -631,6 +776,7 @@ uninstall_app() {
 
 main() {
     parse_args "$@"
+    run_as_original_desktop_user "$@"
     require_user
     validate_raw_base
     if (( UNINSTALL )); then
