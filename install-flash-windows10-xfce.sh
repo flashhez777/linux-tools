@@ -105,6 +105,9 @@ ensure_dependencies() {
   command -v xfconf-query >/dev/null 2>&1 || missing+=(xfconf)
   command -v xfce4-panel >/dev/null 2>&1 || missing+=(xfce4-panel)
   command -v gtk-update-icon-cache >/dev/null 2>&1 || missing+=(libgtk-3-bin)
+  for package in libcanberra0 libcanberra-gtk-module libcanberra-gtk3-module libcanberra-pulse gnome-session-canberra sound-theme-freedesktop; do
+    package_installed "$package" || missing+=("$package")
+  done
   if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
     missing+=(curl)
   fi
