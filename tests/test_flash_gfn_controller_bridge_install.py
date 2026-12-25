@@ -67,6 +67,7 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
         self.assertNotIn("flash-gfn-input-profiles.service", self.service)
         self.assertIn("profiles.json", self.installer)
         self.assertIn("Preserving existing per-controller keybind and calibration profiles", self.installer)
+        self.assertIn("module._load_profiles(pathlib.Path(sys.argv[2]))", self.installer)
         self.assertIn("After=systemd-modules-load.service", self.service)
         self.assertIn("DeviceAllow=/dev/input/event* rw", self.service)
 
