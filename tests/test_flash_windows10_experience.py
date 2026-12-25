@@ -173,6 +173,29 @@ class Windows10ExperienceTests(unittest.TestCase):
             specs,
         )
 
+    def test_shortcut_manager_binds_windows_keys_to_start_and_task_view(self):
+        shortcuts = load_app("flash_windows10_shortcuts.py")
+        root = Path("/tmp/flash-start-shortcut-home")
+        specs = shortcuts.binding_specs(home=root, which=lambda _name: None)
+        self.assertIn(
+            (
+                "xfce4-keyboard-shortcuts",
+                "/commands/custom/<Super_L>",
+                str(root / ".local/bin/flash-start-menu"),
+                "Start menu",
+            ),
+            specs,
+        )
+        self.assertIn(
+            (
+                "xfce4-keyboard-shortcuts",
+                "/commands/custom/<Super>Tab",
+                str(root / ".local/bin/flash-task-view"),
+                "Task View",
+            ),
+            specs,
+        )
+
     def test_shortcut_manager_preserves_conflicting_user_binding(self):
         shortcuts = load_app("flash_windows10_shortcuts.py")
         property_path = "/commands/custom/<Super>e"
