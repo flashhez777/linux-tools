@@ -17,7 +17,7 @@ WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
 WINDOWS10_CURSOR_SOURCE_COMMIT="79d13bb90eb9346a40a2da5a1f5cb24cb919f256"
 WINDOWS10_CURSOR_SOURCE_URL="https://codeload.github.com/yeyushengfan258/Win10OS-cursors/tar.gz/${WINDOWS10_CURSOR_SOURCE_COMMIT}"
-THUNAR_SOUND_MODULE_SOURCE_COMMIT="09a36a38c2150e1ed29934c82cdef5f31a1a34bc"
+THUNAR_SOUND_MODULE_SOURCE_COMMIT="a9b66294e352e89a3ba04ee5146e3f4a48d26f81"
 THUNAR_SOUND_MODULE_SOURCE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/${THUNAR_SOUND_MODULE_SOURCE_COMMIT}/assets/flash_thunar_sound.c"
 THUNAR_SOUND_MODULE="$HOME/.local/lib/gtk-3.0/modules/libflash-thunar-sound.so"
 WINDOWS10_SOUND_THEME="FLASH-Windows10"
@@ -1637,7 +1637,7 @@ write_windows10_thunar_sound_module() {
     return 0
   fi
   if [[ -f "$destination" ]] &&
-     grep -aFq 'FLASH_THUNAR_EVENT_SOUND_MODULE_V1' "$destination" 2>/dev/null &&
+     grep -aFq 'FLASH_THUNAR_EVENT_SOUND_MODULE_V2' "$destination" 2>/dev/null &&
      [[ -f "$HOME/.xsessionrc" ]] &&
      grep -Fq 'FLASH_WINDOWS10_GTK_PATH' "$HOME/.xsessionrc" 2>/dev/null; then
     module_list="$(xfconf-query -c xsettings -p /Gtk/Modules 2>/dev/null || true)"
@@ -1669,7 +1669,7 @@ write_windows10_thunar_sound_module() {
     return 0
   fi
 
-  grep -Fq 'FLASH_THUNAR_EVENT_SOUND_MODULE_V1' "$source" || {
+  grep -Fq 'FLASH_THUNAR_EVENT_SOUND_MODULE_V2' "$source" || {
     warn "Downloaded Thunar sound source failed its FLASH identity check."
     rm -rf -- "$temporary"
     return 0
@@ -1696,7 +1696,7 @@ write_windows10_thunar_sound_module() {
   fi
 
   if [[ -e "$destination" ]] &&
-     ! grep -aFq 'FLASH_THUNAR_EVENT_SOUND_MODULE_V1' "$destination" 2>/dev/null; then
+     ! grep -aEq 'FLASH_THUNAR_EVENT_SOUND_MODULE_V[12]' "$destination" 2>/dev/null; then
     warn "Refusing to replace an unowned GTK module at $destination."
     rm -rf -- "$temporary"
     return 0
@@ -1816,9 +1816,9 @@ WINDOWS10STARTUPSOUND
   fi
 
   if thunar_has_event_sound_support; then
-    info "Thunar has native libcanberra file-operation/trash event support; the FLASH GTK module also provides folder-activation click sounds."
+    info "Thunar has native libcanberra file-operation/trash event support; the FLASH GTK module also provides file-list and folder-activation click sounds."
   else
-    info "The installed Thunar lacks native libcanberra file-operation sounds; the FLASH GTK module supplies folder-activation/navigation clicks independently."
+    info "The installed Thunar lacks native libcanberra file-operation sounds; the FLASH GTK module supplies file-list navigation clicks independently."
   fi
 }
 
