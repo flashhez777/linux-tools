@@ -4896,9 +4896,9 @@ status() {
         panel_length="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/length" 2>/dev/null || printf 'unknown')"
         panel_size="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/size" 2>/dev/null || printf 'unknown')"
         panel_autohide="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/autohide-behavior" 2>/dev/null || printf 'unknown')"
-        printf '  Xfce panel %s: position=%s length=%s size=%s autohide=%s\\n' "$panel_id" "$panel_position" "$panel_length" "$panel_size" "$panel_autohide"
+        printf '  Xfce panel %s: position=%s length=%s size=%s autohide=%s\n' "$panel_id" "$panel_position" "$panel_length" "$panel_size" "$panel_autohide"
       done < <(xfce_panel_ids)
-      printf '  Desktop identity: This PC / Recycle Bin shortcuts; Linux Home/File System/Trash desktop labels hidden\\n'
+      printf '  Desktop identity: This PC / Recycle Bin shortcuts; Linux Home/File System/Trash desktop labels hidden\n'
     fi
   else
     printf '  Theme backup: not created\n'
