@@ -1004,7 +1004,11 @@ def open_flash_page(url: str) -> str:
 
 def launch_native(upscaler_filter: str | None = None) -> str:
     if not flatpak_installed():
-        return "The NVIDIA native app is not installed; " + launch_flash_browser(WEB_CLIENT_URL, upscaler_filter)
+        if upscaler_filter is None:
+            fallback = launch_flash_browser(WEB_CLIENT_URL)
+        else:
+            fallback = launch_flash_browser(WEB_CLIENT_URL, upscaler_filter)
+        return "The NVIDIA native app is not installed; " + fallback
     command = ["flatpak", "run", APP_ID]
     if upscaler_filter:
         command = [*gamescope_upscale_prefix(upscaler_filter), "--", *command]
