@@ -4,7 +4,7 @@ set -Eeuo pipefail
 
 repo_ref="$(printenv FLASH_LINUX_TOOLS_REF 2>/dev/null || true)"
 [[ -n "$repo_ref" ]] || repo_ref="main"
-[[ "$repo_ref" =~ ^[A-Za-z0-9._/-]+$ ]] || { printf '[FLASH][ERROR] Invalid FLASH_LINUX_TOOLS_REF.\\n' >&2; exit 1; }
+[[ "$repo_ref" =~ ^[A-Za-z0-9._/-]+$ ]] || { printf '[FLASH][ERROR] Invalid FLASH_LINUX_TOOLS_REF.\n' >&2; exit 1; }
 readonly PROFILE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/$repo_ref/flash-oled-dark-mode-kali.sh"
 readonly PROFILE_API_URL="https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=$repo_ref"
 readonly PROFILE_MARKER="# FLASH_ARCH_KALI_MINT_OLED_V1"
@@ -36,14 +36,14 @@ Usage:
 Downloads and validates the active profile from linux-tools/main, installs it
 to ~/.local/bin, applies it, and verifies the OLED outputs. For Xfce it installs
 only missing Terminal, Mousepad, Xfconf and GSettings schema prerequisites.
-It does not upgrade the operating system.
+It does not upgrade the OS or run apt upgrade, dist-upgrade or autoremove.
 
 Run as your normal desktop user, never with sudo. Sudo is requested only when
 APT must add missing prerequisites.
 
 Kali's native panel, menu, icon theme, sound theme, shortcuts and desktop
-environment are preserved. No desktop environment is replaced, and no
-Tint2/Windows shell is installed.
+environment are preserved. It does not install another desktop environment, replace the native panel with
+Tint2, or change the boot chain.
 
 When upgrading from the old FLASH Windows 10 shell, the first update restores
 the original first-run Kali snapshot and stops the FLASH-owned replacement
