@@ -64,7 +64,8 @@ jobs:
             $(pkg-config --cflags gtk+-3.0 libcanberra) \
             assets/flash_thunar_sound.c -o /tmp/libflash-thunar-sound.so \
             $(pkg-config --libs gtk+-3.0 libcanberra)
-          nm -D /tmp/libflash-thunar-sound.so | grep -Eq '[[:space:]]gtk_module_init          bash -n flash-elliot-desktop-widgets.sh
+          nm -D /tmp/libflash-thunar-sound.so | grep -Eq '[[:space:]]gtk_module_init$'
+          bash -n flash-elliot-desktop-widgets.sh
           bash -n flash-kali-animated-wallpaper.sh third_party/lowpaper/lowpaper
           bash -n flash-oled-dark-mode-android.sh
           bash -n flash-oled-dark-mode-termux.sh
