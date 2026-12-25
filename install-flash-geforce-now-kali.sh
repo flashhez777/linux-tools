@@ -41,14 +41,14 @@ Install as your normal desktop user (not with sudo):
 
 Options:
   --no-native       Install FLASH only; skip NVIDIA's native Flatpak.
-  --no-controller-bridge  Skip automatic controller bridge/dependency installation.
+  --no-controller-bridge  Skip automatic FLASH kernel input driver/DKMS installation.
   --uninstall       Remove the FLASH app, controller bridge service, command and shortcuts.
   --remove-native   With --uninstall, also remove NVIDIA's user Flatpak and app data.
   --help            Show help.
 
-The installer creates a desktop shortcut, installs the controller bridge and
-its dependencies by default, and installs NVIDIA's native Flatpak only when its
-published Freedesktop runtime is still supported. If the native app is present,
+The installer creates a desktop shortcut, installs the FLASH kernel-native
+controller mapper through DKMS by default, and installs NVIDIA's native Flatpak
+only when its published Freedesktop runtime is still supported. If the native app is present,
 its own desktop-menu entry is routed through FLASH's reversible network tuning
 and Gamescope FSR pipeline. The original NVIDIA export is preserved; uninstall
 restores any prior user override. EOL runtimes are skipped.
@@ -94,12 +94,12 @@ if [ "$UNINSTALL" -eq 1 ]; then
         log "Restoring the original NVIDIA GeForce NOW application-menu entry."
         python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."
     fi
-    if [ -e "$BRIDGE_SERVICE_FILE" ] || [ -e "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]; then
+    if [ -d /sys/module/flash_gfn_input ] || [ -e /etc/systemd/system/flash-gfn-input-profiles.service ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_input_profiles.py" ] || [ -e "$BRIDGE_SERVICE_FILE" ]; then
         if [ -f "$BRIDGE_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_FILE"; then
-            log "Removing the FLASH controller bridge service."
-            bash "$BRIDGE_INSTALLER_FILE" --uninstall || warn "Could not fully remove the controller bridge service."
+            log "Removing the FLASH kernel-native controller mapper and restoring its profile-service state."
+            bash "$BRIDGE_INSTALLER_FILE" --uninstall || fail "Could not safely remove the FLASH kernel controller mapper; application files were retained."
         else
-            warn "Controller bridge service exists but its bundled uninstaller is missing; remove it with the standalone controller bridge uninstaller."
+            fail "FLASH kernel controller mapper files exist but the bundled uninstaller is missing; refusing to remove its profile service or DKMS registration blindly."
         fi
     fi
     if [ -f "$APP_FILE" ] && grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$APP_FILE"; then rm -rf -- "$APP_DIR"; fi
@@ -191,17 +191,17 @@ log "Created desktop shortcut: $DESKTOP_FILE"
 log "Desktop shortcut launches the dedicated FLASH Chromium app profile, not the system default browser."
 
 if [ "$INSTALL_CONTROLLER_BRIDGE" -eq 1 ]; then
-    if systemctl is-active --quiet flash-geforce-now-controller-bridge.service 2>/dev/null; then
-        log "Controller compatibility bridge is already installed and active."
+    if [ -d /sys/module/flash_gfn_input ] && systemctl is-active --quiet flash-gfn-input-profiles.service 2>/dev/null; then
+        log "FLASH kernel-native controller mapper and per-device profile manager are already active."
     else
-        log "Optional controller compatibility bridge is bundled but not enabled; use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
-        log "Installing the controller bridge and all required dependencies as part of FLASH setup."
-        bash "$BRIDGE_INSTALLER_FILE" || fail "Controller bridge/dependency installation failed. The FLASH launcher files are installed; fix the reported error and rerun this installer."
-        systemctl is-active --quiet flash-geforce-now-controller-bridge.service || fail "Controller bridge installation returned but its systemd service is not active."
-        log "Controller bridge and dependencies are installed and active."
+        log "Building and installing the FLASH kernel-native controller mapper through DKMS."
+        bash "$BRIDGE_INSTALLER_FILE" || fail "Kernel controller driver installation failed. Fix the reported kernel/header/signing issue and rerun this installer."
+        [ -d /sys/module/flash_gfn_input ] || fail "DKMS installer returned but flash_gfn_input is not loaded."
+        systemctl is-active --quiet flash-gfn-input-profiles.service || fail "Kernel mapper loaded but its per-controller profile manager is not active."
+        log "FLASH kernel-native controller mapper and profile manager are active."
     fi
 else
-    log "Skipped automatic controller bridge installation because --no-controller-bridge was selected."
+    log "Skipped kernel-native controller driver installation because --no-controller-bridge was selected."
 fi
 
 if [ "$NO_NATIVE" -eq 0 ]; then
@@ -209,7 +209,7 @@ if [ "$NO_NATIVE" -eq 0 ]; then
     if NATIVE_INSTALL_OUTPUT="$(python3 "$APP_FILE" --install-native 2>&1)"; then
         printf '%s\n' "$NATIVE_INSTALL_OUTPUT"
         if [[ "$NATIVE_INSTALL_OUTPUT" == *"Native NVIDIA Flatpak skipped:"* ]]; then
-            warn "NVIDIA's native client was not installed or updated because its declared runtime is end-of-life; the FLASH browser and controller bridge remain available."
+            warn "NVIDIA's native client was not installed or updated because its declared runtime is end-of-life; the FLASH browser and kernel controller driver remain available."
         else
             log "NVIDIA's official GeForce NOW Flatpak installation completed."
         fi
