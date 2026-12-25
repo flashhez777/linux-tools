@@ -372,8 +372,9 @@ from pathlib import Path
 args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
-target = Path(args[args.index("-o") + 1])
-url = args[-1]
+output_index = args.index("-o")
+target = Path(args[output_index + 1])
+url = args[output_index - 1]
 markers = {
     "flash_explorer.py": "FLASH_WINDOWS10_EXPLORER_V1",
     "flash_task_manager.py": "FLASH_WINDOWS10_TASK_MANAGER_V1",
@@ -382,7 +383,7 @@ markers = {
     "flash_media_player.py": "FLASH_WINDOWS10_MEDIA_PLAYER_V1",
     "flash_photo_viewer.py": "FLASH_WINDOWS10_PHOTO_VIEWER_V1",
 }
-filename = url.rsplit("/", 1)[-1]
+filename = url.split("?", 1)[0].rsplit("/", 1)[-1]
 if filename in markers:
     target.write_text(
         "#!/usr/bin/env python3\\n# " + markers[filename] + "\\nprint('FLASH test stub')\\n",
@@ -457,6 +458,7 @@ else:
             env = os.environ.copy()
             env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
                         "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE",
+                        "GH_TOKEN": "test-token-with-contents-read",
                         "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", "")})
 
             installed = subprocess.run([ "bash", str(SCRIPT), "install", "--motion", "full"], env=env,

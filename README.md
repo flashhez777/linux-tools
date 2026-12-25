@@ -779,8 +779,16 @@ This recreates supported Windows 10 appearance patterns through native Linux com
 Install and apply the Windows 10 desktop profile from a Kali/Xfce session with one command:
 
 ```bash
-curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-windows10-xfce.sh | bash
+# Authenticate once; the repo is private.
+gh auth login --hostname github.com --git-protocol https --web
+
+# Download the installer through GitHub's authenticated Contents API.
+set -o pipefail
+gh api -H 'Accept: application/vnd.github.raw+json' \
+  'repos/flashhez777/linux-tools/contents/install-flash-windows10-xfce.sh?ref=main' | bash
 ```
+
+The GitHub account/token must have read access to this private repository (Contents: read for a fine-grained token, or repo scope for a classic token). Do not use the unauthenticated raw.githubusercontent.com URL; GitHub returns 404 for private repositories.
 
 Run it as your normal desktop user, **not** with `sudo`. The installer checks the distribution and Xfce session, downloads and syntax-validates the latest FLASH profile, installs only missing prerequisites through apt (asking for administrator approval only when needed), installs the profile under `~/.local/bin`, and runs its persistent `install --desktop xfce` configuration. It downloads the Windows 10 Hero wallpaper and pinned cursor artwork through the profile's existing installer. To avoid package installation entirely, pass `--skip-dependencies` when all prerequisites are already installed.
 
@@ -886,10 +894,12 @@ set -euo pipefail
 tmp="$(mktemp)"
 trap 'rm -f -- "$tmp"' EXIT
 
-curl -fsSL --retry 3 --connect-timeout 10 \
-  --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh \
-  -o "$tmp"
+gh auth status >/dev/null 2>&1 || \
+  gh auth login --hostname github.com --git-protocol https --web
+
+gh api -H 'Accept: application/vnd.github.raw+json' \
+  'repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main' \
+  > "$tmp"
 
 bash -n "$tmp"
 bash "$tmp" install --desktop auto --motion balanced
@@ -930,12 +940,15 @@ The optional adaptive performance service is independent from appearance and rem
 Performance tuning is a separate, explicit opt-in. The `--performance` option reuses the repository's existing FLASH Adaptive Performance Tuner; it does not create a second CPU governor daemon.
 
 ```bash
-tmp="$(mktemp)" || exit 1
+set -euo pipefail
+tmp="$(mktemp)"
 trap 'rm -f -- "$tmp"' EXIT
-curl -fsSL --retry 3 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh \
-  -o "$tmp" &&
-bash -n "$tmp" &&
+gh auth status >/dev/null 2>&1 || \
+  gh auth login --hostname github.com --git-protocol https --web
+gh api -H 'Accept: application/vnd.github.raw+json' \
+  'repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main' \
+  > "$tmp"
+bash -n "$tmp"
 bash "$tmp" install --desktop auto --performance
 ```
 
