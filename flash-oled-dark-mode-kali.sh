@@ -174,7 +174,7 @@ Desktop selection:
 
 Design language:
   Windows 10 icons: FLASH-authored Metro-style icons for apps, folders, devices, MIME types, actions and status; no Kali icon-theme inheritance.
-  Start logo: original Windows 10 four-pane white mark on a transparent taskbar surface; all Start-menu aliases are regenerated on every apply.
+  Start logo: original Windows 10 four-pane dark mark on a transparent light-taskbar surface; all Start-menu aliases are regenerated on every apply.
   Sounds: local Windows 10 Media WAVs mapped into the FLASH XDG sound theme; startup plays at login.
   Thunar: GTK activation/navigation sound hook is scoped to Thunar and requires a new Xfce login.
   Windows-style cursor: 24px.
