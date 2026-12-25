@@ -13,7 +13,6 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
 WINDOWS10_THEME_VERSION=3
 WINDOWS10_RELEASE="22H2"
 WINDOWS10_DESKTOP_IDENTITY_MARKER="FLASH_WINDOWS10_DESKTOP_IDENTITY_V1"
-WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"
 WINDOWS10_TASKBAR_SIZE=40
 WINDOWS10_TASKBAR_ICON_SIZE=24
 WINDOWS10_TINT2_MARKER="FLASH_WINDOWS10_TINT2_V1"
@@ -3568,7 +3567,6 @@ time1_format = %H:%M
 time2_format = %d.%m.%Y
 time1_font = Segoe UI 9
 time2_font = Segoe UI 8
-time2_font_color = #5C6570 100
 tooltip_padding = 5 5
 tooltip_show_timeout = 0.5
 tooltip_hide_timeout = 0.1
