@@ -425,7 +425,7 @@ class CrossVendorGpuPolicyTests(unittest.TestCase):
         attribute = Path("/sys/bus/pci/devices/0000:05:00.0/power_dpm_force_performance_level")
         for profile, expected in (
             ("balanced", "auto"), ("performance", "high"),
-            ("gaming", "high"), ("battery", "low"),
+            ("max-performance", "high"), ("gaming", "high"), ("battery", "low"),
         ):
             with self.subTest(profile=profile), \
                  mock.patch.object(service.kernel, "resolve_amd_performance_path", return_value=attribute), \
