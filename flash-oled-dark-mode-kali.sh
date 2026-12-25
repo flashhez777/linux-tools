@@ -4895,7 +4895,8 @@ status() {
     printf '  Windows 10 startup sound: %s\n' "$( [[ -f "$WINDOWS10_STARTUP_SOUND_AUTOSTART" ]] && echo enabled || echo not-configured )"
     printf '  Thunar navigation sound module: %s\n' "$( [[ -f "$THUNAR_SOUND_MODULE" ]] && echo installed || echo unavailable )"
     printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
-    if [[ "$(detect_desktop)" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
+    if [[ "$(detect_desktop)" == "xfce" || "$DESKTOP_OVERRIDE" == "xfce" ]] &&
+       command -v xfconf-query >/dev/null 2>&1; then
       printf '  Windows 10 taskbar target: bottom / full width / 40px; extra panels auto-hidden\n'
       local panel_id panel_position panel_length panel_size panel_autohide
       while IFS= read -r panel_id; do
