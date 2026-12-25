@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# FLASH_OLED_DARK_MODE_KALI_V1
-# FLASH Windows 10 Light OLED: Linux-native classic shell, compositor and Explorer-equivalent profile.
-# Reversible, per-user styling for Kali, Linux Mint, KDE Plasma, GNOME and Xfce.
-# No sudo for theme-only mode; adaptive performance is explicitly opt-in.
+# FLASH_ARCH_KALI_MINT_OLED_V1
+# FLASH Arch × Kali × Linux Mint inspired true-OLED desktop profile.
+# Kali-native session, panel, menus, icons and workflows remain intact.
+# Reversible per-user appearance; adaptive system performance remains opt-in.
 set -Eeuo pipefail
 
 INSTALL_PATH="${HOME}/.local/bin/flash-oled-dark-mode-kali.sh"
@@ -10,6 +10,15 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
+ARCH_KALI_MINT_OLED_VERSION=1
+ARCH_KALI_MINT_PROFILE_MARKER_FILE="$STATE_DIR/arch-kali-mint-oled-v1"
+ARCH_KALI_MINT_WALLPAPER="$HOME/.local/share/backgrounds/flash-arch-kali-mint-oled.svg"
+ARCH_KALI_MINT_MOUSEPAD_STYLE_ID="flash-arch-kali-mint-oled"
+ARCH_KALI_MINT_KDE_SCHEME="FLASH-Arch-Kali-Mint-OLED"
+NATIVE_GTK_THEME="Adwaita-dark"
+NATIVE_ICON_THEME="Adwaita"
+NATIVE_CURSOR_THEME="Adwaita"
+NATIVE_XFWM_THEME="Default"
 WINDOWS10_THEME_VERSION=4
 WINDOWS10_RELEASE="22H2"
 WINDOWS10_DESKTOP_IDENTITY_MARKER="FLASH_WINDOWS10_DESKTOP_IDENTITY_V1"
@@ -349,6 +358,11 @@ target_files() {
     '.config/gtk-4.0/gtk.css' \
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
+    '.local/share/backgrounds/flash-arch-kali-mint-oled.svg' \
+    '.local/share/gtksourceview-3.0/styles/flash-arch-kali-mint-oled.xml' \
+    '.local/share/gtksourceview-4/styles/flash-arch-kali-mint-oled.xml' \
+    '.local/share/gtksourceview-5/styles/flash-arch-kali-mint-oled.xml' \
+    '.local/share/color-schemes/FLASH-Arch-Kali-Mint-OLED.colors' \
     '.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml' \
     '.config/tint2/flash-windows10.tint2rc' \
     '.config/autostart/flash-windows10-taskbar.desktop' \
@@ -702,10 +716,10 @@ choose_fonts() {
   local candidate
   UI_FONT="Sans"
   MONO_FONT="Monospace"
-  for candidate in "Segoe UI" "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
+  for candidate in "Inter" "Noto Sans" "Cantarell" "DejaVu Sans" "Liberation Sans"; do
     if font_available "$candidate"; then UI_FONT="$candidate"; break; fi
   done
-  for candidate in "Cascadia Code" "Consolas" "JetBrains Mono" "Hack" "Fira Code" "Source Code Pro" "DejaVu Sans Mono" "Liberation Mono"; do
+  for candidate in "JetBrains Mono" "Fira Code" "Hack" "Source Code Pro" "Noto Sans Mono" "DejaVu Sans Mono" "Liberation Mono"; do
     if font_available "$candidate"; then MONO_FONT="$candidate"; break; fi
   done
 }
