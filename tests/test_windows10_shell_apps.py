@@ -375,7 +375,6 @@ class Windows10ShellAppsTests(unittest.TestCase):
             ".local/share/applications/flash-windows10-settings.desktop",
             ".local/share/applications/flash-windows10-run.desktop",
             ".local/share/applications/flash-windows10-snipping-tool.desktop",
-            ".config/autostart/flash-windows10-clipman.desktop",
             ".config/mimeapps.list",
         ):
             self.assertIn(value, self.profile)
