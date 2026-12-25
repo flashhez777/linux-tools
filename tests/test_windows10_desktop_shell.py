@@ -101,7 +101,12 @@ class Windows10DesktopShellTests(unittest.TestCase):
     def test_documentation_describes_preserved_panel_and_native_app_limits(self):
         for value in (
             "existing panel",
-            "every configured item",
+            "panel layout",
+            "plugin IDs",
+            "item order",
+            "unrelated plugin settings",
+            "existing Start-menu plugin",
+            "menu-specific appearance settings",
             "Task Manager",
             "File Explorer",
             "dimensions",
