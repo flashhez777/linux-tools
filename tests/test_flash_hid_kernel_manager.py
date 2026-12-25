@@ -168,5 +168,19 @@ class KernelHidIdentificationTests(unittest.TestCase):
         self.assertNotIn(["/sbin/modprobe", "uhid"], runner.call_args_list)
 
 
+    def test_sysfs_capability_bitmaps_preserve_most_significant_word_order(self):
+        value = "0000000000000001 0000000000000002"
+        bitmap = manager._parse_hex_bitmap(value)
+
+        self.assertEqual(bitmap, (1 << 64) | 2)
+        self.assertTrue(manager._has_bit(bitmap, 64))
+        self.assertTrue(manager._has_bit(bitmap, 1))
+        self.assertFalse(manager._has_bit(bitmap, 65))
+
+    def test_sysfs_capability_bitmap_parser_rejects_malformed_words(self):
+        self.assertEqual(manager._parse_hex_bitmap("00000001 invalid"), 0)
+        self.assertEqual(manager._parse_hex_bitmap(""), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
