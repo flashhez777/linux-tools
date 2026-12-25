@@ -173,8 +173,9 @@ Design language:
   Desktop icons: Home, This PC, Recycle Bin and attached drives on supported Xfce sessions.
   Native shell apps: File Explorer, Task Manager, Settings, Run, Snipping Tool, winver,
   DWM controls, Windows Media Player and Photos.
-  Windows-key shortcuts: Win+E Explorer, Win+R Run, Win+I Settings, Win+Shift+S Snipping Tool,
-  Win+V clipboard history when xfce4-clipman is installed, Win+L lock, Win+Tab task switcher,
+  Windows-key shortcuts: Win+E Explorer, Win+R Run, Win+I Settings, Win+S Search,
+  Win+Shift+S Snipping Tool, Win+V clipboard history when xfce4-clipman is installed,
+  Win+L lock, Win+Tab task switcher,
   Win+Left/Right snap, Win+Up maximize and Win+D show desktop.
   File Explorer includes Windows 10-style right-click menus and media/photo Open With entries.
   These application entries never add, remove, reorder or replace any existing panel items.
@@ -287,7 +288,6 @@ target_files() {
     '.local/share/applications/flash-windows10-settings.desktop' \
     '.local/share/applications/flash-windows10-run.desktop' \
     '.local/share/applications/flash-windows10-snipping-tool.desktop' \
-    '.config/autostart/flash-windows10-clipman.desktop' \
     '.config/mimeapps.list' \
     '.config/xfce4/helpers.rc' \
     '.local/share/xfce4/helpers/custom-FileManager.desktop' \
@@ -3195,26 +3195,8 @@ write_windows10_xfce_launchers() {
   install -d -m 0755 "$applications"
 
   terminal_cmd="$(command -v xfce4-terminal || command -v x-terminal-emulator || true)"
-  if command -v xfce4-clipman >/dev/null 2>&1; then
-    local clipman_autostart="$AUTOSTART_DIR/flash-windows10-clipman.desktop"
-    if [[ ! -L "$AUTOSTART_DIR" && ! -L "$clipman_autostart" ]]; then
-      install -d -m 0755 "$AUTOSTART_DIR"
-      cat > "$clipman_autostart" <<'FLASHCLIPMAN'
-[Desktop Entry]
-Type=Application
-Name=FLASH Clipboard History
-Comment=Windows-key clipboard history for the Xfce session
-Exec=xfce4-clipman
-Terminal=false
-X-GNOME-Autostart-enabled=true
-NoDisplay=true
-# FLASH_WINDOWS10_CLIPMAN_AUTOSTART_V1
-FLASHCLIPMAN
-      chmod 0644 "$clipman_autostart"
-    else
-      warn "Refusing a symbolic-link clipboard manager autostart path."
-    fi
-  fi
+  # Debian's xfce4-clipman package already supplies its own XDG session
+  # autostart entry. Do not write a second user-level autostart instance.
   if [[ -x "$HOME/.local/bin/flash-windows10-experience" ]]; then
     "$HOME/.local/bin/flash-windows10-experience" apply ||
       warn "Could not apply every Windows-key shortcut; existing custom shortcuts were preserved."
