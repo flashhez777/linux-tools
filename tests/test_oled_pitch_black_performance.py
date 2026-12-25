@@ -131,6 +131,7 @@ exit 2
                 "FLASH_FAKE_INSTALLER": str(installer),
                 "FLASH_FAKE_INSTALL_LOG": str(log),
                 "FLASH_FAKE_PERFORMANCE_MARKER": str(installed),
+                "GH_TOKEN": "fixture-token-not-a-secret",
             })
 
             enabled = subprocess.run(
