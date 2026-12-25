@@ -3673,6 +3673,10 @@ case "${1:-start}" in
       fi
       rm -f -- "$pid_file"
     fi
+    if pgrep -x tint2 >/dev/null 2>&1; then
+      printf 'An unrelated Tint2 instance is already running; refusing to create an overlapping taskbar. Stop it or use its configuration before applying FLASH.\n' >&2
+      exit 1
+    fi
 
     : > "$log_file"
     chmod 0600 "$log_file"
@@ -3750,8 +3754,11 @@ EOF
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$applications" >/dev/null 2>&1 || true
   fi
-  nohup "$wrapper" start >/dev/null 2>&1 </dev/null &
-  info "Dedicated Windows 10 Tint2 shell installed: Start, Search, Task View, pinned apps, running-window taskbar, notification area and clock."
+  if "$wrapper" start; then
+    info "Dedicated Windows 10 Tint2 shell active: Start, Search, Task View, pinned apps, running-window taskbar, notification area and clock."
+  else
+    warn "The Windows 10 Tint2 shell could not be activated. The original Xfce panel was left in place; see $HOME/.local/state/flash-oled-dark-mode/tint2.log."
+  fi
 }
 
 stop_windows10_tint2_taskbar() {
