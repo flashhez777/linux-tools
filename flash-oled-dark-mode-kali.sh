@@ -746,7 +746,6 @@ xfconf_targets() {
     'xfwm4|/general/prevent_focus_stealing' \
     'xfwm4|/general/focus_delay' \
     'xfwm4|/general/raise_on_focus' \
-    'xfwm4|/general/borderless_maximize' \
     'xfwm4|/general/show_app_icon' \
     'xfwm4|/general/full_width_title' \
     'xfwm4|/general/cycle_draw_frame' \
@@ -2624,7 +2623,6 @@ apply_xfce_appearance() {
   xfconf_set xfwm4 /general/prevent_focus_stealing true bool || warn "Could not prevent background applications from stealing focus."
   xfconf_set xfwm4 /general/focus_delay 250 int || warn "Could not set the Xfwm focus delay."
   xfconf_set xfwm4 /general/raise_on_focus true bool || warn "Could not raise focused windows."
-  xfconf_set xfwm4 /general/borderless_maximize true bool || warn "Could not enable borderless maximization."
   xfconf_set xfwm4 /general/show_app_icon true bool || warn "Could not show application icons in titlebars."
   xfconf_set xfwm4 /general/full_width_title true bool || warn "Could not enable full-width titlebars."
   xfconf_set xfwm4 /general/cycle_draw_frame true bool || warn "Could not enable window-switcher frame drawing."
