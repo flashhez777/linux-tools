@@ -56,7 +56,7 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         self.assertNotIn("apt-get autoremove", self.source)
 
     def test_profile_download_is_https_validated_and_atomically_installed(self):
-        self.assertIn("https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main", self.source)
+        self.assertIn("https://api.github.com/repos/flashhez777/linux-tools/contents/flash-windows10-light-oled-legacy.sh?ref=main", self.source)
         self.assertIn("# FLASH_OLED_DARK_MODE_KALI_V1", self.source)
         self.assertIn("write_windows10_tint2_taskbar() {", self.source)
         self.assertIn("panel_position = bottom center horizontal", self.source)
@@ -84,7 +84,7 @@ class Windows10XfceInstallerTests(unittest.TestCase):
             self.assertNotIn(forbidden, self.source)
 
     def test_custom_flash_start_menu_does_not_require_or_create_a_whisker_plugin(self):
-        profile = (ROOT / "flash-oled-dark-mode-kali.sh").read_text(encoding="utf-8")
+        profile = (ROOT / "flash-windows10-light-oled-legacy.sh").read_text(encoding="utf-8")
         self.assertIn("Exec=flash-start-menu", profile)
         self.assertIn("FLASH_WINDOWS10_START_MENU_V1", profile)
         self.assertNotIn("xfce4-panel --add=whiskermenu", profile)
@@ -111,7 +111,7 @@ class Windows10XfceInstallerTests(unittest.TestCase):
 
     def test_private_repository_download_uses_authenticated_contents_api(self):
         for value in (
-            "https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main",
+            "https://api.github.com/repos/flashhez777/linux-tools/contents/flash-windows10-light-oled-legacy.sh?ref=main",
             "${GH_TOKEN:-${GITHUB_TOKEN:-}}",
             "gh auth token",
             "Authorization: Bearer",
