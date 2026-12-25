@@ -74,10 +74,13 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertNotIn("flash boot", self.script.lower())
         self.assertIn("does not replace", self.script.lower())
 
-    def test_batch_launcher_uses_windows_powershell_without_admin_or_termux(self):
+    def test_batch_launcher_bootstraps_the_powershell_installer_without_termux(self):
         self.assertIn("powershell.exe", self.launcher.lower())
         self.assertIn("-executionpolicy bypass", self.launcher.lower())
         self.assertIn("flash-win10-android11-cubot-note9.ps1", self.launcher)
+        self.assertIn("raw.githubusercontent.com/flashhez777/linux-tools/", self.launcher)
+        self.assertIn("Invoke-WebRequest", self.launcher)
+        self.assertIn("%LOCALAPPDATA%", self.launcher)
         self.assertNotIn("termux", self.launcher.lower())
 
 
