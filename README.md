@@ -1042,7 +1042,7 @@ The theme restore does not remove the independently installed performance servic
 ### Compatibility and safety limits
 
 - GTK applications and the explicitly supported desktop settings receive the theme. Qt, Electron, browser websites, games, login screens, boot splash and TTY consoles are not forcibly re-themed.
-- Plasma receives a native KDE colour scheme; panel layout and plasmoid geometry are deliberately preserved. Cinnamon receives a local Cinnamon theme; the existing panel arrangement is preserved. GNOME Shell CSS only activates if the GNOME User Themes extension is already installed and exposes its settings schema. On Xfce, the Start-menu panel becomes the Windows 10 taskbar and additional panels auto-hide; panel plug-in inventory/order is preserved and original geometry is backed up. This remains a graphical-session makeover, not a Windows OS installation.
+- Plasma receives a native KDE colour scheme; panel layout and plasmoid geometry are deliberately preserved. Cinnamon receives a local Cinnamon theme; the existing panel arrangement is preserved. GNOME Shell CSS only activates if the GNOME User Themes extension is already installed and exposes its settings schema. On Xfce, Tint2 and FLASH Start/Task View replace the visible panel/Start surface; the original Xfce panel configuration and plug-in arrays are retained and explicitly restored. This remains a graphical-session makeover, not a Windows OS installation.
 - The script does not add VAIN-style GPU controls, interrupt-affinity editors, NIC tuning pages, firmware changes, overclocking or process/thread manager tools. Those require separate hardware-aware tools and should not be inferred from a visual theme.
 - It does not disable telemetry/security services, system updates, Defender, UAC, Secure Boot, firewall protections or package-manager safeguards.
 - A pitch-black theme reduces pixel power only on emissive displays such as OLED. Kali laptops and desktops with IPS/LCD panels still display black as backlit pixels.
@@ -1798,7 +1798,7 @@ flash-oled-dark-mode-kali.sh restore</code></pre>
 
 The desktop tuner keeps its own preference snapshot under the user's XDG state directory. The appearance engine keeps the first-run file and Xfconf snapshot under ~/.local/state/flash-oled-dark-mode. The repair command restores the saved pre-FLASH UI settings and re-applies Windows 10 Light OLED; restore returns to the saved original appearance.
 
-The Windows 10 profile renders its Start logo as four white panes on a solid Windows blue tile (#0078D7), regenerates the Start-menu icon aliases on every apply, and keeps that identity across the existing Whisker/Applications Menu button. Re-running `install` or `apply` preserves the active profile and its first-run backup; it does not automatically restore the pre-FLASH desktop. Rollback remains an explicit `restore` or `repair` operation.
+The Windows 10 profile renders its Start logo as four white panes on a solid Windows blue tile (#0078D7), regenerates the Start-menu icon aliases on every apply, and uses that identity in the FLASH Start application and Tint2 launcher. Re-running `install` or `apply` preserves the active profile and its first-run backup; it does not automatically restore the pre-FLASH desktop. Rollback remains explicit through `restore` or `repair`.
 
 ### Wallpaper and compositor boundaries
 
