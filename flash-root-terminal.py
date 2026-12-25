@@ -57,6 +57,19 @@ elif action == "remove":
         raise SystemExit("FLASH /etc/shells registration was edited; preserving it.")
     del lines[index:index + 2]
     result = "\n".join(lines) + ("\n" if original.endswith("\n") and lines else "")
+elif action == "remove-all":
+    kept = []
+    index = 0
+    while index < len(lines):
+        if lines[index].startswith("# FLASH_ROOT_TERMINAL_SHELL_UID_"):
+            if index + 1 >= len(lines) or lines[index + 1] != wrapper:
+                raise SystemExit("A FLASH /etc/shells marker was edited; preserving it.")
+            index += 2
+            continue
+        kept.append(lines[index])
+        index += 1
+    lines = kept
+    result = "\n".join(lines) + ("\n" if original.endswith("\n") and lines else "")
 else:
     raise SystemExit("Invalid /etc/shells operation.")
 fd, temporary = tempfile.mkstemp(prefix=".flash-root-terminal-", dir=os.path.dirname(path))
@@ -358,11 +371,10 @@ def uninstall(uid: int | None = None) -> int:
             f"The account login shell was changed manually to {account.pw_shell}; refusing to overwrite it."
         )
 
-    if state.get("shells_entry_added"):
-        _edit_shells("remove", account.pw_uid)
     _run_privileged(["rm", "-f", "--", str(_state_path(account.pw_uid))])
     other_users = _getent_accounts_using_wrapper(account.pw_uid)
     if not other_users:
+        _edit_shells("remove-all", account.pw_uid)
         _run_privileged(["rm", "-f", "--", str(WRAPPER_PATH)])
     print(f"Restored {account.pw_name}'s original login shell: {state['original_shell']}")
     print("New terminal sessions will use the original shell again.")
