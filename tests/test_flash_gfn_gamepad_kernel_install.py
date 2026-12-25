@@ -34,7 +34,7 @@ class KernelGamepadInstallerTests(unittest.TestCase):
         self.assertIn('systemctl disable --now "$legacy_service"', self.source)
         self.assertIn("competing physical-input owners", self.source)
         self.assertLess(
-            self.source.index('systemctl disable --now "$LEGACY_BRIDGE_SERVICE"'),
+            self.source.index('for legacy_service in "$LEGACY_BRIDGE_SERVICE" "$LEGACY_UHID_SERVICE"; do'),
             self.source.index('modprobe "$MODULE_NAME" ||'),
         )
 
