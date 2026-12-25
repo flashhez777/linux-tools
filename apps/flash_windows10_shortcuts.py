@@ -31,6 +31,7 @@ def binding_specs(home: Path | None = None, which=shutil.which) -> list[tuple[st
         (CHANNEL, "/commands/custom/<Super><Shift>s", str(local_bin / "flash-snipping-tool"), "Snipping Tool"),
     ]
     optional = [
+        ("/commands/custom/<Super>s", "xfce4-appfinder", "Search"),
         ("/commands/custom/<Super>v", "xfce4-clipman-history", "Clipboard history"),
         ("/commands/custom/<Super>l", "xflock4", "Lock screen"),
     ]
