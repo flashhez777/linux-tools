@@ -254,7 +254,7 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         for marker in ("ABS_X", "ABS_Y", "ABS_RX", "ABS_RY", "ABS_Z", "ABS_RZ",
                        "ABS_HAT0X", "ABS_HAT0Y", "BTN_SOUTH", "BTN_EAST",
                        "BTN_WEST", "BTN_NORTH", "BTN_TL", "BTN_TR",
-                       "BTN_TL2", "BTN_TR2", "BTN_SELECT", "BTN_START"):
+                       "BTN_SELECT", "BTN_START", "BTN_MODE", "BTN_THUMBL", "BTN_THUMBR"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.source)
 
