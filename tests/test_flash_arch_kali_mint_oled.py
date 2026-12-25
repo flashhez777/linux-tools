@@ -72,7 +72,7 @@ class ArchKaliMintOledTests(unittest.TestCase):
         body = function_body(self.source, "apply_arch_kali_mint_desktop")
         for forbidden in ("xfce4-panel --quit", "xfce4-panel --restart", "tint2", "plugin-ids", "xfce4-panel|"):
             self.assertNotIn(forbidden, body)
-        self.assertIn("Xfce panel and Kali menu layout are preserved", self.source)
+        self.assertIn("Xfce native panel and Kali menu layout are preserved", self.source)
         self.assertIn("stop_windows10_tint2_taskbar", self.source)
 
     def test_terminal_uses_a_kali_dark_palette_and_preserves_terminal_workflow(self):
