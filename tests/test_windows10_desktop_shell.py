@@ -104,7 +104,7 @@ class Windows10DesktopShellTests(unittest.TestCase):
             "every configured item",
             "Task Manager",
             "File Explorer",
-            "panel geometry",
+            "dimensions",
             "actual Linux window managers",
             "rollback",
         ):
