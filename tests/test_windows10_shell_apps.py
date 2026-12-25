@@ -263,8 +263,9 @@ class Windows10ShellAppsTests(unittest.TestCase):
     def test_explorer_context_menu_sorts_folders_before_files(self):
         source = self.read_app("flash_explorer.py")
         self.assertIn('sort_functions = {', source)
-        self.assertIn('"modified": lambda item: item["date"]', source)
+        self.assertIn('"modified": lambda item: item["modified_timestamp"]', source)
         self.assertIn('"type": lambda item: item["type"].casefold()', source)
+        self.assertIn('"modified_timestamp": info.st_mtime', source)
         self.assertIn('"size": lambda item: item["size_bytes"]', source)
         self.assertIn('"modified": lambda item: item["modified_timestamp"]', source)
         self.assertIn("for item in directories + files:", source)
@@ -300,7 +301,8 @@ class Windows10ShellAppsTests(unittest.TestCase):
             'filename="${entry%%|*}"',
             'marker="${entry#*|}"',
             'FLASH_WINDOWS10_UPDATE_APPS:-0',
-            'if [[ -f "$target" ]] && grep -Fq "$marker" "$target"',
+            'if [[ "${FLASH_WINDOWS10_UPDATE_APPS:-0}" != "1" ]] &&',
+            '[[ -f "$target" ]] && grep -Fq "$marker" "$target"; then',
             'mv -f -- "$staged" "$target"',
         ):
             self.assertIn(value, self.profile)
