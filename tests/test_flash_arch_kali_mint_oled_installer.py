@@ -49,7 +49,7 @@ class ArchKaliMintInstallerTests(unittest.TestCase):
             "LEGACY_STATE",
             "migrate_legacy_windows_profile() {",
             'bash "$LEGACY_DOWNLOAD" restore',
-            "legacy backup state remains",
+            "Legacy backup state remains",
         ):
             self.assertIn(token, self.source)
         main = self.source[self.source.index("main() {"):]
