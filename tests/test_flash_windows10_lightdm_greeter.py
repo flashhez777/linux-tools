@@ -135,6 +135,13 @@ class Windows10LightDMGreeterTests(unittest.TestCase):
         self.assertTrue(self._target("usr/local/share/icons/FLASH-Windows10-Cursors/scalable/test.svg").is_file())
         self.assertTrue(self._target("usr/local/share/backgrounds/flash-windows10-greeter.jpg").is_file())
 
+    def test_existing_lightdm_config_permissions_are_preserved(self):
+        self.config.chmod(0o600)
+        self._run("install", check=True)
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self._run("restore", check=True)
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+
     def test_existing_system_assets_are_restored_byte_for_byte(self):
         original_assets = {
             "usr/local/share/themes/FLASH-Windows10-Light-OLED/original.txt": b"old-theme",
@@ -216,7 +223,8 @@ class Windows10LightDMGreeterTests(unittest.TestCase):
     def test_status_is_read_only(self):
         before = self.config.read_bytes()
         result = self._run("status", check=True)
-        self.assertIn("First-run backup: absent", result.stdout)
+        expected = "absent" if os.geteuid() == 0 else "inaccessible (run status with sudo)"
+        self.assertIn(f"First-run backup: {expected}", result.stdout)
         self.assertEqual(self.config.read_bytes(), before)
 
     def test_test_mode_cannot_target_the_real_system_root(self):
