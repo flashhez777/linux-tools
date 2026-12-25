@@ -334,6 +334,21 @@ class SafeTuningTests(unittest.TestCase):
         self.assertEqual(calls[5], ["flatpak", "info", "--user", "org.freedesktop.Platform//26.08"])
         self.assertEqual(calls[6], ["flatpak", "info", "--user", app.APP_ID])
 
+    def test_install_fails_when_flatpak_does_not_register_the_native_app(self):
+        responses = [
+            type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "[Application]\nruntime=org.freedesktop.Platform/x86_64/26.08\n", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "Freedesktop runtime installed", "stderr": ""})(),
+            type("R", (), {"returncode": 1, "stdout": "", "stderr": "application ref not installed"})(),
+        ]
+        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"):
+            with patch.object(app, "run_command", side_effect=responses):
+                with self.assertRaisesRegex(RuntimeError, "verification failed for com.nvidia.geforcenow"):
+                    app.install_official_client(as_of=app.date(2026, 12, 24))
+
     def test_launch_falls_back_to_flash_chromium_browser_when_flatpak_is_missing(self):
         with patch.object(app, "flatpak_installed", return_value=False), \
              patch.object(app, "launch_flash_browser", return_value="FLASH browser launched") as launch_browser:
