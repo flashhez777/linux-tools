@@ -45,28 +45,47 @@ class NetworkParserTests(unittest.TestCase):
 
 
 class ControllerBridgeInfoTests(unittest.TestCase):
-    def test_controller_bridge_inactive_message_is_exact_and_shown_at_gui_startup(self):
+    def test_controller_kernel_driver_inactive_message_is_exact_and_shown_at_gui_startup(self):
         expected = (
-            "[FLASH][INFO] Optional controller compatibility bridge is bundled but not enabled; "
-            "use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
+            "[FLASH][INFO] Kernel controller mapper is not installed. "
+            "Use --install-controller-bridge to build the DKMS input driver for this kernel."
         )
         self.assertEqual(app.CONTROLLER_BRIDGE_INFO, expected)
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
+             patch.object(app.Path, "is_dir", return_value=False), \
              patch.object(app, "run_command", return_value=type("R", (), {
-                 "returncode": 3, "stdout": "inactive\n", "stderr": ""
+                 "returncode": 3, "stdout": "inactive\\n", "stderr": ""
              })()):
             self.assertEqual(app.controller_bridge_startup_message(), expected)
         import inspect
         self.assertIn("self._write(controller_bridge_startup_message())", inspect.getsource(app.FlashApp.__init__))
 
-    def test_controller_bridge_active_message_reflects_live_service_state(self):
+    def test_controller_kernel_driver_active_message_reflects_module_and_profile_service_state(self):
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
+             patch.object(app.Path, "is_dir", return_value=True), \
              patch.object(app, "run_command", return_value=type("R", (), {
-                 "returncode": 0, "stdout": "active\n", "stderr": ""
+                 "returncode": 0, "stdout": "active\\n", "stderr": ""
+             })()) as run:
+            message = app.controller_bridge_startup_message()
+
+        self.assertEqual(
+            message,
+            "[FLASH][OK] Kernel-resident controller mapper is loaded. Profile manager active.",
+        )
+        run.assert_called_once_with(
+            ["/usr/bin/systemctl", "is-active", "flash-gfn-input-profiles.service"],
+            timeout=5,
+        )
+
+    def test_kernel_module_can_be_loaded_even_when_profile_manager_is_inactive(self):
+        with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
+             patch.object(app.Path, "is_dir", return_value=True), \
+             patch.object(app, "run_command", return_value=type("R", (), {
+                 "returncode": 3, "stdout": "inactive\\n", "stderr": ""
              })()):
             self.assertEqual(
                 app.controller_bridge_startup_message(),
-                "[FLASH][INFO] Controller compatibility bridge is installed and active.",
+                "[FLASH][OK] Kernel-resident controller mapper is loaded. Profile manager is not active.",
             )
 
 
