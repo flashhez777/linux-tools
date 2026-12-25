@@ -5250,6 +5250,29 @@ choose_arch_kali_mint_assets() {
     if arch_xfwm_available "$candidate"; then NATIVE_XFWM_THEME="$candidate"; break; fi
   done
 
+  # On Xfce, preserve the existing Kali icon/cursor identity whenever the
+  # selected theme still exists locally. Only the GTK chrome is switched to
+  # an installed dark variant when the current GTK theme is not already dark.
+  if command -v xfconf-query >/dev/null 2>&1; then
+    local current_icon current_cursor current_gtk current_wm
+    current_icon="$(xfconf-query -c xsettings -p /Net/IconThemeName 2>/dev/null || true)"
+    current_cursor="$(xfconf-query -c xsettings -p /Net/CursorThemeName 2>/dev/null || true)"
+    current_gtk="$(xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || true)"
+    current_wm="$(xfconf-query -c xfwm4 -p /general/theme 2>/dev/null || true)"
+    if [[ -n "$current_icon" ]] && arch_icon_available "$current_icon"; then
+      NATIVE_ICON_THEME="$current_icon"
+    fi
+    if [[ -n "$current_cursor" ]] && arch_icon_available "$current_cursor"; then
+      NATIVE_CURSOR_THEME="$current_cursor"
+    fi
+    if [[ "$current_gtk" == *Dark* || "$current_gtk" == *dark* ]]; then
+      if arch_theme_available "$current_gtk"; then NATIVE_GTK_THEME="$current_gtk"; fi
+    fi
+    if [[ -n "$current_wm" && ( "$current_wm" == *Dark* || "$current_wm" == *dark* ) ]]; then
+      if arch_xfwm_available "$current_wm"; then NATIVE_XFWM_THEME="$current_wm"; fi
+    fi
+  fi
+
   info "Native assets: GTK=$NATIVE_GTK_THEME, icons=$NATIVE_ICON_THEME, cursor=$NATIVE_CURSOR_THEME, Xfwm4=$NATIVE_XFWM_THEME"
 }
 
@@ -5550,6 +5573,10 @@ write_kali_terminal() {
   ini_set "$file" Configuration ScrollingOnOutput 'FALSE'
   ini_set "$file" Configuration ScrollingOnKeystroke 'TRUE'
   ini_set "$file" Configuration ScrollingUnlimited 'FALSE'
+  # Remove stale Windows/Command-Prompt title overrides left by partial older installs.
+  if [[ -f "$file" && ! -L "$file" ]]; then
+    sed -i -e '/^TitleMode=/d' -e '/^TitleInitial=/d' "$file"
+  fi
 }
 
 write_arch_kali_mint_mousepad() {
