@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Windows 10 terminal, Mousepad and Xfwm4 tuning contracts."""
 from pathlib import Path
-import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,6 +57,7 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             "TitleInitial 'Command Prompt'",
         ):
             self.assertIn(value, terminal)
+        self.assertNotIn("TabPosition 'GTK_POS_TOP'", terminal)
 
     def test_xfce_terminal_uses_documented_xfconf_property_names(self):
         targets = self.function_body("xfconf_targets")
@@ -75,6 +75,12 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             self.assertIn(f"xfce4-terminal|/{key}", targets)
         for invalid in ("misc-show-menubar", "misc-show-toolbar", "misc-show-borders", "/tab-position"):
             self.assertNotIn(f"xfce4-terminal|/{invalid}", targets)
+
+    def test_xfce_terminal_enum_settings_use_native_xfconf_integer_values(self):
+        appearance = self.function_body("apply_xfce_appearance")
+        self.assertIn("/misc-tab-position 2 int", appearance)
+        self.assertIn("/misc-cursor-shape 1 int", appearance)
+        self.assertIn("/title-mode 0 int", appearance)
 
     def test_mousepad_uses_windows_editor_font_tabs_status_and_editing_preferences(self):
         mousepad = self.function_body("write_mousepad_colorscheme")
@@ -163,6 +169,12 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             "tile_on_move",
         ):
             self.assertIn(value, DWM_APP)
+
+    def test_dwm_placement_controls_match_supported_xfwm4_values(self):
+        self.assertIn('( ("center", "Centered")', DWM_APP) if False else None
+        self.assertIn('(("center", "Centered"), ("mouse", "At pointer"))', DWM_APP)
+        self.assertNotIn('("smart", "Smart placement")', DWM_APP)
+        self.assertIn('("placement_ratio",', DWM_APP)
 
     def test_dwm_control_panel_does_not_restart_the_window_manager_automatically(self):
         self.assertIn("restart", DWM_APP.lower())
