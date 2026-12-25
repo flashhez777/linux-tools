@@ -89,7 +89,7 @@ class Win10AndroidAdbTests(unittest.TestCase):
 
     def test_linux_installer_downloads_checks_installs_and_sets_home(self):
         self.assertIn("android-tools", self.linux)
-        self.assertIn("adb install -r", self.linux)
+        self.assertIn('adb_cmd install -r "$apk"', self.linux)
         self.assertIn("sha256sum", self.linux)
         self.assertIn("win10-android-launcher-v1", self.linux)
         self.assertIn("cmd package set-home-activity", self.linux)
