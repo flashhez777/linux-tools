@@ -58,7 +58,10 @@ class Windows10XfceInstallerTests(unittest.TestCase):
     def test_profile_download_is_https_validated_and_atomically_installed(self):
         self.assertIn("https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main", self.source)
         self.assertIn("# FLASH_OLED_DARK_MODE_KALI_V1", self.source)
-        self.assertIn("apply_windows10_start_menu() {", self.source)
+        self.assertIn("write_windows10_tint2_taskbar() {", self.source)
+        self.assertIn("panel_position = bottom center horizontal", self.source)
+        self.assertIn("Exec=flash-start-menu", self.source)
+        self.assertIn("Exec=flash-start-menu --search", self.source)
         self.assertIn("bash -n", self.source)
         self.assertIn("mv -f --", self.source)
         self.assertIn("mktemp", self.source)
@@ -90,7 +93,9 @@ class Windows10XfceInstallerTests(unittest.TestCase):
     def test_installer_runs_persistent_windows10_xfce_profile_and_checks_start_icon(self):
         self.assertIn('"$PROFILE_PATH" install --desktop xfce', self.source)
         self.assertIn("Exec=flash-start-menu", self.source)
-        self.assertIn("WINDOWS10_TINT2_MARKER", self.source)
+        self.assertIn("FLASH_WINDOWS10_TINT2_V1", self.source)
+        self.assertIn("flash-windows10-tint2.pid", self.source)
+        self.assertIn("/proc/$taskbar_pid/cmdline", self.source)
         self.assertIn("Windows 10 Tint2 taskbar and custom FLASH Start menu verified", self.source)
 
     def test_installer_does_not_overwrite_foreign_profile_or_follow_symlink(self):
