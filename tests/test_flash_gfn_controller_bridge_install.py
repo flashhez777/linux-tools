@@ -24,6 +24,7 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
         cls.kernel_manager = KERNEL_MANAGER.read_text(encoding="utf-8")
         cls.kernel_service = KERNEL_SERVICE.read_text(encoding="utf-8")
         cls.kernel_udev_rule = KERNEL_UDEV_RULE.read_text(encoding="utf-8")
+        cls.udev_rule = UDEV_RULE.read_text(encoding="utf-8")
 
     def test_base_installer_enables_native_dkms_driver_and_manager_by_default(self):
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.base_installer)
@@ -77,6 +78,13 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
         self.assertIn("grep -Fq 'joydev' /proc/bus/input/handlers", self.installer)
         self.assertIn("CONFIG_INPUT_EVDEV", self.installer)
         self.assertIn("CONFIG_INPUT_JOYDEV", self.installer)
+
+    def test_virtual_gamepad_udev_rules_mark_chromium_joystick_and_grant_seat_access(self):
+        for node in ("event*", "js*"):
+            matching = next(line for line in self.udev_rule.splitlines()
+                            if f'KERNEL=="{node}"' in line)
+            self.assertIn('ENV{ID_INPUT_JOYSTICK}="1"', matching)
+            self.assertIn('TAG+="uaccess"', matching)
 
     def test_one_systemd_service_owns_capture_profiles_and_virtual_hid(self):
         self.assertIn("flash_gfn_hid_service.py --service", self.service)
