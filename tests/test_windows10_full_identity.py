@@ -12,7 +12,7 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE = ROOT / "flash-oled-dark-mode-kali.sh"
+PROFILE = ROOT / "flash-windows10-light-oled-legacy.sh"
 SOUND_GENERATOR = ROOT / "assets" / "generate_flash_windows10_sounds.py"
 THUNAR_MODULE = ROOT / "assets" / "flash_thunar_sound.c"
 
@@ -247,7 +247,7 @@ class Windows10SystemIconCoverageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.profile = PROFILE.read_text(encoding="utf-8")
-        cls.readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        cls.readme = (ROOT / "docs" / "FLASH-WINDOWS10-LEGACY.md").read_text(encoding="utf-8")
 
     def test_icon_theme_has_no_kali_adwaita_or_numix_parent(self):
         body = function_body(

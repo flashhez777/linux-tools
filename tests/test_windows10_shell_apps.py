@@ -6,8 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = ROOT / "apps"
-PROFILE = ROOT / "flash-oled-dark-mode-kali.sh"
-INSTALLER = ROOT / "install-flash-windows10-xfce.sh"
+PROFILE = ROOT / "flash-windows10-light-oled-legacy.sh"
+INSTALLER = ROOT / "install-flash-windows10-xfce-legacy.sh"
 
 
 class Windows10ShellAppsTests(unittest.TestCase):
@@ -118,7 +118,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
         self.assertNotIn("Microsoft Windows 10 is installed", source)
 
     def test_dwm_control_panel_manages_native_xfwm4_without_competing_compositor(self):
-        source = self.read_app("flash_dwm.py")
+        source = self.read_app("flash_dwm_windows10_legacy.py")
         for value in (
             "FLASH_WINDOWS10_DWM_CONTROL_V1",
             "class DesktopWindowManagerWindow",

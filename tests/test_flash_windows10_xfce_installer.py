@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTALLER = ROOT / "install-flash-windows10-xfce.sh"
+INSTALLER = ROOT / "install-flash-windows10-xfce-legacy.sh"
 
 
 class Windows10XfceInstallerTests(unittest.TestCase):
@@ -56,7 +56,7 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         self.assertNotIn("apt-get autoremove", self.source)
 
     def test_profile_download_is_https_validated_and_atomically_installed(self):
-        self.assertIn("https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main", self.source)
+        self.assertIn("https://api.github.com/repos/flashhez777/linux-tools/contents/flash-windows10-light-oled-legacy.sh?ref=main", self.source)
         self.assertIn("# FLASH_OLED_DARK_MODE_KALI_V1", self.source)
         self.assertIn("write_windows10_tint2_taskbar() {", self.source)
         self.assertIn("panel_position = bottom center horizontal", self.source)
@@ -84,7 +84,7 @@ class Windows10XfceInstallerTests(unittest.TestCase):
             self.assertNotIn(forbidden, self.source)
 
     def test_custom_flash_start_menu_does_not_require_or_create_a_whisker_plugin(self):
-        profile = (ROOT / "flash-oled-dark-mode-kali.sh").read_text(encoding="utf-8")
+        profile = (ROOT / "flash-windows10-light-oled-legacy.sh").read_text(encoding="utf-8")
         self.assertIn("Exec=flash-start-menu", profile)
         self.assertIn("FLASH_WINDOWS10_START_MENU_V1", profile)
         self.assertNotIn("xfce4-panel --add=whiskermenu", profile)
@@ -111,7 +111,7 @@ class Windows10XfceInstallerTests(unittest.TestCase):
 
     def test_private_repository_download_uses_authenticated_contents_api(self):
         for value in (
-            "https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main",
+            "https://api.github.com/repos/flashhez777/linux-tools/contents/flash-windows10-light-oled-legacy.sh?ref=main",
             "${GH_TOKEN:-${GITHUB_TOKEN:-}}",
             "gh auth token",
             "Authorization: Bearer",
@@ -125,6 +125,32 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         self.assertIn("Download failed: Windows 10 desktop profile", self.source)
         self.assertIn("gh auth login", self.source)
 
+
+    def test_installer_requires_the_latest_terminal_mousepad_and_dwm_profile(self):
+        for marker in (
+            "WINDOWS10_THEME_VERSION=4",
+            "write_xfce_terminal() {",
+            "write_mousepad_colorscheme() {",
+            "flash_dwm.py|FLASH_WINDOWS10_DWM_CONTROL_V1",
+        ):
+            self.assertIn(marker, self.source)
+        self.assertIn('"$PROFILE_PATH" install --desktop xfce --motion balanced', self.source)
+
+    def test_installer_verifies_terminal_mousepad_and_dwm_outputs(self):
+        for marker in (
+            "verify_desktop_extras()",
+            "ColorBackground=#FFFFFF",
+            "MiscCursorShape=TERMINAL_CURSOR_SHAPE_IBEAM",
+            "flash-windows10-light-oled.xml",
+            "FLASH_WINDOWS10_DWM_CONTROL_V1",
+            'dwm_launcher="$HOME/.local/bin/flash-dwm"',
+            "Windows 10 Terminal, Mousepad and Xfwm4 controls verified",
+        ):
+            self.assertIn(marker, self.source)
+
+    def test_installer_ensures_terminal_and_mousepad_applications_exist(self):
+        self.assertIn("xfce4-terminal mousepad", self.source)
+        self.assertIn("command_name in xfconf-query xfce4-panel xfce4-terminal mousepad", self.source)
 
 
 if __name__ == "__main__":

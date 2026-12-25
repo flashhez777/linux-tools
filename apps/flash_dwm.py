@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""FLASH Windows 10 Desktop Window Manager control panel for Xfwm4."""
-# FLASH_WINDOWS10_DWM_CONTROL_V1
+"""FLASH Arch/Kali/Mint OLED control panel for Xfwm4."""
+# FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1
 from __future__ import annotations
 
 import shutil
@@ -14,14 +14,19 @@ from gi.repository import Gdk, Gtk
 
 
 CSS = """
-window { background: #ffffff; color: #1f1f1f; font-family: 'Segoe UI', 'Noto Sans', sans-serif; }
-.dwm-header { background: #f3f3f3; border-bottom: 1px solid #d5d5d5; padding: 18px; }
-.dwm-title { color: #0078d7; font-size: 24px; font-weight: 300; }
-.dwm-card { background: #ffffff; border: 1px solid #d9dce0; border-radius: 2px; padding: 12px; }
-.dwm-muted { color: #626d78; }
-.dwm-section { color: #0078d7; font-size: 15px; font-weight: 600; margin-top: 8px; }
-.dwm-primary { background: #0078d7; color: #ffffff; border: 1px solid #006cc1; border-radius: 2px; padding: 7px 14px; }
-.dwm-value { color: #1f1f1f; font-weight: 600; min-width: 34px; }
+window { background: #000000; color: #E6EDF3; font-family: 'Inter', 'Noto Sans', sans-serif; }
+.dwm-header { background: #080D12; border-bottom: 1px solid #263747; padding: 18px; }
+.dwm-title { color: #1793D1; font-size: 24px; font-weight: 500; }
+.dwm-card { background: #080D12; color: #E6EDF3; border: 1px solid #263747; border-radius: 6px; padding: 12px; }
+.dwm-muted { color: #91A4B8; }
+.dwm-section { color: #38BDF8; font-size: 15px; font-weight: 600; margin-top: 8px; }
+.dwm-primary { background: #12364A; color: #FFFFFF; border: 1px solid #1793D1; border-radius: 5px; padding: 7px 14px; }
+.dwm-value { color: #87CF3E; font-weight: 600; min-width: 34px; }
+button, entry, spinbutton, combobox, dropdown { background: #111923; color: #E6EDF3; border: 1px solid #263747; border-radius: 5px; }
+button:hover { background: #172635; border-color: #38BDF8; }
+check, radio { color: #38BDF8; }
+scale highlight, progressbar progress { background: #87CF3E; }
+selection { background: #12364A; color: #FFFFFF; }
 """
 
 BOOLEAN_OPTIONS = (
@@ -32,7 +37,7 @@ BOOLEAN_OPTIONS = (
     ("unredirect_overlays", "Allow full-screen compositor bypass", "Let full-screen video and games bypass composition when the client requests it.", True),
     ("show_app_icon", "Show application icons in titlebars", "Keep each application's identity at the left of its titlebar.", True),
     ("full_width_title", "Full-width titlebar text", "Let the window title use the full available titlebar width.", True),
-    ("click_to_focus", "Click to focus", "Use the familiar Windows desktop click-to-focus behavior.", True),
+    ("click_to_focus", "Click to focus", "Use conventional click-to-focus behavior in the native Kali desktop.", True),
     ("focus_new", "Focus new windows", "Focus newly created application windows.", True),
     ("focus_hint", "Honor application focus hints", "Use focus hints sent by applications.", True),
     ("prevent_focus_stealing", "Prevent background focus stealing", "Stop background applications unexpectedly taking keyboard focus.", True),
@@ -41,11 +46,11 @@ BOOLEAN_OPTIONS = (
     ("snap_to_border", "Snap to screen edges", "Snap windows to the monitor edges.", True),
     ("snap_to_windows", "Snap windows together", "Align windows when they are moved close to each other.", True),
     ("tile_on_move", "Edge tiling", "Tile windows when dragged against screen edges.", True),
-    ("mousewheel_rollup", "Roll windows up with the mouse wheel", "Windows 10 does not use titlebar roll-up; disabled by default.", False),
+    ("mousewheel_rollup", "Roll windows up with the mouse wheel", "Legacy titlebar roll-up remains disabled in the Kali OLED profile.", False),
     ("snap_resist", "Resist edge snapping", "Require a little movement before a window snaps to the screen edge.", True),
     ("cycle_draw_frame", "Show frame in window switcher", "Draw the window frame while cycling through open windows.", True),
     ("cycle_hidden", "Include hidden windows in switcher", "Include hidden windows in Alt+Tab cycling.", False),
-    ("cycle_minimized", "Include minimized windows in switcher", "Include minimized windows in Alt+Tab cycling, like Windows.", True),
+    ("cycle_minimized", "Include minimized windows in switcher", "Include minimized windows in the native Alt+Tab switcher.", True),
     ("cycle_preview", "Show window switcher previews", "Show window previews while cycling through applications.", True),
     ("cycle_apps_only", "Limit switcher to current application", "Restrict the switcher to windows from the current application.", False),
     ("cycle_workspaces", "Cycle across workspaces", "Include windows from other workspaces during Alt+Tab cycling.", False),
@@ -91,7 +96,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
     """User-level tuning panel for the active Xfwm4 manager and compositor."""
 
     def __init__(self):
-        super().__init__(title="Desktop Window Manager")
+        super().__init__(title="Xfwm4 Compositor Tuning")
         self.set_default_size(820, 760)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_name("preferences-system")
@@ -114,11 +119,11 @@ class DesktopWindowManagerWindow(Gtk.Window):
 
         header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         header.get_style_context().add_class("dwm-header")
-        title = Gtk.Label(label="Desktop Window Manager", xalign=0)
+        title = Gtk.Label(label="Xfwm4 Compositor & Window Manager", xalign=0)
         title.get_style_context().add_class("dwm-title")
         header.pack_start(title, False, False, 0)
         sub = Gtk.Label(
-            label="FLASH Windows 10 window, compositor and presentation controls",
+            label="FLASH Arch / Kali / Mint OLED window, compositor and presentation controls",
             xalign=0,
         )
         sub.get_style_context().add_class("dwm-muted")
@@ -136,7 +141,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
         scroll.add(body)
 
         engine = Gtk.Label(
-            label="Active engine: Xfwm4 (native Xfce window manager and built-in compositor)",
+            label="Active engine: Xfwm4 (native Kali/Xfce window manager and built-in compositor)",
             xalign=0,
         )
         engine.get_style_context().add_class("dwm-muted")
@@ -169,7 +174,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
             self._add_choice(body, key, label, description, default, values)
 
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        apply_button = Gtk.Button(label="Apply Windows 10 preset")
+        apply_button = Gtk.Button(label="Apply OLED tuning preset")
         apply_button.get_style_context().add_class("dwm-primary")
         apply_button.connect("clicked", lambda *_: self.apply_preset())
         footer.pack_start(apply_button, False, False, 0)
@@ -362,7 +367,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
             self.status.set_text("Could not apply: " + ", ".join(failures))
         else:
             self.status.set_text(
-                "Windows 10 Xfwm4 profile applied. VBlank and titlebar double-click settings are active after Xfwm4 restarts."
+                "Kali OLED Xfwm4 tuning applied. VBlank and titlebar double-click settings are active after Xfwm4 restarts."
             )
 
     def refresh(self) -> None:
