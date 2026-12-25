@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# FLASH_GFN_NATIVE_INTEGRATION_V1
 """Reversible per-user GeForce NOW desktop-entry integration for FLASH."""
 
 from __future__ import annotations
@@ -6,6 +7,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -156,6 +158,18 @@ def _atomic_write(path: Path, content: bytes, mode: int = 0o644) -> None:
         raise
 
 
+def _refresh_desktop_database(directory: Path) -> None:
+    updater = shutil.which("update-desktop-database")
+    if updater:
+        subprocess.run(
+            [updater, str(directory)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+
+
 def install_native_desktop_integration(
     launcher: str | Path | None = None,
     *,
@@ -222,6 +236,7 @@ def install_native_desktop_integration(
                 pass
         raise
 
+    _refresh_desktop_database(target.parent)
     return (
         f"Automatic network + FSR integration installed for NVIDIA's native GeForce NOW menu entry: {target}. "
         "The original vendor desktop file remains untouched."
@@ -257,9 +272,11 @@ def remove_native_desktop_integration(
             backup.parent.rmdir()
         except OSError:
             pass
+        _refresh_desktop_database(target.parent)
         return f"Restored the original user GeForce NOW desktop entry at {target}."
 
     target.unlink()
+    _refresh_desktop_database(target.parent)
     return f"Removed the FLASH native GeForce NOW override at {target}; the original Flatpak entry is active again."
 
 
