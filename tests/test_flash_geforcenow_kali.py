@@ -45,29 +45,41 @@ class NetworkParserTests(unittest.TestCase):
 
 
 class ControllerBridgeInfoTests(unittest.TestCase):
-    def test_controller_bridge_inactive_message_is_exact_and_shown_at_gui_startup(self):
+    def test_controller_driver_inactive_message_and_gui_startup(self):
         expected = (
-            "[FLASH][INFO] Optional controller compatibility bridge is bundled but not enabled; "
-            "use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
+            "[FLASH][INFO] FLASH kernel gamepad driver is not loaded. Install it to expose "
+            "Xbox 360, DualShock 4 and DualSense devices as a browser-compatible Xbox gamepad."
         )
         self.assertEqual(app.CONTROLLER_BRIDGE_INFO, expected)
-        with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
+        with patch.object(app.Path, "is_dir", return_value=False), \\
+             patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \\
              patch.object(app, "run_command", return_value=type("R", (), {
-                 "returncode": 3, "stdout": "inactive\n", "stderr": ""
+                 "returncode": 3, "stdout": "inactive\\n", "stderr": ""
              })()):
             self.assertEqual(app.controller_bridge_startup_message(), expected)
         import inspect
         self.assertIn("self._write(controller_bridge_startup_message())", inspect.getsource(app.FlashApp.__init__))
 
-    def test_controller_bridge_active_message_reflects_live_service_state(self):
-        with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
+    def test_controller_driver_active_message_uses_kernel_module_state(self):
+        with patch.object(app.Path, "is_dir", return_value=True):
+            message = app.controller_bridge_startup_message()
+        self.assertIn("Kernel gamepad driver is loaded", message)
+
+    def test_legacy_userspace_bridge_is_detected_as_a_migration_warning(self):
+        with patch.object(app.Path, "is_dir", return_value=False), \\
+             patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \\
              patch.object(app, "run_command", return_value=type("R", (), {
-                 "returncode": 0, "stdout": "active\n", "stderr": ""
+                 "returncode": 0, "stdout": "active\\n", "stderr": ""
              })()):
-            self.assertEqual(
-                app.controller_bridge_startup_message(),
-                "[FLASH][INFO] Controller compatibility bridge is installed and active.",
-            )
+            message = app.controller_bridge_startup_message()
+        self.assertIn("Legacy userspace controller bridge is active", message)
+        self.assertIn("kernel gamepad driver", message)
+
+    def test_controller_driver_command_uses_root_dkms_installer(self):
+        command = app.controller_bridge_install_command()
+        self.assertIn("install-flash-gfn-gamepad-kernel.sh", command)
+        self.assertIn("| sudo bash -s --", command)
+        self.assertIn("--uninstall", app.controller_bridge_install_command(uninstall=True))
 
 
 class GamepadTests(unittest.TestCase):
