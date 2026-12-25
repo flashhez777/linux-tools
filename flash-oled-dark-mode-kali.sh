@@ -2682,7 +2682,7 @@ EOF
     flash-dwm preferences-system "Settings;System;" \
     "" "" || true
   write_desktop_entry flash-windows10-media-player.desktop \
-    "Movies & TV" "FLASH Windows 10 audio and video player" \
+    "Windows Media Player" "FLASH Windows 10 audio and video player" \
     flash-media-player applications-multimedia "AudioVideo;Player;" \
     "video/mp4;video/x-matroska;video/x-msvideo;video/quicktime;video/webm;audio/mpeg;audio/mp4;audio/flac;audio/wav;audio/ogg;audio/x-opus+ogg;" "%U" || true
   write_desktop_entry flash-windows10-photo-viewer.desktop \
