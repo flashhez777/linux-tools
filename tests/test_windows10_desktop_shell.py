@@ -116,5 +116,43 @@ class Windows10DesktopShellTests(unittest.TestCase):
             self.assertIn(value.lower(), self.readme.lower())
 
 
+    def test_windows10_experience_apps_and_windows_key_shortcuts_are_integrated(self):
+        for value in (
+            "flash-windows10-experience",
+            "flash-settings",
+            "flash-run",
+            "flash-snipping-tool",
+            "flash-windows10-clipman.desktop",
+            "FLASH_WINDOWS10_CLIPMAN_AUTOSTART_V1",
+            "/commands/custom/<Super>e",
+            "/commands/custom/<Super>r",
+            "/commands/custom/<Super>i",
+            "/commands/custom/<Super><Shift>s",
+            "/commands/custom/<Super>v",
+            "/commands/custom/<Super>l",
+            "/xfwm4/custom/<Super>Left",
+            "/xfwm4/custom/<Super>Right",
+            "/xfwm4/custom/<Super>Up",
+            "/xfwm4/custom/<Super>Tab",
+            "/xfwm4/custom/<Super>d",
+            "flash-windows10-experience restore",
+            "shortcut_recovery_pending",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_shortcut_manager_restore_is_conflict_aware(self):
+        source = (ROOT / "apps" / "flash_windows10_shortcuts.py").read_text(encoding="utf-8")
+        for value in (
+            "before",
+            "applied",
+            "client.reset(channel, prop)",
+            "current != applied",
+            "user conflicts preserved",
+            "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1",
+        ):
+            self.assertIn(value, source)
+        self.assertIn("only when the current value still matches", source.lower() if "only when the current value still matches" in source.lower() else source.lower())
+
+
 if __name__ == "__main__":
     unittest.main()
