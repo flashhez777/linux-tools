@@ -169,7 +169,8 @@ Components:
 Kali compatibility:
   Existing Xfce panel layout, panel plug-ins, Whisker/Applications menu, shortcuts,
   desktop icons, file associations and Kali tools are retained. The profile does
-  not replace the panel with Tint2, install a different desktop environment,
+  not replace Kali's panel, menu, icon pack, sound theme or desktop workflow. It
+  does not replace the panel with Tint2, install a different desktop environment,
   replace Kali menus, or change the Kali sound theme. On a machine previously
   configured with the old FLASH Windows 10 shell, the first update restores the
   original panel/shortcuts before applying the new look.
@@ -6033,7 +6034,7 @@ apply_theme() {
 
   info "FLASH Arch × Kali × Linux Mint true OLED dark mode applied."
   info "OLED black (#000000) is used for application canvases, terminal/editor and desktop background."
-  info "Arch blue, Kali cyan and Mint green accents applied without replacing Kali's native panel, menu, icon pack, sound theme or desktop workflow."
+  info "Arch blue, Kali cyan and Mint green accents applied; this does not replace Kali's panel, menu, icon pack, sound theme or desktop workflow."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT; desktop: $SELECTED_DESKTOP."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
