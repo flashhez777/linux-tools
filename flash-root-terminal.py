@@ -283,6 +283,46 @@ def _restore_legacy_xfce_state(path_value: str | None, uid: int) -> None:
     state_path.unlink()
 
 
+def _migrate_legacy_command(account: pwd.struct_passwd) -> None:
+    """Replace only the V1 user-local CLI with a shim to the system manager."""
+    legacy = Path(account.pw_dir) / ".local" / "bin" / "flash-root-terminal"
+    if legacy.parent.is_symlink() or legacy.is_symlink() or not legacy.exists():
+        return
+    info = legacy.stat()
+    if info.st_uid != account.pw_uid or not stat.S_ISREG(info.st_mode):
+        print(f"[FLASH][WARN] Preserving non-user-owned legacy command: {legacy}")
+        return
+    try:
+        source = legacy.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        print(f"[FLASH][WARN] Could not inspect legacy command; preserving it: {legacy}")
+        return
+    if 'INSTALL_ID = "FLASH_ROOT_TERMINAL_V1"' not in source:
+        return
+
+    shim = (
+        "#!/usr/bin/env bash\\n"
+        "# FLASH_ROOT_TERMINAL_COMMAND_V2\\n"
+        'exec /usr/local/bin/flash-root-terminal "$@"\\n'
+    )
+    fd, temporary_name = tempfile.mkstemp(prefix=".flash-root-terminal-v2-", dir=legacy.parent)
+    temporary = Path(temporary_name)
+    try:
+        os.fchown(fd, account.pw_uid, info.st_gid)
+        os.fchmod(fd, stat.S_IMODE(info.st_mode) | 0o100)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as handle:
+            handle.write(shim)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, legacy)
+        print(f"[FLASH][INFO] Updated the previous user-local command to forward to {LAUNCHER_PATH}.")
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def install(uid: int | None = None) -> int:
     account = _target_account(uid)
     state_path = _state_path(account.pw_uid)
@@ -330,6 +370,7 @@ def install(uid: int | None = None) -> int:
             _run_privileged(["rm", "-f", "--", str(WRAPPER_PATH)], check=False)
         raise
 
+    _migrate_legacy_command(account)
     print(f"Default login shell changed for {account.pw_name}: {WRAPPER_PATH}")
     print("New interactive terminal sessions now start through sudo -i, across terminal emulators using the account's default shell.")
     print("Non-interactive shell commands continue through the original shell.")
