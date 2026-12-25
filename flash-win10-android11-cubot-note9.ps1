@@ -3,9 +3,7 @@ param(
     [ValidateSet('Apply', 'Status', 'Restore', 'Launcher')]
     [string]$Mode = 'Apply',
     [string]$Serial = '',
-    [switch]$SkipLauncher,
-    [switch]$SkipWallpaper
-)
+    )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -23,8 +21,12 @@ $script:Adb = $null
 $script:Serial = $Serial
 $script:Device = $null
 $script:BackupPath = $null
-$script:SquareHomePackage = 'com.ss.squarehome2'
-$script:SquareHomeStoreUri = 'market://details?id=com.ss.squarehome2'
+$script:LauncherPackage = 'com.flashhez777.win10launcher'
+$script:LauncherReleaseTag = 'win10-android-launcher-v1'
+$script:LauncherApkName = 'FLASH-Windows10-AndroidLauncher.apk'
+$script:LauncherReleaseBase = "https://github.com/flashhez777/linux-tools/releases/download/$($script:LauncherReleaseTag)"
+$script:LauncherApkUrl = "$($script:LauncherReleaseBase)/$($script:LauncherApkName)"
+$script:LauncherShaUrl = "$($script:LauncherApkUrl).sha256"
 $script:PlatformToolsUrl = 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip'
 
 function Write-Info {
@@ -290,182 +292,73 @@ function Apply-SystemProfile {
     Write-Warn 'Android OEM System UI resources are not globally skinned by these settings; status bar, Settings, Recents and lock-screen chrome retain CUBOT/AOSP styling.'
 }
 
-function Get-EffectiveDisplaySize {
-    $raw = Invoke-Adb -Arguments @('shell', 'wm', 'size') -AllowFailure
-    $matches = [Regex]::Matches($raw, '(\d{3,4})x(\d{3,4})')
-    if ($matches.Count -gt 0) {
-        $last = $matches[$matches.Count - 1]
-        return @{ Width = [int]$last.Groups[1].Value; Height = [int]$last.Groups[2].Value }
-    }
-    Write-Warn 'Could not read the active display size; using the CUBOT Note 9 portrait baseline of 720x1440.'
-    return @{ Width = 720; Height = 1440 }
-}
-
-function New-Windows10Wallpaper {
-    param([int]$Width, [int]$Height)
-    Add-Type -AssemblyName System.Drawing
-
-    $file = Join-Path $script:AppRoot 'Windows10-CUBOT-Note9.png'
-    $bitmap = [System.Drawing.Bitmap]::new($Width, $Height)
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $backgroundBrush = $null
-    $paneBrushes = @()
-    try {
-        $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-        $graphics.Clear([System.Drawing.Color]::FromArgb(5, 23, 53))
-        $rect = [System.Drawing.Rectangle]::new(0, 0, $Width, $Height)
-        $backgroundBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
-            $rect,
-            [System.Drawing.Color]::FromArgb(3, 18, 45),
-            [System.Drawing.Color]::FromArgb(12, 72, 132),
-            [System.Drawing.Drawing2D.LinearGradientMode]::Vertical
-        )
-        $graphics.FillRectangle($backgroundBrush, $rect)
-
-        $logoWidth = [Math]::Max(250, [int]($Width * 0.66))
-        $logoHeight = [Math]::Max(220, [int]($Height * 0.29))
-        $x = [single](($Width - $logoWidth) / 2.0)
-        $y = [single](($Height - $logoHeight) / 2.0 - ($Height * 0.035))
-        $gapX = [single]($logoWidth * 0.055)
-        $gapY = [single]($logoHeight * 0.055)
-        $halfW = [single](($logoWidth - $gapX) / 2.0)
-        $halfH = [single](($logoHeight - $gapY) / 2.0)
-        $skew = [single]($logoWidth * 0.065)
-
-        $topLeftPoints = [System.Drawing.PointF[]]@(
-            [System.Drawing.PointF]::new($x, [single]($y + $skew * 0.35)),
-            [System.Drawing.PointF]::new([single]($x + $halfW), $y),
-            [System.Drawing.PointF]::new([single]($x + $halfW), [single]($y + $halfH)),
-            [System.Drawing.PointF]::new($x, [single]($y + $halfH + $skew * 0.16))
-        )
-        $topRightPoints = [System.Drawing.PointF[]]@(
-            [System.Drawing.PointF]::new([single]($x + $halfW + $gapX), [single]($y - $skew * 0.12)),
-            [System.Drawing.PointF]::new([single]($x + $logoWidth), [single]($y - $skew)),
-            [System.Drawing.PointF]::new([single]($x + $logoWidth), [single]($y + $halfH)),
-            [System.Drawing.PointF]::new([single]($x + $halfW + $gapX), [single]($y + $halfH))
-        )
-        $bottomLeftPoints = [System.Drawing.PointF[]]@(
-            [System.Drawing.PointF]::new($x, [single]($y + $halfH + $gapY + $skew * 0.16)),
-            [System.Drawing.PointF]::new([single]($x + $halfW), [single]($y + $halfH + $gapY)),
-            [System.Drawing.PointF]::new([single]($x + $halfW), [single]($y + $logoHeight - $skew * 0.10)),
-            [System.Drawing.PointF]::new($x, [single]($y + $logoHeight))
-        )
-        $bottomRightPoints = [System.Drawing.PointF[]]@(
-            [System.Drawing.PointF]::new([single]($x + $halfW + $gapX), [single]($y + $halfH + $gapY)),
-            [System.Drawing.PointF]::new([single]($x + $logoWidth), [single]($y + $halfH + $gapY)),
-            [System.Drawing.PointF]::new([single]($x + $logoWidth), [single]($y + $logoHeight - $skew)),
-            [System.Drawing.PointF]::new([single]($x + $halfW + $gapX), [single]($y + $logoHeight - $skew * 0.10))
-        )
-        $paneDefinitions = @(
-            [pscustomobject]@{ Color = [System.Drawing.Color]::FromArgb(195, 91, 190, 255); Points = $topLeftPoints },
-            [pscustomobject]@{ Color = [System.Drawing.Color]::FromArgb(230, 120, 209, 255); Points = $topRightPoints },
-            [pscustomobject]@{ Color = [System.Drawing.Color]::FromArgb(160, 65, 155, 238); Points = $bottomLeftPoints },
-            [pscustomobject]@{ Color = [System.Drawing.Color]::FromArgb(205, 86, 177, 250); Points = $bottomRightPoints }
-        )
-        foreach ($pane in $paneDefinitions) {
-            $points = [System.Drawing.PointF[]]$pane.Points
-            $brush = [System.Drawing.SolidBrush]::new($pane.Color)
-            $paneBrushes += $brush
-            $graphics.FillPolygon($brush, $points)
-        }
-        $bitmap.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
-    }
-    finally {
-        foreach ($brush in $paneBrushes) { $brush.Dispose() }
-        if ($backgroundBrush) { $backgroundBrush.Dispose() }
-        $graphics.Dispose()
-        $bitmap.Dispose()
-    }
-    return $file
-}
-
-function Apply-Wallpaper {
-    $size = Get-EffectiveDisplaySize
-    $width = [Math]::Min(1440, [Math]::Max(360, $size.Width))
-    $height = [Math]::Min(3200, [Math]::Max(720, $size.Height))
-    $localWallpaper = New-Windows10Wallpaper -Width $width -Height $height
-    $remoteDirectory = '/sdcard/Pictures/FLASH-Windows10'
-    $remoteWallpaper = "$remoteDirectory/Windows10-CUBOT-Note9.png"
-
-    Invoke-Adb -Arguments @('shell', 'mkdir', '-p', $remoteDirectory) | Out-Null
-    Invoke-Adb -Arguments @('push', $localWallpaper, $remoteWallpaper) | Out-Null
-    Write-Ok "Wallpaper copied to $remoteWallpaper ($width x $height)."
-
-    $intent = Invoke-Adb -Arguments @(
-        'shell', 'am', 'start',
-        '-a', 'android.intent.action.ATTACH_DATA',
-        '-c', 'android.intent.category.DEFAULT',
-        '-d', "file://$remoteWallpaper",
-        '-t', 'image/png',
-        '--es', 'mimeType', 'image/png'
-    ) -AllowFailure
-
-    if ($intent -match '(?i)error|exception|unable to resolve') {
-        Write-Warn "Android did not expose a wallpaper handler automatically: $intent"
-        Write-Host "Open the PNG from the phone's Pictures/FLASH-Windows10 folder and choose Set as wallpaper."
-        return
-    }
-    Write-Ok 'Android wallpaper selection flow opened.'
-    Write-Warn 'On the phone, confirm Set wallpaper and choose Home screen, Lock screen, or both. Android requires this final wallpaper confirmation.'
-}
-
 function Test-PackageInstalled {
     param([Parameter(Mandatory = $true)][string]$Package)
     $result = Invoke-Adb -Arguments @('shell', 'pm', 'path', $Package) -AllowFailure
     return $result -match '(?m)^package:'
 }
 
-function Get-PackageHomeActivity {
-    param([Parameter(Mandatory = $true)][string]$Package)
-    $raw = Invoke-Adb -Arguments @(
-        'shell', 'cmd', 'package', 'resolve-activity', '--brief',
+function Install-Windows10Launcher {
+    $apkPath = Join-Path $script:AppRoot $script:LauncherApkName
+    $shaPath = "$apkPath.sha256"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Write-Info 'Downloading the signed FLASH Windows 10 Android launcher release...'
+    Invoke-WebRequest -Uri $script:LauncherApkUrl -OutFile $apkPath -UseBasicParsing
+    Invoke-WebRequest -Uri $script:LauncherShaUrl -OutFile $shaPath -UseBasicParsing
+
+    $checksumText = Get-Content -LiteralPath $shaPath -Raw
+    $hashMatch = [Regex]::Match($checksumText, '(?i)\b([0-9a-f]{64})\b')
+    if (-not $hashMatch.Success) {
+        throw 'The launcher release checksum sidecar is malformed.'
+    }
+    $expectedHash = $hashMatch.Groups[1].Value.ToLowerInvariant()
+    $actualHash = (Get-FileHash -LiteralPath $apkPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualHash -ne $expectedHash) {
+        Remove-Item -LiteralPath $apkPath -Force -ErrorAction SilentlyContinue
+        throw "Launcher APK SHA-256 mismatch. Expected $expectedHash, received $actualHash. Installation refused."
+    }
+    Write-Ok "Launcher APK SHA-256 verified: $actualHash"
+
+    $installOutput = Invoke-Adb -Arguments @('install', '-r', $apkPath)
+    if ($installOutput -notmatch '(?i)success') {
+        throw "ADB did not confirm APK installation: $installOutput"
+    }
+    if (-not (Test-PackageInstalled -Package $script:LauncherPackage)) {
+        throw "Android Package Manager did not report $($script:LauncherPackage) installed."
+    }
+    Write-Ok 'Windows 10 launcher APK installed through authorized ADB.'
+
+    $homeOutput = Invoke-Adb -Arguments @('shell', 'cmd', 'package', 'set-home-activity', $script:LauncherPackage)
+    if ($homeOutput -notmatch '(?i)success') {
+        throw "Android could not set the launcher as the default Home app: $homeOutput"
+    }
+    $resolvedHome = Get-CurrentHomeActivity
+    if ($resolvedHome -notmatch [Regex]::Escape($script:LauncherPackage)) {
+        throw "Default Home read-back did not resolve to the FLASH launcher: $resolvedHome"
+    }
+    Write-Ok "FLASH Windows 10 launcher is the default Home app: $resolvedHome"
+
+    Invoke-Adb -Arguments @('shell', 'am', 'force-stop', $script:LauncherPackage) -AllowFailure | Out-Null
+    Invoke-Adb -Arguments @(
+        'shell', 'am', 'start',
+        '-n', "$($script:LauncherPackage)/.MainActivity",
         '-a', 'android.intent.action.MAIN',
-        '-c', 'android.intent.category.HOME',
-        '-p', $Package
-    ) -AllowFailure
-    $match = [Regex]::Match($raw, '(?m)^([A-Za-z0-9._]+/[A-Za-z0-9.$_]+)\s*$')
-    if (-not $match.Success) {
-        return ''
-    }
-    return $match.Groups[1].Value
-}
+        '-c', 'android.intent.category.HOME'
+    ) | Out-Null
+    Start-Sleep -Seconds 3
 
-function Set-SquareHomeLauncher {
-    if (-not (Test-PackageInstalled -Package $script:SquareHomePackage)) {
-        Write-Info 'Square Home is not installed. Opening its official Google Play listing on the phone.'
-        $store = Invoke-Adb -Arguments @('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', $script:SquareHomeStoreUri) -AllowFailure
-        if ($store -match '(?i)error|exception|unable to resolve') {
-            Write-Warn 'Play Store intent was not resolved. Open Google Play on the phone and search for Square Home by Total_Apps.'
-            Write-Host 'Official listing: https://play.google.com/store/apps/details?id=com.ss.squarehome2'
-            return
-        }
-        Read-Host 'Install Square Home on the phone, then press Enter here to continue' | Out-Null
+    $launcherLog = Invoke-Adb -Arguments @('logcat', '-d', '-s', 'FLASHWin10Launcher:I', '*:S') -AllowFailure
+    if ($launcherLog -match 'WALLPAPER_APPLIED_HOME_AND_LOCK') {
+        ok 'Windows 10 wallpaper applied to Home and Lock screens.'
     }
-
-    if (-not (Test-PackageInstalled -Package $script:SquareHomePackage)) {
-        Write-Warn 'Square Home installation was not detected. The existing launcher was left unchanged.'
-        Write-Host 'After installing it, run: flash-win10-android11-cubot-note9.bat -Mode Launcher'
-        return
-    }
-
-    $homeActivity = Get-PackageHomeActivity -Package $script:SquareHomePackage
-    if ([string]::IsNullOrWhiteSpace($homeActivity)) {
-        Write-Warn 'Square Home has no resolvable HOME activity. The existing launcher was left unchanged.'
-        Invoke-Adb -Arguments @('shell', 'am', 'start', '-a', 'android.settings.HOME_SETTINGS') -AllowFailure | Out-Null
-        return
-    }
-
-    Invoke-Adb -Arguments @('shell', 'cmd', 'package', 'set-home-activity', $homeActivity) | Out-Null
-    $resolved = Get-CurrentHomeActivity
-    if ($resolved -match [Regex]::Escape($script:SquareHomePackage)) {
-        Write-Ok "Square Home is now the default Android Home app ($homeActivity)."
+    elseif ($launcherLog -match 'WALLPAPER_APPLY_FAILED|WALLPAPER_NOT_ALLOWED|WALLPAPER_SET_RETURNED_ZERO') {
+        warn 'The launcher opened, but Android reported a wallpaper application error. Inspect: adb logcat -d -s FLASHWin10Launcher:I'
     }
     else {
-        Write-Warn "Android did not confirm Square Home as Home (resolved: $resolved). Select it in Android Default apps > Home app."
-        Invoke-Adb -Arguments @('shell', 'am', 'start', '-a', 'android.settings.HOME_SETTINGS') -AllowFailure | Out-Null
+        warn 'Launcher installation and Home selection succeeded; wallpaper status was not found in the current log buffer.'
     }
-    Write-Info 'Square Home provides the Windows 10 / Metro tile-style Start screen. Configure tiles, icon sizes, colors and widgets inside Square Home.'
 }
+
 function Restore-Profile {
     if (-not (Test-Path -LiteralPath $script:BackupPath -PathType Leaf)) {
         throw "No first-run backup exists at $script:BackupPath. Refusing to guess previous settings."
@@ -473,6 +366,22 @@ function Restore-Profile {
     $backup = Get-Content -LiteralPath $script:BackupPath -Raw | ConvertFrom-Json
     if ($backup.Serial -ne $script:Serial) {
         throw 'The backup belongs to a different ADB serial. Restore refused.'
+    }
+
+    if (Test-PackageInstalled -Package $script:LauncherPackage) {
+        Invoke-Adb -Arguments @(
+            'shell', 'am', 'start',
+            '-n', "$($script:LauncherPackage)/.MainActivity",
+            '-a', 'com.flashhez777.win10launcher.RESTORE_WALLPAPER'
+        ) -AllowFailure | Out-Null
+        Start-Sleep -Seconds 2
+        $wallpaperLog = Invoke-Adb -Arguments @('logcat', '-d', '-s', 'FLASHWin10Launcher:I', '*:S') -AllowFailure
+        if ($wallpaperLog -match 'ORIGINAL_WALLPAPER_RESTORED_HOME_AND_LOCK') {
+            ok 'The saved original Home wallpaper was restored to Home and Lock screens.'
+        }
+        else {
+            warn 'Original wallpaper restoration could not be verified. Keep the launcher installed until you inspect the phone.'
+        }
     }
 
     foreach ($property in $backup.Settings.PSObject.Properties) {
@@ -506,7 +415,7 @@ function Restore-Profile {
         Invoke-Adb -Arguments @('shell', 'cmd', 'package', 'set-home-activity', $oldHome) -AllowFailure | Out-Null
     }
     Write-Ok 'Original backed-up animation/debug settings and Home activity have been restored.'
-    Write-Warn 'The previous wallpaper is not backed up by this tool; reselect it from Android wallpaper settings if required.'
+    Write-Warn 'The app backs up the original system/Home wallpaper and restores it to both screens; an independently configured OEM Lock wallpaper is not separately readable through this unprivileged backup.'
 }
 
 function Show-Status {
@@ -542,19 +451,14 @@ try {
             Restore-Profile
         }
         'Launcher' {
-            Set-SquareHomeLauncher
+            Install-Windows10Launcher
         }
         'Apply' {
             Apply-SystemProfile
-            if (-not $SkipWallpaper) {
-                Apply-Wallpaper
-            }
-            if (-not $SkipLauncher) {
-                Set-SquareHomeLauncher
-            }
+            Install-Windows10Launcher
             Write-Host ''
             Write-Ok 'Windows 10 appearance profile stage completed.'
-            Write-Info 'This changes the supported Android settings, wallpaper flow and Home launcher. It does not replace the Android 11 framework, notification shade, status bar, Settings app, lock-screen framework or Recents with Windows binaries.'
+            Write-Info 'The launcher APK sets the Windows 10-style Home UI and Home/Lock wallpapers automatically. Android protected System UI remains CUBOT/AOSP.'
             Write-Info 'No root, bootloader unlock, fastboot flash, firmware write or partition change is performed.'
             Write-Host "Restore backed-up settings: .\flash-win10-android11-cubot-note9.bat -Mode Restore"
         }
