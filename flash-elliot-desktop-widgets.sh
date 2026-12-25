@@ -233,6 +233,7 @@ apt_try_optional_install() {
 
 install_dependencies() {
   local node_major=0 apt_snapshot_taken=0
+  local apt_packages_before_text='' apt_packages_after_text=''
   local -a required_packages=() gui_packages=() keyring_packages=()
   local -a apt_packages_before=() apt_packages_after=() apt_packages_delta=()
   command -v conky >/dev/null 2>&1 || required_packages+=(conky-all)
@@ -258,7 +259,11 @@ install_dependencies() {
         if (( ${#required_packages[@]} + ${#gui_packages[@]} + ${#keyring_packages[@]} > 0 )); then
           command -v dpkg-query >/dev/null 2>&1 || fail 'dpkg-query is required to record package ownership safely.'
           ensure_apt_state_directory
-          mapfile -t apt_packages_before < <(apt_installed_package_list)
+          apt_packages_before_text="$(apt_installed_package_list)" ||
+            fail 'Could not enumerate installed APT packages before dependency installation; no APT changes were made.'
+          if [[ -n "$apt_packages_before_text" ]]; then
+            mapfile -t apt_packages_before <<< "$apt_packages_before_text"
+          fi
           apt_snapshot_taken=1
         fi
         log 'Refreshing APT metadata before installing missing dependencies...'
@@ -288,7 +293,11 @@ install_dependencies() {
   fi
 
   if (( apt_snapshot_taken )); then
-    mapfile -t apt_packages_after < <(apt_installed_package_list)
+    apt_packages_after_text="$(apt_installed_package_list)" ||
+      fail 'Could not enumerate installed APT packages after dependency installation; APT package ownership could not be recorded. Review APT history before manually removing any packages.'
+    if [[ -n "$apt_packages_after_text" ]]; then
+      mapfile -t apt_packages_after <<< "$apt_packages_after_text"
+    fi
     mapfile -t apt_packages_delta < <(
       comm -13 \
         <(printf '%s\n' "${apt_packages_before[@]}" | sed '/^$/d') \

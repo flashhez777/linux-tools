@@ -509,6 +509,10 @@ lo 00000000 00000000 0001 0 0 1 00000000
         for marker in (
             "APT_STATE_DIR='/var/lib/flash-elliot-desktop-widgets'",
             "apt_installed_package_list",
+            'apt_packages_before_text="$(apt_installed_package_list)"',
+            'apt_packages_after_text="$(apt_installed_package_list)"',
+            "Could not enumerate installed APT packages before dependency installation",
+            "Could not enumerate installed APT packages after dependency installation",
             "record_apt_package_delta",
             "comm -13",
             "purge_apt_dependencies",
