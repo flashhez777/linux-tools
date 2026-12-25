@@ -986,9 +986,36 @@ Check the state:
 
 The optional adaptive performance service is independent from appearance and remains opt-in via `--performance`. It must not be confused with DWM/Explorer appearance emulation.
 
+### Optional Windows 10 LightDM login screen
+
+The user-session theme intentionally does not write system configuration. For Kali/Xfce systems that already use **LightDM with lightdm-gtk-greeter**, this optional administrator-run helper extends the same Windows 10 theme to the login screen. It copies the generated GTK theme, icon theme, cursor theme and wallpaper into readable `/usr/local/share` locations, then changes only documented LightDM GTK greeter appearance keys. It does not install or switch display managers, alter PAM/authentication/autologin, restart LightDM, or write kernel state.
+
+Run the main Windows 10 profile first as your normal desktop user. Then install the helper and apply the greeter appearance:
+
+```bash
+set -euo pipefail
+install -d -m 0755 "$HOME/.local/bin"
+curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
+  --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-windows10-lightdm-greeter.sh \
+  -o "$HOME/.local/bin/flash-windows10-lightdm-greeter.sh"
+chmod 0755 "$HOME/.local/bin/flash-windows10-lightdm-greeter.sh"
+bash -n "$HOME/.local/bin/flash-windows10-lightdm-greeter.sh"
+sudo bash "$HOME/.local/bin/flash-windows10-lightdm-greeter.sh" install --source-home "$HOME"
+```
+
+Check or roll back the greeter separately:
+
+```bash
+sudo bash "$HOME/.local/bin/flash-windows10-lightdm-greeter.sh" status
+sudo bash "$HOME/.local/bin/flash-windows10-lightdm-greeter.sh" restore
+```
+
+The first install snapshots the original LightDM configuration and any same-named system theme assets. Reinstallations preserve that first snapshot; `restore` returns the exact saved files/directories. The login screen uses the new appearance the next time LightDM starts. The helper refuses to run when LightDM is not the selected display manager or the GTK greeter is missing. GDM, SDDM, boot splash and TTY are not covered by this optional LightDM-only integration.
+
 ### Compatibility limits
 
-- GTK styling covers GTK apps; Qt styling is supplied through Plasma's native color-scheme interface. Electron apps, browser internals, games, login screens, boot splash and TTYs are not forcibly re-themed. The Windows 10 takeover applies after the graphical desktop session starts.
+- GTK styling covers GTK apps; Qt styling is supplied through Plasma's native color-scheme interface. Electron apps, browser internals, games, boot splash and TTYs are not forcibly re-themed. The user-session profile starts after desktop login; the optional LightDM GTK greeter helper above separately themes the LightDM login screen.
 - The profile does not replace Xfwm4, KWin, GNOME Shell, Cinnamon, Thunar, Dolphin or Nautilus with Windows executables or proprietary Windows code.
 - A white/light appearance is not an OLED power optimization; white pixels are emissive on OLED panels and can consume more power than dark pixels.
 - Restart affected applications or log out and back in where a desktop does not reload its theme immediately.
