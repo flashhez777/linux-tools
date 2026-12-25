@@ -811,6 +811,37 @@ safe_remove_user_path() {
 }
 
 
+
+safe_remove_user_symlink() {
+  local home="$1" target="$2" expected_name="$3" parent link_target
+  [[ "$target" == "$home/"* ]] || return 0
+  parent="$(dirname -- "$target")"
+  while [[ "$parent" == "$home/"* ]]; do
+    [[ ! -L "$parent" ]] || { warn "Preserving symlinked parent for managed unit link: $parent"; return 0; }
+    parent="$(dirname -- "$parent")"
+  done
+  [[ -L "$target" ]] || return 0
+  link_target="$(readlink -- "$target" 2>/dev/null || true)"
+  if [[ "$(basename -- "$link_target")" == "$expected_name" ]]; then
+    rm -f -- "$target"
+  else
+    warn "Preserving unexpected systemd enablement link: $target"
+  fi
+}
+
+safe_remove_system_file() {
+  local target="$1" parent
+  parent="$(dirname -- "$target")"
+  while [[ "$parent" != "/" ]]; do
+    [[ ! -L "$parent" ]] || { warn "Preserving system path below symlinked directory: $parent"; return 0; }
+    parent="$(dirname -- "$parent")"
+  done
+  if [[ -d "$target" && ! -L "$target" ]]; then
+    warn "Preserving unexpected directory at legacy system path: $target"
+  else
+    rm -f -- "$target"
+  fi
+}
 safe_remove_user_temp_files() {
   local home="$1" directory="$2" prefix="$3" parent
   [[ "$directory" == "$home/"* && -d "$directory" && ! -L "$directory" ]] || return 0
@@ -861,8 +892,8 @@ uninstall_user_home() {
   safe_remove_user_path "$home" "$home/.config/autostart/flash-elliot-mini-chat.desktop" file
   safe_remove_user_path "$home" "$home/.config/systemd/user/flash-elliot-widget-cache.service" file
   safe_remove_user_path "$home" "$home/.config/systemd/user/flash-elliot-packet-monitor.service" file
-  safe_remove_user_path "$home" "$home/.config/systemd/user/default.target.wants/flash-elliot-widget-cache.service" file
-  safe_remove_user_path "$home" "$home/.config/systemd/user/default.target.wants/flash-elliot-packet-monitor.service" file
+  safe_remove_user_symlink "$home" "$home/.config/systemd/user/default.target.wants/flash-elliot-widget-cache.service" "flash-elliot-widget-cache.service"
+  safe_remove_user_symlink "$home" "$home/.config/systemd/user/default.target.wants/flash-elliot-packet-monitor.service" "flash-elliot-packet-monitor.service"
   safe_remove_user_temp_files "$home" "$home/.config/systemd/user" ".flash-cache."
   safe_remove_user_temp_files "$home" "$home/.config/autostart" ".flash-elliot-widgets."
   safe_remove_user_temp_files "$home" "$home/.config/xfce4/xfconf/xfce-perchannel-xml" ".flash-elliot-shortcut."
@@ -876,11 +907,7 @@ remove_system_level_widget_artifacts() {
       /etc/systemd/system/flash-elliot-packet-monitor.service \
       /etc/xdg/autostart/flash-elliot-desktop-widgets.desktop \
       /etc/xdg/autostart/flash-elliot-mini-chat.desktop; do
-    if [[ -L "$path" ]]; then
-      warn "Preserving symlink at legacy system path: $path"
-    else
-      rm -f -- "$path"
-    fi
+    safe_remove_system_file "$path"
   done
   command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload >/dev/null 2>&1 || true
 }
