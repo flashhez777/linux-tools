@@ -268,7 +268,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
 
     def test_installer_reports_windows_10_undercover_hud_version(self):
         source = INSTALLER.read_text(encoding="utf-8")
-        self.assertIn("APP_VERSION='3.2.0'", source)
+        self.assertIn("APP_VERSION='3.3.0'", source)
         self.assertRegex(source, r"does\s+not toggle or modify it")
 
     def test_installer_manages_one_panel_cache_and_on_demand_chat(self):
@@ -493,7 +493,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
         source = INSTALLER.read_text(encoding="utf-8")
         for marker in (
             "uninstall_all_users",
-            "getent passwd",
+            "/etc/passwd",
             "uid >= 1000",
             "flash-elliot-widgets",
             "flash-elliot-widget-cache.service",
