@@ -373,6 +373,31 @@ class ControllerMappingRegressionTests(unittest.TestCase):
 
 
 class ControllerProfileAndRecoveryTests(unittest.TestCase):
+    def test_detects_steam_input_virtual_xbox_pad_by_valve_virtual_hardware_id(self):
+        steam_pad = self.StatefulDevice(
+            "Microsoft X-Box 360 pad 0",
+            {bridge.EV_KEY: [bridge.BTN_SOUTH, bridge.BTN_EAST],
+             bridge.EV_ABS: [bridge.ABS_X, bridge.ABS_Y, bridge.ABS_RX, bridge.ABS_RY]},
+            vendor=0x28DE, product=0x11FF, driver_name="uinput",
+            phys="",
+        )
+        physical_xbox = self.StatefulDevice(
+            "Microsoft X-Box 360 Controller",
+            {bridge.EV_KEY: [bridge.BTN_SOUTH, bridge.BTN_EAST],
+             bridge.EV_ABS: [bridge.ABS_X, bridge.ABS_Y]},
+            vendor=0x045E, product=0x028E, driver_name="xpad",
+        )
+        self.assertTrue(bridge.is_steam_input_device(steam_pad))
+        self.assertFalse(bridge.is_steam_input_device(physical_xbox))
+
+    def test_steam_input_virtual_pad_suppresses_raw_rebridge_to_prevent_double_input(self):
+        groups = {
+            "xbox-usb": ["/dev/input/event1"],
+            "dualshock-bluetooth": ["/dev/input/event4"],
+        }
+        self.assertEqual(bridge.select_bridge_groups(groups, steam_input_present=False), groups)
+        self.assertEqual(bridge.select_bridge_groups(groups, steam_input_present=True), {})
+
     class Info:
         def __init__(self, vendor=0, product=0, bustype=3, version=1):
             self.vendor = vendor
