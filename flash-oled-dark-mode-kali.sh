@@ -134,6 +134,7 @@ choose_arch_kali_mint_assets() {
 
 target_files() {
   printf '%s\n' \
+    '.gtkrc-2.0' \
     '.config/gtk-3.0/gtk.css' \
     '.config/gtk-3.0/settings.ini' \
     '.config/gtk-4.0/gtk.css' \
@@ -154,7 +155,10 @@ valid_relative_path() {
 
 backup_files() {
   local relative target backup
-  [[ -f "$FILE_MANIFEST" ]] && return 0
+  if [[ -f "$FILE_MANIFEST" ]]; then
+    extend_file_backup_manifest
+    return 0
+  fi
   install -d -m 0700 "$BACKUP_DIR"
   : > "$FILE_MANIFEST"
   while IFS= read -r relative; do
@@ -169,7 +173,28 @@ backup_files() {
       printf 'absent\t%s\n' "$relative" >> "$FILE_MANIFEST"
     fi
   done < <(target_files)
+  printf 'FLASH_ARCH_KALI_MINT_OLED_V1\\n' > "$OLED_MARKER_FILE"
   info "Original appearance snapshot created: $BACKUP_DIR"
+}
+
+extend_file_backup_manifest() {
+  local relative target backup
+  [[ -f "$FILE_MANIFEST" ]] || return 0
+  install -d -m 0700 "$BACKUP_DIR"
+  while IFS= read -r relative; do
+    grep -Fqx "present\\t$relative" "$FILE_MANIFEST" ||
+      grep -Fqx "absent\\t$relative" "$FILE_MANIFEST" && continue
+    target="$HOME/$relative"
+    backup="$BACKUP_DIR/$relative"
+    [[ ! -L "$target" ]] || { warn "Skipping new symlink backup target: $target"; continue; }
+    if [[ -e "$target" ]]; then
+      install -d -m 0700 "$(dirname "$backup")"
+      cp -a -- "$target" "$backup"
+      printf 'present\\t%s\\n' "$relative" >> "$FILE_MANIFEST"
+    else
+      printf 'absent\\t%s\\n' "$relative" >> "$FILE_MANIFEST"
+    fi
+  done < <(target_files)
 }
 
 gsettings_key_exists() {
