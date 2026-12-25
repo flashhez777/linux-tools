@@ -79,7 +79,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Keep the existing host APK release untouched to preserve its signing identity.
+          # Preserve the historical ADB release and signing identity; do not overwrite its APK.
+          HOST_TAG="win10-android-launcher-v1"
+          test -n "$HOST_TAG"
           TAG="win10-android-termux-v1"
           APK="dist/FLASH-Windows10-TermuxLauncher.apk"
           SHA="dist/FLASH-Windows10-TermuxLauncher.apk.sha256"
