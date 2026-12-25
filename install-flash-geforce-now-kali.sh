@@ -113,6 +113,16 @@ if ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/
 command -v xdg-user-dir >/dev/null 2>&1 || add_missing xdg-user-dirs
 command -v xdg-open >/dev/null 2>&1 || add_missing xdg-utils
 if [ "$NO_NATIVE" -eq 0 ]; then command -v flatpak >/dev/null 2>&1 || add_missing flatpak; fi
+# Gamescope is an optional low-latency compositor upscaling path (FSR/NIS).
+# Install it only when the configured Debian/Kali repositories publish the package.
+if ! command -v gamescope >/dev/null 2>&1; then
+    if command -v apt-cache >/dev/null 2>&1 && apt-cache show gamescope >/dev/null 2>&1; then
+        add_missing gamescope
+        log "Gamescope is available; adding the optional FSR/NIS upscaling runtime."
+    else
+        warn "Gamescope is not available in the configured APT repositories; direct GeForce NOW launch remains available."
+    fi
+fi
 if [ -n "$MISSING" ]; then
     command -v sudo >/dev/null 2>&1 || fail "Missing packages and sudo is unavailable: $MISSING"
     log "Installing missing Kali packages: $MISSING"
