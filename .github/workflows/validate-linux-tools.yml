@@ -20,6 +20,10 @@ jobs:
           bash -n install-flash-mrrobot-app-suite.sh
           python3 -m py_compile flash_mrrobot_apps.py
           python3 -m unittest discover -s tests -p test_flash_mrrobot_apps.py -v
+      - name: Validate FLASH Ventoy installer
+        run: |
+          bash -n install-flash-ventoy-kali.sh
+          python3 -m unittest discover -s tests -p test_flash_ventoy_installer.py -v
       - name: Unpack FLASH Memory Guardian sources
         run: tar -xJf assets/flash-memory-guardian.tar.xz -C .
       - name: Unpack FLASH Network Adapter Tuner bundle
