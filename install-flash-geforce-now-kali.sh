@@ -31,6 +31,8 @@ HID_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller.service"
 PROFILE_SERVICE="/etc/systemd/system/flash-gfn-input-profiles.service"
 BRIDGE_SYSTEM_INSTALL_DIR="/usr/local/lib/flash-geforce-now-kali"
 HID_HELPER_SYSTEM_FILE="$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_hid_service.py"
+SOURCE_REF_DIR="/etc/flash-geforce-now-kali"
+SOURCE_REF_FILE="$SOURCE_REF_DIR/source-ref"
 BIN_DIR="$HOME/.local/bin"
 BIN_FILE="$BIN_DIR/flash-geforce-now-kali"
 APPS_DIR="$DATA_HOME/applications"
@@ -99,24 +101,28 @@ Install as your normal desktop user (not with sudo):
 
 Options:
   --no-native       Install FLASH only; skip NVIDIA's native Flatpak.
-  --no-controller-bridge  Skip the FLASH kernel gamepad DKMS driver and HID manager.
+  --no-controller-bridge  Skip the FLASH unified UHID gamepad bridge.
   --with-upscaling  Install optional Gamescope for explicitly requested FSR/NIS launches.
   --with-gamemode   Install optional Feral GameMode scheduling integration.
   --uninstall       Remove the FLASH app, kernel gamepad driver, legacy controller service, command and shortcuts.
   --remove-native   With --uninstall, also remove NVIDIA's user Flatpak and app data.
   --help            Show help.
 
-The installer creates a desktop shortcut, installs the FLASH Xbox-compatible Linux
-input-core gamepad driver through DKMS by default, and installs NVIDIA's native
-Flatpak using NVIDIA's official Flatpak remote. The USB/HID manager identifies
-connected controllers and loads only allowlisted kernel drivers. Download progress
-is streamed to the console. If the native app is present,
+The installer creates a desktop shortcut, installs the unified FLASH UHID controller
+service with evdev/joydev support by default, and installs NVIDIA's native Flatpak
+using NVIDIA's official Flatpak remote. The USB/HID manager identifies connected
+controllers and loads only allowlisted kernel drivers. Chromium is launched with
+--enable-gamepad, and FLASH's virtual gamepad udev rule marks its nodes as
+ID_INPUT_JOYSTICK=1 with seat access. Download progress is streamed to the console.
+If the native app is present,
 its own desktop-menu entry is routed through FLASH's reversible network tuning
 and direct native-client launch. Gamescope FSR/NIS is opt-in, not part of the
 default path. The original NVIDIA export is preserved; uninstall restores any
 prior user override. Native installation is verified after Flatpak reports success.
-The input-core driver exclusively grabs each supported physical gamepad and publishes
-a virtual Xbox 360-compatible Linux input device. Use --no-controller-bridge to skip it.
+The UHID service exclusively grabs each supported physical gamepad and publishes a
+virtual Xbox-compatible HID device through Linux HID, evdev and joydev. A legacy DKMS
+module from an earlier installation is removed before the unified service is enabled.
+Use --no-controller-bridge to skip it.
 The installer does not spoof location, rewrite DNS, or change routes.
 HELP
 }
@@ -169,10 +175,6 @@ if [ "$UNINSTALL" -eq 1 ]; then
         log "Restoring the original NVIDIA GeForce NOW application-menu entry."
         python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."
     fi
-    if [ -f "$KERNEL_GAMEPAD_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1' "$KERNEL_GAMEPAD_INSTALLER_FILE"; then
-        command -v sudo >/dev/null 2>&1 || fail "sudo is required to remove the FLASH kernel gamepad driver safely."
-        sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF" FLASH_GFN_RAW_BASE="$RAW_BASE" bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall || fail "Kernel gamepad driver removal failed; refusing to remove the application bundle."
-    fi
     if [ -e "$HID_SERVICE_FILE" ] || [ -f "$HID_HELPER_SYSTEM_FILE" ] || [ -d /sys/module/flash_gfn_input ] || [ -e "$PROFILE_SERVICE" ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_input_profiles.py" ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ] || [ -e "$BRIDGE_SERVICE_FILE" ]; then
         if [ -f "$BRIDGE_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_FILE"; then
             log "Removing the FLASH unified UHID controller service and releasing physical input ownership."
@@ -180,6 +182,10 @@ if [ "$UNINSTALL" -eq 1 ]; then
         else
             fail "FLASH controller service files exist but the bundled uninstaller is missing; refusing to remove services or kernel registrations blindly."
         fi
+    fi
+    if [ -f "$KERNEL_GAMEPAD_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1' "$KERNEL_GAMEPAD_INSTALLER_FILE"; then
+        command -v sudo >/dev/null 2>&1 || fail "sudo is required to remove a legacy FLASH DKMS gamepad installation safely."
+        sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF" FLASH_GFN_RAW_BASE="$RAW_BASE" bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall || fail "Legacy DKMS gamepad cleanup failed; application files were retained."
     fi
     if [ -f "$APP_FILE" ] && grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$APP_FILE"; then rm -rf -- "$APP_DIR"; fi
     if [ -f "$BIN_FILE" ] && grep -Fq 'flash-geforcenow-kali.py' "$BIN_FILE"; then rm -f -- "$BIN_FILE"; fi
@@ -238,19 +244,19 @@ BRIDGE_INSTALLER_DOWNLOADED="$TEMP_DIR/install-flash-geforce-now-controller-brid
 KERNEL_GAMEPAD_INSTALLER_DOWNLOADED="$TEMP_DIR/install-flash-gfn-gamepad-kernel.sh"
 NATIVE_INTEGRATION_DOWNLOADED="$TEMP_DIR/flash_gfn_native_integration.py"
 download_file "$RAW_BASE/flash-geforcenow-kali.py" "$DOWNLOADED" 180 "FLASH GeForce NOW application"
-download_file "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" "$BRIDGE_INSTALLER_DOWNLOADED" 120 "FLASH legacy UHID service installer"
+download_file "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" "$BRIDGE_INSTALLER_DOWNLOADED" 120 "FLASH unified UHID controller installer"
 download_file "$RAW_BASE/install-flash-gfn-gamepad-kernel.sh" "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" 180 "FLASH kernel gamepad DKMS installer"
 download_file "$RAW_BASE/flash_gfn_native_integration.py" "$NATIVE_INTEGRATION_DOWNLOADED" 120 "NVIDIA desktop integration helper"
 [ -s "$DOWNLOADED" ] || fail "Downloaded Python app is empty."
-[ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded legacy controller bridge installer is empty."
+[ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded unified UHID controller installer is empty."
 [ -s "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" ] || fail "Downloaded kernel gamepad DKMS installer is empty."
 [ -s "$NATIVE_INTEGRATION_DOWNLOADED" ] || fail "Downloaded native GeForce NOW integration helper is empty."
 grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$DOWNLOADED" || fail "Application identity marker missing."
-grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Legacy controller bridge installer identity marker missing."
+grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Unified UHID controller installer identity marker missing."
 grep -Fq '# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1' "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" || fail "Kernel gamepad installer identity marker missing."
 grep -Fq '# FLASH_GFN_NATIVE_INTEGRATION_V1' "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Native integration helper identity marker missing."
 python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Python syntax validation failed."
-bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Legacy controller bridge installer syntax validation failed."
+bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Unified UHID controller installer syntax validation failed."
 bash -n "$KERNEL_GAMEPAD_INSTALLER_DOWNLOADED" || fail "Kernel gamepad installer syntax validation failed."
 install -d -m 0755 "$APP_DIR" "$BIN_DIR" "$APPS_DIR"
 install -m 0755 "$DOWNLOADED" "$APP_FILE"
@@ -286,30 +292,35 @@ log "Created desktop shortcut: $DESKTOP_FILE"
 log "Desktop shortcut launches the dedicated FLASH Chromium app profile, not the system default browser."
 
 if [ "$INSTALL_CONTROLLER_BRIDGE" -eq 1 ]; then
-    command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the FLASH kernel gamepad driver."
-    sudo -v || fail "Administrator authorization was not granted for the kernel gamepad driver."
+    command -v sudo >/dev/null 2>&1 || fail "sudo is required to configure the FLASH kernel HID controller service."
 
-    if systemctl is-active --quiet flash-geforce-now-controller.service 2>/dev/null \
-       || systemctl is-enabled --quiet flash-geforce-now-controller.service 2>/dev/null \
-       || systemctl is-active --quiet flash-geforce-now-controller-bridge.service 2>/dev/null \
-       || systemctl is-enabled --quiet flash-geforce-now-controller-bridge.service 2>/dev/null \
-       || [ -e "$HID_SERVICE_FILE" ] || [ -e "$BRIDGE_SERVICE_FILE" ] \
-       || [ -f "$HID_HELPER_SYSTEM_FILE" ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]; then
-        log "Removing the legacy UHID controller service before enabling the kernel input-core driver."
-        bash "$BRIDGE_INSTALLER_FILE" --uninstall || fail "Legacy UHID service cleanup failed; refusing to run two competing physical-input owners."
-    fi
-
-    log "Installing the FLASH Xbox-compatible kernel gamepad driver through DKMS."
+    log "Removing the legacy FLASH DKMS gamepad module before activating the unified UHID controller path."
     sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF" FLASH_GFN_RAW_BASE="$RAW_BASE" \
-        bash "$KERNEL_GAMEPAD_INSTALLER_FILE" \
-        || fail "Kernel gamepad DKMS installation failed. Check matching kernel headers, DKMS build logs and Secure Boot signing."
-    grep -q '^flash_gfn_gamepad ' /proc/modules || fail "DKMS installer returned but flash_gfn_gamepad is not loaded."
-    systemctl is-active --quiet flash-hid-kernel-manager.service || fail "USB/HID kernel manager is not active."
-    sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_hid_kernel_manager.py --status \
-        || fail "USB/HID kernel manager is not ready; inspect journalctl -u flash-hid-kernel-manager.service."
-    log "FLASH kernel gamepad driver and USB/HID manager are installed and active."
+        bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall \
+        || fail "Legacy DKMS gamepad cleanup failed; refusing to run two competing virtual-controller implementations."
+
+    log "Installing the unified FLASH UHID gamepad service with evdev/joydev support for Chromium."
+    FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" FLASH_GFN_RAW_BASE="$RAW_BASE" \
+        bash "$BRIDGE_INSTALLER_FILE" \
+        || fail "Unified UHID controller installation failed. Inspect journalctl -u flash-geforce-now-controller.service and journalctl -u flash-hid-kernel-manager.service."
+
+    systemctl is-active --quiet flash-geforce-now-controller.service \
+        || fail "Unified FLASH UHID controller service is not active."
+    systemctl is-active --quiet flash-hid-kernel-manager.service \
+        || fail "FLASH USB/HID kernel manager is not active."
+    grep -Fq 'evdev' /proc/bus/input/handlers \
+        || fail "Linux evdev handler is missing; Chromium cannot enumerate the controller event node."
+    grep -Fq 'joydev' /proc/bus/input/handlers \
+        || fail "Linux joydev handler is missing; Chromium's Linux Gamepad API joystick path is unavailable."
+
+    sudo install -d -o root -g root -m 0755 "$SOURCE_REF_DIR"
+    printf '%s\n' "$RAW_REF" | sudo tee "$SOURCE_REF_FILE" >/dev/null
+    sudo chown root:root "$SOURCE_REF_FILE"
+    sudo chmod 0644 "$SOURCE_REF_FILE"
+    log "Unified FLASH UHID controller, evdev, joydev and pinned source reference are installed."
 else
-    log "Skipped kernel gamepad DKMS installation because --no-controller-bridge was selected."
+    log "Skipped the unified FLASH UHID gamepad bridge because --no-controller-bridge was selected."
+
 fi
 if [ "$NO_NATIVE" -eq 0 ]; then
     log "Installing NVIDIA's official GeForce NOW Flatpak. Download progress will remain visible in this console."

@@ -57,6 +57,8 @@ class ControllerBridgeInfoTests(unittest.TestCase):
                 uninstall = app.controller_bridge_install_command(uninstall=True)
         self.assertIn(f"bash {local}", install)
         self.assertNotIn(app.CONTROLLER_BRIDGE_INSTALLER_URL, install)
+        self.assertIn("FLASH_GFN_RAW_BASE=", install)
+        self.assertNotIn("sudo env", install)
         self.assertIn(f"bash {local} --uninstall", uninstall)
 
     def test_controller_repair_falls_back_to_main_url_without_adjacent_installer(self):
@@ -66,12 +68,14 @@ class ControllerBridgeInfoTests(unittest.TestCase):
                 command = app.controller_bridge_install_command()
         self.assertIn(app.CONTROLLER_BRIDGE_INSTALLER_URL, command)
         self.assertIn("curl -fsSL --retry 3", command)
+        self.assertIn("FLASH_GFN_RAW_BASE=", command)
+        self.assertNotIn("sudo env", command)
 
 
     def test_controller_service_inactive_message_is_exact_and_shown_at_gui_startup(self):
         expected = (
-            "[FLASH][WARN] Native FLASH Xbox-compatible kernel gamepad driver is not loaded. "
-            "Use --install-controller-bridge to install the DKMS driver and USB/HID manager."
+            "[FLASH][WARN] Unified FLASH UHID controller service is not active. "
+            "Use --install-controller-bridge to install the kernel HID/evdev/joydev bridge."
         )
         self.assertEqual(app.CONTROLLER_BRIDGE_INFO, expected)
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
@@ -418,6 +422,7 @@ class SafeTuningTests(unittest.TestCase):
             self.assertIn("--user-data-dir=" + str(profile), args)
             self.assertIn("--disable-extensions", args)
             self.assertIn("--disable-sync", args)
+            self.assertIn("--enable-gamepad", args)
             self.assertIn("--no-first-run", args)
             self.assertIn("FLASH Chromium", message)
 
@@ -669,6 +674,7 @@ class GamescopeUpscalingTests(unittest.TestCase):
             self.assertIn("--", args)
             chromium_index = args.index("/usr/bin/chromium")
             self.assertIn("--app=" + app.WEB_CLIENT_URL, args[chromium_index:])
+            self.assertIn("--enable-gamepad", args[chromium_index:])
             profile_arg = next(item for item in args if item.startswith("--user-data-dir="))
             self.assertIn("upscaled-fsr", profile_arg)
             self.assertIn("1280x720", message)

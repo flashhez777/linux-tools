@@ -1,3 +1,3 @@
 # FLASH_GFN_UNIFIED_UHID_V1
-SUBSYSTEM=="input", ATTRS{name}=="FLASH GeForce NOW HID Controller", KERNEL=="event*", TAG+="uaccess"
-SUBSYSTEM=="input", ATTRS{name}=="FLASH GeForce NOW HID Controller", KERNEL=="js*", TAG+="uaccess"
+SUBSYSTEM=="input", ATTRS{name}=="FLASH GeForce NOW HID Controller", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}="1", TAG+="uaccess"
+SUBSYSTEM=="input", ATTRS{name}=="FLASH GeForce NOW HID Controller", KERNEL=="js*", ENV{ID_INPUT_JOYSTICK}="1", TAG+="uaccess"
