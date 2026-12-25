@@ -78,6 +78,7 @@ class UnifiedControllerInstallerTests(unittest.TestCase):
         self.assertIn("uhid\\nevdev\\njoydev\\n", self.installer)
         self.assertIn("grep -Fq 'evdev' /proc/bus/input/handlers", self.installer)
         self.assertIn("grep -Fq 'joydev' /proc/bus/input/handlers", self.installer)
+        self.assertIn('ENV{ID_INPUT_JOYSTICK}="1"', self.installer)
         self.assertIn("CONFIG_INPUT_EVDEV", self.installer)
         self.assertIn("CONFIG_INPUT_JOYDEV", self.installer)
 
