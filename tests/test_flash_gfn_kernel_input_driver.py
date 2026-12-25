@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import json
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -336,7 +337,7 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertIn("state->virtual = virtual", connect)
         self.assertIn("INIT_WORK(&state->register_work", connect)
         self.assertIn("queue_work(flash_gfn_wq", connect)
-        self.assertNotIn("input_register_device(virtual)", connect)
+        self.assertNotRegex(connect, r"(?m)^\s*input_register_device\s*\\(")
         self.assertLess(register.index("state->virtual"),
                         register.index("input_register_device"))
         self.assertIn("WRITE_ONCE(state->ready, true)", register)
@@ -348,11 +349,11 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         register = self._function_body("static void flash_gfn_register_work")
         cleanup = self._function_body("static void flash_gfn_cleanup_work")
         self.assertNotIn("input_register_device(virtual)", connect)
-        self.assertNotIn("input_unregister_device(", disconnect)
+        self.assertNotRegex(disconnect, r"(?m)^\s*input_unregister_device\s*\\(")
         self.assertIn("queue_work(flash_gfn_wq", disconnect)
-        self.assertIn("input_register_device(", register)
-        self.assertIn("input_unregister_device(", cleanup)
-        self.assertIn("input_free_device(", cleanup)
+        self.assertRegex(register, r"(?m)^\s*input_register_device\s*\\(")
+        self.assertRegex(cleanup, r"(?m)^\s*input_unregister_device\s*\\(")
+        self.assertRegex(cleanup, r"(?m)^\s*input_free_device\s*\\(")
         self.assertIn("alloc_ordered_workqueue", self.source)
         self.assertIn("flush_workqueue(flash_gfn_wq)", self.source)
         self.assertIn("get_device(&source->dev)", connect)
