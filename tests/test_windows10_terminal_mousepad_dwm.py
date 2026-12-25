@@ -74,7 +74,7 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             "title-initial",
         ):
             self.assertIn(f"xfce4-terminal|/{key}", targets)
-        for invalid in ("misc-show-menubar", "misc-show-toolbar", "misc-show-borders", "/tab-position"):
+        for invalid in ("misc-show-menubar", "misc-show-toolbar", "misc-show-borders", "tab-position"):
             self.assertNotIn(f"xfce4-terminal|/{invalid}", targets)
 
     def test_xfce_terminal_enum_settings_use_native_xfconf_integer_values(self):
