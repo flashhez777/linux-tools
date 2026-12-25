@@ -847,5 +847,19 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
         output.assert_called_once_with("active")
 
 
+class NativeKernelGamepadLauncherContractTests(unittest.TestCase):
+    def test_launcher_recognizes_native_and_uhid_routes(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "flash-geforcenow-kali.py").read_text(encoding="utf-8")
+        for marker in (
+            "flash_gfn_gamepad",
+            "flash_kernel_gamepad_loaded",
+            "FLASH Steam Input Compatible Xbox 360 Gamepad",
+            "FLASH GeForce NOW HID Controller",
+            "FLASH_GFN_GAMEPAD_REF",
+        ):
+            self.assertIn(marker, source)
+
+
 if __name__ == "__main__":
     unittest.main()
