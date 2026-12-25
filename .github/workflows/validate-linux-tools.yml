@@ -222,6 +222,8 @@ jobs:
 
       - name: Run FLASH persistent kernel controller profile tests
         run: python3 -m unittest discover -s tests -p test_flash_gfn_gamepad_profiles.py -v
+      - name: Run FLASH kernel gamepad installer contract tests
+        run: python3 -m unittest discover -s tests -p test_flash_gfn_gamepad_kernel_install.py -v
 
       - name: Run FLASH GeForce NOW controller, installer and Ultimate tests
         run: |
