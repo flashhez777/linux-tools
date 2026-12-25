@@ -950,9 +950,18 @@ def set_profile_setting(path: Path, profile_id: str, field: str, value: str) -> 
     if path.is_symlink() or path.parent.is_symlink():
         raise ValueError("Refusing to write through a symbolic-link profile path.")
     config = _load_profiles(path)
-    profile = config["controllers"].setdefault(profile_id, _valid_profile({}))
-    profile[field] = value
-    clean = _valid_profile(profile)
+    existing = config["controllers"].get(profile_id, {})
+    raw_profile = {
+        "button_map": {str(source): target for source, target in existing.get("button_map", {}).items()},
+        "axis_map": {str(source): target for source, target in existing.get("axis_map", {}).items()},
+        "invert_axes": sorted(existing.get("invert_axes", set())),
+        "deadzone": existing.get("deadzone", 4),
+        "preset": existing.get("preset", "auto"),
+        "mode": existing.get("mode", "auto"),
+    }
+    raw_profile[field] = value
+    clean = _valid_profile(raw_profile)
+    config["controllers"][profile_id] = clean
     serializable = {
         "version": 1,
         "controllers": {
@@ -979,7 +988,7 @@ def set_profile_setting(path: Path, profile_id: str, field: str, value: str) -> 
     temporary = path.with_name(path.name + ".tmp")
     if temporary.is_symlink():
         raise ValueError("Refusing to write through a symbolic-link temporary profile file.")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC, 0o640)
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC | getattr(os, "O_NOFOLLOW", 0), 0o640)
     try:
         os.fchown(fd, 0, 0)
         os.fchmod(fd, 0o640)
