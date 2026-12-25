@@ -248,8 +248,15 @@ class ControllerMapping:
         if ABS_X in self.source_axes and ABS_Y in self.source_axes:
             self._map_axis(ABS_X, ABS_X, "stick")
             self._map_axis(ABS_Y, ABS_Y, "stick")
-        elif ABS_Z in self.source_axes and ABS_RZ in self.source_axes and _looks_centered(self.absinfo[ABS_Z]) and _looks_centered(self.absinfo[ABS_RZ]):
-            # Legacy DirectInput-style devices sometimes put the second stick on Z/RZ.
+        if (
+            ABS_Z in self.source_axes
+            and ABS_RZ in self.source_axes
+            and _looks_centered(self.absinfo[ABS_Z])
+            and _looks_centered(self.absinfo[ABS_RZ])
+        ):
+            # Legacy DirectInput-style devices often use X/Y for the left stick
+            # and Z/RZ for the right stick. This must run independently of the
+            # primary X/Y mapping above, not as its mutually exclusive fallback.
             self._map_axis(ABS_Z, ABS_RX, "stick")
             self._map_axis(ABS_RZ, ABS_RY, "stick")
 
