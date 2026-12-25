@@ -404,6 +404,7 @@ markers = {
     "flash_windows10_snipping_tool.py": "FLASH_WINDOWS10_SNIPPING_TOOL_V1",
     "flash_windows10_shortcuts.py": "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1",
     "flash_windows10_task_view.py": "FLASH_WINDOWS10_TASK_VIEW_V1",
+    "flash_windows10_start.py": "FLASH_WINDOWS10_START_MENU_V1",
 }
 filename = url.split("?", 1)[0].rsplit("/", 1)[-1]
 if filename in markers:
