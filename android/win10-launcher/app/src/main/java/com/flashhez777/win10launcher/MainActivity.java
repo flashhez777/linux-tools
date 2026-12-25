@@ -2,6 +2,7 @@ package com.flashhez777.win10launcher;
 
 import android.app.Activity;
 import android.app.WallpaperManager;
+import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -18,6 +19,7 @@ import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.os.Build;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -49,7 +51,12 @@ public final class MainActivity extends Activity {
     private static final String PREFS = "flash_win10_launcher";
     private static final String PREF_BACKUP = "original_wallpaper_saved";
     private static final String PREF_APPLIED = "windows_wallpaper_applied";
+    private static final String PREF_READ_PERMISSION_PROMPTED = "wallpaper_read_permission_prompted";
     private static final String BACKUP_FILE = "original-system-wallpaper.png";
+    private static final int REQUEST_HOME_ROLE = 7301;
+    private static final int REQUEST_WALLPAPER_READ_PERMISSION = 7302;
+
+    private boolean setupReady = false;
 
     private final int[] tileColors = new int[] {
             Color.rgb(0, 120, 215),
@@ -78,7 +85,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        applyWallpaperIfNeeded();
+        if (setupReady) {
+            applyWallpaperIfNeeded();
+        }
         if (getWindow() != null) {
             getWindow().setStatusBarColor(Color.rgb(6, 26, 54));
             getWindow().setNavigationBarColor(Color.rgb(6, 26, 54));
@@ -91,6 +100,85 @@ public final class MainActivity extends Activity {
             finish();
             return;
         }
+        beginInitialSetup();
+    }
+
+    private void beginInitialSetup() {
+        if (setupReady) {
+            applyWallpaperIfNeeded();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            RoleManager roleManager = getSystemService(RoleManager.class);
+            if (roleManager != null
+                    && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)
+                    && !roleManager.isRoleHeld(RoleManager.ROLE_HOME)) {
+                try {
+                    android.util.Log.i(TAG, "REQUESTING_HOME_ROLE");
+                    startActivityForResult(
+                            roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME),
+                            REQUEST_HOME_ROLE
+                    );
+                    return;
+                } catch (Exception exception) {
+                    android.util.Log.w(TAG, "HOME_ROLE_REQUEST_FAILED", exception);
+                }
+            }
+        }
+        requestWallpaperReadPermissionOrContinue();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_HOME_ROLE) {
+            if (resultCode == RESULT_OK) {
+                android.util.Log.i(TAG, "HOME_ROLE_GRANTED");
+            } else {
+                android.util.Log.w(TAG, "HOME_ROLE_NOT_GRANTED");
+            }
+            requestWallpaperReadPermissionOrContinue();
+        }
+    }
+
+    private void requestWallpaperReadPermissionOrContinue() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            if (!prefs.getBoolean(PREF_READ_PERMISSION_PROMPTED, false)) {
+                prefs.edit().putBoolean(PREF_READ_PERMISSION_PROMPTED, true).apply();
+                android.util.Log.i(TAG, "REQUESTING_WALLPAPER_READ_PERMISSION");
+                requestPermissions(
+                        new String[] { android.Manifest.permission.READ_EXTERNAL_STORAGE },
+                        REQUEST_WALLPAPER_READ_PERMISSION
+                );
+                return;
+            }
+            android.util.Log.w(TAG, "WALLPAPER_BACKUP_PERMISSION_NOT_GRANTED");
+        }
+        finishInitialSetup();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_WALLPAPER_READ_PERMISSION) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            android.util.Log.i(TAG, granted
+                    ? "WALLPAPER_READ_PERMISSION_GRANTED"
+                    : "WALLPAPER_READ_PERMISSION_DENIED_BACKUP_WILL_BE_SKIPPED");
+            finishInitialSetup();
+        }
+    }
+
+    private void finishInitialSetup() {
+        if (setupReady) {
+            return;
+        }
+        setupReady = true;
         applyWallpaperIfNeeded();
         renderHome();
     }
@@ -108,24 +196,34 @@ public final class MainActivity extends Activity {
             }
 
             if (!prefs.getBoolean(PREF_BACKUP, false)) {
-                Drawable original = manager.getDrawable();
-                if (original != null) {
-                    Bitmap backup = drawableToBitmap(original);
-                    File file = new File(getFilesDir(), BACKUP_FILE);
-                    try (FileOutputStream stream = new FileOutputStream(file)) {
-                        if (!backup.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                            throw new IOException("Could not encode the original wallpaper backup");
+                boolean canReadOriginal = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                        || checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                        == PackageManager.PERMISSION_GRANTED;
+                if (canReadOriginal) {
+                    try {
+                        Drawable original = manager.getDrawable();
+                        if (original != null) {
+                            Bitmap backup = drawableToBitmap(original);
+                            File file = new File(getFilesDir(), BACKUP_FILE);
+                            try (FileOutputStream stream = new FileOutputStream(file)) {
+                                if (!backup.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                                    throw new IOException("Could not encode the original wallpaper backup");
+                                }
+                                stream.flush();
+                            }
+                            if (!backup.isRecycled()) {
+                                backup.recycle();
+                            }
+                            prefs.edit().putBoolean(PREF_BACKUP, true).apply();
+                            android.util.Log.i(TAG, "ORIGINAL_WALLPAPER_BACKED_UP");
+                        } else {
+                            android.util.Log.w(TAG, "ORIGINAL_WALLPAPER_UNAVAILABLE");
                         }
-                        stream.flush();
+                    } catch (SecurityException exception) {
+                        android.util.Log.w(TAG, "ORIGINAL_WALLPAPER_BACKUP_SKIPPED_PERMISSION", exception);
                     }
-                    // The backup bitmap is a private copy; recycle it after writing the PNG.
-                    if (!backup.isRecycled()) {
-                        backup.recycle();
-                    }
-                    prefs.edit().putBoolean(PREF_BACKUP, true).apply();
-                    android.util.Log.i(TAG, "ORIGINAL_WALLPAPER_BACKED_UP");
                 } else {
-                    android.util.Log.w(TAG, "ORIGINAL_WALLPAPER_UNAVAILABLE");
+                    android.util.Log.w(TAG, "ORIGINAL_WALLPAPER_BACKUP_SKIPPED_PERMISSION");
                 }
             }
 
