@@ -43,6 +43,7 @@ BOOLEAN_OPTIONS = (
     ("snap_to_windows", "Snap windows together", "Align windows when they are moved close to each other.", True),
     ("tile_on_move", "Edge tiling", "Tile windows when dragged against screen edges.", True),
     ("mousewheel_rollup", "Roll windows up with the mouse wheel", "Windows 10 does not use titlebar roll-up; disabled by default.", False),
+    ("snap_resist", "Resist edge snapping", "Require a little movement before a window snaps to the screen edge.", True),
     ("cycle_draw_frame", "Show frame in window switcher", "Draw the window frame while cycling through open windows.", True),
     ("cycle_hidden", "Include hidden windows in switcher", "Include hidden windows in Alt+Tab cycling.", False),
     ("cycle_minimized", "Include minimized windows in switcher", "Include minimized windows in Alt+Tab cycling, like Windows.", True),
@@ -65,7 +66,8 @@ RANGE_OPTIONS = (
     ("focus_delay", "Pointer focus delay", "Delay before pointer/sloppy focus activates a window, in milliseconds.", 250, 0, 1000),
     ("double_click_time", "Titlebar double-click time", "Maximum time between clicks to maximize or restore a window, in milliseconds.", 250, 100, 1000),
     ("double_click_distance", "Titlebar double-click distance", "Maximum pointer distance between the two clicks, in pixels.", 5, 1, 20),
-    ("snap_width", "Window snap distance", "Distance from a window edge before snapping starts, in pixels.", 10, 0, 50),
+    ("snap_width", "Window snap distance", "Distance from a window edge before snapping starts, in pixels.", 10, 5, 50),
+    ("placement_ratio", "Centered placement area", "Percentage of the screen used by Xfwm4's centered initial-window placement ratio.", 50, 0, 100),
 )
 
 CHOICE_OPTIONS = (
@@ -81,7 +83,7 @@ CHOICE_OPTIONS = (
         "New window placement",
         "Choose how newly created windows are placed on the desktop.",
         "center",
-        (("center", "Centered"), ("mouse", "At pointer"), ("smart", "Smart placement")),
+        (("center", "Centered"), ("mouse", "At pointer")),
     ),
 )
 
@@ -152,7 +154,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
             "click_to_focus", "focus_new", "focus_hint",
             "prevent_focus_stealing", "raise_on_click", "raise_on_focus",
             "snap_to_border", "snap_to_windows", "tile_on_move",
-            "mousewheel_rollup", "cycle_draw_frame", "cycle_hidden",
+            "mousewheel_rollup", "snap_resist", "cycle_draw_frame", "cycle_hidden",
             "cycle_minimized", "cycle_preview", "cycle_apps_only",
             "cycle_workspaces", "wrap_cycle", "wrap_windows",
             "wrap_workspaces", "scroll_workspaces",
