@@ -9,7 +9,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "flash-oled-dark-mode-kali.sh"
+SCRIPT = ROOT / "flash-windows10-light-oled-legacy.sh"
 
 
 class OledDarkModeTests(unittest.TestCase):
