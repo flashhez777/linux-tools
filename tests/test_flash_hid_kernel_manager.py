@@ -208,7 +208,7 @@ class KernelHidIdentificationTests(unittest.TestCase):
             calls.append(command)
             return SimpleNamespace(
                 returncode=0,
-                stdout="xpad\\nhid_microsoft\\nunapproved_module\\n",
+                stdout="xpad\nhid_microsoft\nunapproved_module\n",
                 stderr="",
             )
 
@@ -223,21 +223,21 @@ class KernelHidIdentificationTests(unittest.TestCase):
 
     def test_manager_readiness_does_not_require_uhid_for_the_native_kernel_input_driver(self):
         with tempfile.TemporaryDirectory() as temporary:
-            with patch.object(manager, "discover_usb_devices", return_value=[]), \\
-                 patch.object(manager, "discover_gamepads", return_value=[]), \\
-                 patch.object(manager, "load_kernel_modules",
-                              return_value={"evdev": "loaded", "joydev": "loaded", "uhid": "unavailable"}), \\
-                 patch.object(manager, "_input_handler_status",
-                              return_value={"evdev": True, "joydev": True}), \\
-                 patch.object(manager.shutil, "which", return_value=None):
-                report = manager.synchronize(
-                    input_root=Path(temporary) / "input",
-                    module_root=Path(temporary) / "module",
-                    handlers_path=Path(temporary) / "handlers",
-                    usb_root=Path(temporary) / "usb",
-                    uhid_path=Path(temporary) / "dev" / "uhid",
-                    run_directory=Path(temporary) / "run",
-                )
+            with patch.object(manager, "discover_usb_devices", return_value=[]):
+                with patch.object(manager, "discover_gamepads", return_value=[]):
+                    with patch.object(manager, "load_kernel_modules",
+                                      return_value={"evdev": "loaded", "joydev": "loaded", "uhid": "unavailable"}):
+                        with patch.object(manager, "_input_handler_status",
+                                          return_value={"evdev": True, "joydev": True}):
+                            with patch.object(manager.shutil, "which", return_value=None):
+                                report = manager.synchronize(
+                                    input_root=Path(temporary) / "input",
+                                    module_root=Path(temporary) / "module",
+                                    handlers_path=Path(temporary) / "handlers",
+                                    usb_root=Path(temporary) / "usb",
+                                    uhid_path=Path(temporary) / "dev" / "uhid",
+                                    run_directory=Path(temporary) / "run",
+                                )
 
         self.assertTrue(report["ready"])
         self.assertFalse(report["uhid_device"])
