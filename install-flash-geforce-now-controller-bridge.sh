@@ -185,11 +185,22 @@ else
     log "Preserving existing per-controller keybind/calibration profiles."
 fi
 
+# Validate saved keybinds before touching an active input path or replacing the
+# previous driver/service. Bad profiles must fail before physical controllers
+# are grabbed by the kernel handler.
+/usr/bin/python3 "$PROFILE_HELPER" --validate --config "$PROFILE_CONFIG_FILE" ||
+    fail "Controller profile JSON is invalid; the existing controller stack was not stopped."
+
 OLD_SERVICE_WAS_ACTIVE=0
 if systemctl is-active --quiet flash-geforce-now-controller-bridge.service 2>/dev/null; then
     OLD_SERVICE_WAS_ACTIVE=1
 fi
+# Refusing to run both input grabbers: release the legacy evdev grab before
+# the kernel input handler is registered.
 sudo systemctl disable --now flash-geforce-now-controller-bridge.service >/dev/null 2>&1 || true
+if systemctl is-active --quiet flash-geforce-now-controller-bridge.service 2>/dev/null; then
+    fail "Refusing to run both controller input paths: the legacy userspace bridge is still active."
+fi
 
 if command -v dkms >/dev/null 2>&1; then
     if grep -q "^${MODULE_NAME} " /proc/modules 2>/dev/null; then
