@@ -190,7 +190,6 @@ def _getent_accounts_using_wrapper(exclude_uid: int) -> list[int]:
 
 def _sudo_authenticate() -> None:
     if os.geteuid() != 0:
-        _run_privileged(["-v"] if False else ["true"])
         sudo = shutil.which("sudo")
         if not sudo:
             raise RuntimeError("sudo is required to enable root terminal sessions.")
@@ -251,7 +250,7 @@ def _restore_legacy_xfce_state(path_value: str | None, uid: int) -> None:
         config.unlink()
     else:
         content = "\n".join(restored)
-        if restored and (state.get("trailing_newline", True) or restored):
+        if restored and state.get("trailing_newline", True):
             content += "\n"
         fd, temporary_name = tempfile.mkstemp(prefix=".flash-root-terminal-restore-", dir=config.parent)
         temporary = Path(temporary_name)
