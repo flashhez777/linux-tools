@@ -39,7 +39,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             "WINDOWS10_DEFAULT_WALLPAPER_URL",
             "create_windows10_light_oled_wallpaper",
             "WINDOWS10_ACTIVE_WALLPAPER",
-            "wallpaper.jpg",
+            "WINDOWS10_DEFAULT_WALLPAPER_FILE",
         ):
             self.assertIn(value, self.source)
         self.assertIn("The local SVG is used only as a network-failure fallback", self.source)
@@ -88,7 +88,8 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         for value in (
             "write_windows10_cursor_theme",
             "FLASH-Windows10-Cursors",
-            'local/share/icons/$WINDOWS10_CURSOR_THEME/index.theme',
+            'local root="$HOME/.local/share/icons/$WINDOWS10_CURSOR_THEME"',
+            'cat > "$root/index.theme"',
             "Xcursor.theme",
             "Xcursor.size",
             "XCURSOR_THEME=$WINDOWS10_CURSOR_THEME",
