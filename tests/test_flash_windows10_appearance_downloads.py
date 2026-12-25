@@ -93,10 +93,10 @@ printf 'FLASH_TEST_PUBLIC_ASSET\\n' > "$output"
         helper = source[start:end]
         expected_url = (
             "https://raw.githubusercontent.com/flashhez777/linux-tools/"
-            "main/flash-oled-dark-mode-kali.sh"
+            "main/flash-windows10-light-oled-legacy.sh"
         )
         declarations = (
-            'readonly API_PROFILE_URL="https://api.github.com/repos/flashhez777/linux-tools/contents/flash-oled-dark-mode-kali.sh?ref=main"\n'
+            'readonly API_PROFILE_URL="https://api.github.com/repos/flashhez777/linux-tools/contents/flash-windows10-light-oled-legacy.sh?ref=main"\n'
             f'readonly RAW_PROFILE_URL="{expected_url}"\n'
             'github_auth_token() { printf ""; }\n'
         )
