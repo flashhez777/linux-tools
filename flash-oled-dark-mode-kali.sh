@@ -64,30 +64,53 @@ github_auth_token() {
 }
 
 download_flash_repo_file() {
-  local path="$1" ref="$2" destination="$3" token api_url
+  local path="$1" ref="$2" destination="$3" token api_url raw_url
   token="$(github_auth_token)"
-  [[ -n "$token" ]] || {
-    warn "This is a private repository; authenticate with gh auth login or GH_TOKEN/GITHUB_TOKEN before downloading $path."
-    return 1
-  }
   api_url="https://api.github.com/repos/flashhez777/linux-tools/contents/$path?ref=$ref"
+  raw_url="https://raw.githubusercontent.com/flashhez777/linux-tools/$ref/$path"
+
+  # Prefer the authenticated Contents API when credentials are available so
+  # the same installer also works when the repository is private. Public
+  # repositories fall back to the immutable/raw source without requiring gh.
+  if [[ -n "$token" ]]; then
+    if command -v curl >/dev/null 2>&1; then
+      if curl --fail --location --silent --show-error --retry 3 \
+        --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
+        -H "Authorization: Bearer $token" \
+        -H 'Accept: application/vnd.github.raw+json' \
+        -H 'X-GitHub-Api-Version: 2022-11-28' \
+        "$api_url" -o "$destination"; then
+        return 0
+      fi
+    elif command -v wget >/dev/null 2>&1; then
+      if wget --https-only --tries=3 --timeout=45 \
+        --header="Authorization: Bearer $token" \
+        --header='Accept: application/vnd.github.raw+json' \
+        -O "$destination" "$api_url"; then
+        return 0
+      fi
+    fi
+    rm -f -- "$destination"
+  fi
 
   if command -v curl >/dev/null 2>&1; then
-    curl --fail --location --silent --show-error --retry 3 \
+    if curl --fail --location --silent --show-error --retry 3 \
       --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
-      -H "Authorization: Bearer $token" \
-      -H 'Accept: application/vnd.github.raw+json' \
-      -H 'X-GitHub-Api-Version: 2022-11-28' \
-      "$api_url" -o "$destination"
+      "$raw_url" -o "$destination"; then
+      return 0
+    fi
   elif command -v wget >/dev/null 2>&1; then
-    wget --https-only --tries=3 --timeout=45 \
-      --header="Authorization: Bearer $token" \
-      --header='Accept: application/vnd.github.raw+json' \
-      -O "$destination" "$api_url"
+    if wget --https-only --tries=3 --timeout=45 -O "$destination" "$raw_url"; then
+      return 0
+    fi
   else
-    warn "curl or wget is unavailable; cannot download private FLASH file $path."
+    warn "curl or wget is unavailable; cannot download FLASH file $path."
     return 1
   fi
+
+  rm -f -- "$destination"
+  warn "Could not download FLASH file $path. Public repositories need network access; private repositories need gh auth login or GH_TOKEN/GITHUB_TOKEN with Contents: read."
+  return 1
 }
 
 info() { printf '[FLASH][INFO] %s\n' "$*"; }

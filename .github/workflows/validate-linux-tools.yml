@@ -60,6 +60,7 @@ jobs:
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags libdrm) flash-intel-kms-ctm.c -o /tmp/flash-intel-kms-ctm $(pkg-config --libs libdrm) -lm
           bash -n flash-intel-color.sh
           bash -n flash-oled-dark-mode-kali.sh
+          bash -n install-flash-windows10-xfce.sh
           bash -n flash-elliot-desktop-widgets.sh
           bash -n flash-kali-animated-wallpaper.sh third_party/lowpaper/lowpaper
           bash -n flash-oled-dark-mode-android.sh
@@ -132,6 +133,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_nvdriver_manager.py -v
       - name: Run OLED desktop regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
+      - name: Run Windows 10 appearance public/private download regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_windows10_appearance_downloads.py -v
       - name: Run Windows 10 native desktop shell regression tests
         run: python3 -m unittest discover -s tests -p test_windows10_desktop_shell.py -v
       - name: Run Windows 10 native desktop application and context-menu tests
