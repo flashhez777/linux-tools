@@ -451,6 +451,31 @@ class Windows10ShellAppsTests(unittest.TestCase):
         self.assertIn("flash-task-manager", self.profile)
         self.assertIn("install_windows10_shell_apps", launcher)
 
+    def test_start_menu_is_a_native_windows10_application_launcher(self):
+        source = self.read_app("flash_windows10_start.py")
+        for value in (
+            "FLASH_WINDOWS10_START_MENU_V1",
+            "class StartMenuWindow",
+            "Gio.AppInfo.get_all()",
+            "Gtk.SearchEntry",
+            "All apps",
+            "Pinned",
+            "def refresh_apps(",
+            "def launch_app(",
+            "def filter_apps(",
+            "xfce4-session-logout",
+            "#0078D7",
+            "Segoe UI",
+        ):
+            self.assertIn(value, source)
+        self.assertNotIn("os.system(", source)
+        self.assertNotIn("shell=True", source)
+
+    def test_tint2_start_button_uses_the_flash_start_menu_not_whisker(self):
+        self.assertIn("Exec=flash-start-menu", self.profile)
+        self.assertIn("flash-windows10-start.desktop", self.profile)
+        self.assertNotIn("Exec=xfce4-popup-whiskermenu", self.profile)
+
     def test_task_view_is_a_real_window_switcher_using_wmctrl(self):
         source = self.read_app("flash_windows10_task_view.py")
         for value in (
