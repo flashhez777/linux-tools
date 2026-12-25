@@ -66,6 +66,8 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertIn("Get-PackageHomeActivity -Package", self.script)
         self.assertIn("android.intent.category.HOME", self.script)
         self.assertIn("WALLPAPER_APPLIED_HOME_AND_LOCK", self.script)
+        self.assertIn("'pm', 'grant', $script:LauncherPackage, 'android.permission.READ_EXTERNAL_STORAGE'", self.script)
+        self.assertIn("'pm', 'check-permission', 'android.permission.READ_EXTERNAL_STORAGE'", self.script)
         self.assertNotIn("com.ss.squarehome2", self.script)
 
     def test_does_not_claim_to_reskin_protected_system_ui_or_flash_firmware(self):
@@ -94,6 +96,8 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertIn("resolve-activity --brief", self.linux)
         self.assertIn('home_component="$(adb_cmd shell cmd package resolve-activity', self.linux)
         self.assertIn("WALLPAPER_APPLIED_HOME_AND_LOCK", self.linux)
+        self.assertIn("pm grant", self.linux)
+        self.assertIn("pm check-permission", self.linux)
         self.assertNotIn("termux", self.linux.lower())
 
     def test_linux_restore_restores_home_wallpaper_and_original_home_app(self):
