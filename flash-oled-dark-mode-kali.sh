@@ -3212,10 +3212,17 @@ status() {
   performance_status
 }
 install_self() {
-  local source="${BASH_SOURCE[0]}"
+  local source="${BASH_SOURCE[0]}" source_real install_real
   if [[ -f "$source" ]]; then
+    source_real="$(readlink -f "$source")"
+    install_real="$(readlink -m "$INSTALL_PATH")"
+    if [[ "$source_real" == "$install_real" ]]; then
+      chmod 0755 "$INSTALL_PATH" || warn "Could not refresh executable permissions on $INSTALL_PATH."
+      info "Installed command is already running from its target path: $INSTALL_PATH"
+      return 0
+    fi
     install -d -m 0755 "$(dirname "$INSTALL_PATH")"
-    install -m 0755 "$(readlink -f "$source")" "$INSTALL_PATH"
+    install -m 0755 "$source_real" "$INSTALL_PATH"
     info "Installed command: $INSTALL_PATH"
   else
     warn "Could not locate the downloaded script to install a local copy. The theme is applied; rerun from a saved file to install the command."
