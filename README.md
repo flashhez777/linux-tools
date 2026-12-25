@@ -866,7 +866,7 @@ The Xfce integration adds these familiar Windows-key bindings when the correspon
 | `Win+Ctrl+Left/Right` | Move to the previous/next virtual desktop |
 | `Ctrl+Shift+Esc` | FLASH Task Manager |
 
-The Xfce bootstrap installs `xfce4-screenshooter` and `xfce4-clipman` only when missing. Debian's Clipman package supplies its own XDG session autostart entry and the `xfce4-clipman-history` executable, so FLASH does not create a duplicate process or add a panel item. Win+S uses `xfce4-appfinder` when present. The appearance installer never resets the current panel layout or reorders its plugins.
+The Xfce bootstrap installs `xfce4-screenshooter` and `xfce4-clipman` only when missing. Debian's Clipman package supplies its own XDG session autostart entry and the `xfce4-clipman-history` executable, so FLASH does not create a duplicate process or add a panel item. Win+S uses `xfce4-appfinder` when present. The Windows 10 profile preserves plug-in IDs/order while changing the Start panel's geometry and auto-hiding extra panels.
 
 Shortcut management is transactional. The first apply stores the original Xfconf values in `~/.local/state/flash-windows10-experience/shortcuts.json`. Existing custom bindings are treated as user-owned and left unchanged. During restore, FLASH only resets or restores a value when it still equals the value FLASH installed. When a user has changed a binding after installation, the recovery utility and its manifest are retained so the remaining shortcut can be restored later.
 
@@ -878,7 +878,7 @@ For the upstream project survey, licences, feature mapping and integration decis
 
 **Windows 10-style Explorer context menu:** right-click a selected file or folder for Open, Open in new window, Open with, Cut, Copy, Paste, Rename, Move to Recycle Bin and Properties. The Open with submenu offers **Windows Media Player** for supported audio/video files and **Photos** for supported images. Right-click empty folder space for View, Sort by, Refresh, Paste, New → Folder, Open in Terminal and current-folder Properties. The menu can also be opened from the keyboard with the Menu key or Shift+F10.
 
-The same applications are registered in the desktop application catalogue and as MIME handlers. On the existing Xfce panel, the profile does not create, remove, reorder or restart any panel item.
+The same applications are registered in the desktop application catalogue and as MIME handlers. Existing Xfce panel plug-ins are not deleted or reordered; the Start panel is repositioned and other panels are auto-hidden.
 
 Useful commands:
 
