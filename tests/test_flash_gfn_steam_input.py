@@ -20,10 +20,10 @@ class SteamBinaryVdfTests(unittest.TestCase):
                     "Exe": '"/usr/bin/game"',
                     "appid": 0xF1234567,
                     "AllowDesktopConfig": 1,
+                    "future_shortcut_field": "preserve me",
                     "tags": {"0": "Action", "1": "Local"},
                 }
-            },
-            "future_root_field": "preserve me",
+            }
         }
         encoded = steam.encode_binary_vdf(value)
         self.assertEqual(steam.decode_binary_vdf(encoded), value)
@@ -102,13 +102,13 @@ class SteamInputShortcutTests(unittest.TestCase):
                     "appid": 1234,
                     "tags": {"0": "Existing"},
                 }
-            },
-            "RootExtension": "preserve",
+                "RootExtension": "preserve",
+            }
         }
         (self.user_a / "shortcuts.vdf").write_bytes(steam.encode_binary_vdf(existing))
         self.install()
         decoded = steam.decode_binary_vdf((self.user_a / "shortcuts.vdf").read_bytes())
-        self.assertEqual(decoded["RootExtension"], "preserve")
+        self.assertEqual(decoded["shortcuts"]["0"]["RootExtension"], "preserve")
         entries = list(decoded["shortcuts"].values())
         self.assertEqual(len(entries), 2)
         self.assertTrue(any(x.get("AppName") == "Existing Game" for x in entries))
