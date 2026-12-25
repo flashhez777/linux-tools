@@ -353,3 +353,161 @@ def restore_gsettings(state: dict[str, Any]) -> list[str]:
             if ok else f"Could not restore GSettings {schema}:{key}."
         )
     return messages
+
+
+def kde_tools() -> tuple[str | None, str | None]:
+    for version in ("6", "5"):
+        reader = shutil.which(f"kreadconfig{version}")
+        writer = shutil.which(f"kwriteconfig{version}")
+        if reader and writer:
+            return reader, writer
+    return None, None
+
+
+def kconfig_get(group: str, key: str) -> str | None:
+    reader, _writer = kde_tools()
+    if not reader:
+        return None
+    result = run([
+        reader, "--file", "kdeglobals", "--group", group,
+        "--key", key, "--default", MISSING,
+    ])
+    if not result or result.returncode != 0:
+        return None
+    value = result.stdout.strip()
+    return None if value == MISSING else value
+
+
+def kconfig_set(group: str, key: str, value: str | None) -> bool:
+    _reader, writer = kde_tools()
+    if not writer:
+        return False
+    command = [writer, "--file", "kdeglobals", "--group", group, "--key", key]
+    command.append("--delete" if value is None else value)
+    result = run(command)
+    return result is not None and result.returncode == 0
+
+
+def apply_kconfig(dpi: int, state: dict[str, Any]) -> list[str]:
+    if not kde_tools()[1]:
+        return []
+    updates = {("Xft", "DPI"): str(validate_dpi(dpi)), ("KScreen", "ScaleFactor"): "1"}
+    messages: list[str] = []
+    for (group, key), wanted in updates.items():
+        current = kconfig_get(group, key)
+        token = f"{group}|{key}"
+        entry = state["kconfig"].setdefault(
+            token, {"exists": current is not None, "value": current}
+        )
+        if kconfig_set(group, key, wanted):
+            entry["applied"] = wanted
+            messages.append(f"Applied KDE {group}:{key}={wanted}.")
+            save_state(state)
+        else:
+            messages.append(f"Could not update KDE {group}:{key}.")
+    return messages
+
+
+def restore_kconfig(state: dict[str, Any]) -> list[str]:
+    messages: list[str] = []
+    for token, entry in state.get("kconfig", {}).items():
+        group, key = token.split("|", 1)
+        current = kconfig_get(group, key)
+        if current != entry.get("applied"):
+            messages.append(f"Preserved KDE setting changed after FLASH: {group}:{key}.")
+            continue
+        original = str(entry.get("value", "")) if entry.get("exists", False) else None
+        ok = kconfig_set(group, key, original)
+        messages.append(
+            f"Restored KDE {group}:{key}."
+            if ok else f"Could not restore KDE {group}:{key}."
+        )
+    return messages
+
+
+def resource_value(output: str, resource: str) -> str | None:
+    pattern = re.compile(rf"^\s*{re.escape(resource)}\s*:\s*(.*?)\s*$", re.MULTILINE)
+    match = pattern.search(output)
+    return match.group(1) if match else None
+
+
+def apply_x11(dpi: int, state: dict[str, Any]) -> list[str]:
+    messages: list[str] = []
+    if not os.environ.get("DISPLAY"):
+        return ["No X11 display detected; skipped xrandr/xrdb for this session."]
+    if shutil.which("xdpyinfo"):
+        current = run(["xdpyinfo"], timeout=4)
+        if current and current.returncode == 0:
+            original = parse_xdpyinfo_dpi(current.stdout)
+            state["x11"].setdefault("original_dpi", original)
+    if shutil.which("xrdb"):
+        current_resources = run(["xrdb", "-query"], timeout=4)
+        if current_resources and current_resources.returncode == 0:
+            state["x11"].setdefault(
+                "original_xft_dpi", resource_value(current_resources.stdout, "Xft.dpi")
+            )
+        if XRESOURCES_FILE.is_symlink():
+            messages.append(f"Refused Xresources symlink: {XRESOURCES_FILE}")
+        else:
+            result = run(["xrdb", "-merge", str(XRESOURCES_FILE)], timeout=4)
+            if result and result.returncode == 0:
+                messages.append(f"Loaded Xft.dpi={dpi} into the current X11 resource database.")
+            else:
+                messages.append("Could not load Xft.dpi into the current X11 resource database.")
+    if not os.environ.get("WAYLAND_DISPLAY") and shutil.which("xrandr"):
+        result = run(["xrandr", "--dpi", str(dpi)], timeout=4)
+        if result and result.returncode == 0:
+            messages.append(f"Applied X11 server DPI {dpi}; display mode was not changed.")
+        else:
+            messages.append("xrandr could not set the session DPI; native desktop settings remain configured.")
+    elif os.environ.get("WAYLAND_DISPLAY"):
+        messages.append("Wayland session detected; skipped xrandr and applied supported toolkit/desktop settings.")
+    return messages
+
+
+def apply_dpi(dpi: int = DEFAULT_DPI, quiet: bool = False) -> int:
+    if os.geteuid() == 0:
+        print("Run as the logged-in desktop user, not with sudo.", file=sys.stderr)
+        return 2
+    try:
+        dpi = validate_dpi(dpi)
+        state = load_state()
+    except (ValueError, RuntimeError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    state["dpi"] = dpi
+    messages: list[str] = []
+
+    env_lines = [f"# {ENV_MARKER}"]
+    env_lines.extend(f"{key}={value}" for key, value in environment_profile(dpi).items())
+    _ok, message = write_managed_file(
+        ENVIRONMENT_FILE, ENV_MARKER, "\n".join(env_lines), 0o644
+    )
+    messages.append(message)
+
+    xresources = f"! {XRESOURCES_MARKER}\nXft.dpi: {dpi}\n"
+    _ok, message = write_managed_file(
+        XRESOURCES_FILE, XRESOURCES_MARKER, xresources, 0o600
+    )
+    messages.append(message)
+
+    messages.extend(apply_xfconf(xfconf_profile(dpi), state))
+    messages.extend(apply_gsettings(gsettings_profile(dpi), state))
+    messages.extend(apply_kconfig(dpi, state))
+    session = detect_session()
+    if session in ("x11", "wayland") and os.environ.get("DISPLAY"):
+        messages.extend(apply_x11(dpi, state))
+    else:
+        messages.append(f"Session is {session}; X11-specific DPI application was skipped.")
+
+    try:
+        save_state(state)
+    except (OSError, RuntimeError) as exc:
+        print(f"Could not save display DPI state: {exc}", file=sys.stderr)
+        return 1
+    if not quiet:
+        for message in messages:
+            print(message)
+        print(f"FLASH display override active: {dpi} DPI, 100% scaling, HiDPI auto-scaling disabled.")
+        print("The 4K display mode and refresh rate were left unchanged.")
+    return 0
