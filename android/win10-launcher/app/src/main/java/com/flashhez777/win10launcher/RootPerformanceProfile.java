@@ -72,7 +72,12 @@ public final class RootPerformanceProfile {
             restore(context);
             return false;
         }
-        return preferences.edit().putBoolean(ACTIVE, true).commit();
+        boolean committed = preferences.edit().putBoolean(ACTIVE, true).commit();
+        if (!committed) {
+            restore(context);
+            return false;
+        }
+        return true;
     }
 
     public static boolean restore(Context context) {
