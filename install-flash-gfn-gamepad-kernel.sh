@@ -10,6 +10,10 @@ PACKAGE_VERSION="1.0.0"
 SOURCE_DIR="/usr/src/${PACKAGE_NAME}-${PACKAGE_VERSION}"
 MODULES_LOAD_FILE="/etc/modules-load.d/flash-gfn-gamepad.conf"
 UDEV_RULE_FILE="/etc/udev/rules.d/72-flash-gfn-gamepad.rules"
+PROFILE_CONFIG_DIR="/etc/flash-geforce-now-gamepad"
+PROFILE_CONFIG_FILE="$PROFILE_CONFIG_DIR/profiles.json"
+PROFILE_MANAGER_DIR="/usr/local/lib/flash-geforce-now-gamepad"
+PROFILE_MANAGER_FILE="$PROFILE_MANAGER_DIR/flash_gfn_gamepad_profiles.py"
 TEMP_DIR=""
 
 log() { printf '[FLASH][GAMEPAD-KERNEL][INFO] %s\n' "$*"; }
@@ -74,6 +78,9 @@ if [ "$UNINSTALL" -eq 1 ]; then
     if [ -f "$UDEV_RULE_FILE" ] && grep -Fq '# FLASH_GFN_GAMEPAD_UDEV_V1' "$UDEV_RULE_FILE"; then
         rm -f -- "$UDEV_RULE_FILE"
     fi
+    if [ -f "$PROFILE_MANAGER_FILE" ] && grep -Fq '# FLASH_GFN_GAMEPAD_PROFILES_V1' "$PROFILE_MANAGER_FILE"; then
+        rm -f -- "$PROFILE_MANAGER_FILE"
+    fi
     if [ -f "$MODULES_LOAD_FILE" ] && grep -Fq '# FLASH_GFN_GAMEPAD_MODULES_V1' "$MODULES_LOAD_FILE"; then
         rm -f -- "$MODULES_LOAD_FILE"
     fi
@@ -86,7 +93,8 @@ if [ "$UNINSTALL" -eq 1 ]; then
         udevadm trigger --subsystem-match=input >/dev/null 2>&1 || true
     fi
     depmod -a "$(uname -r)" 2>/dev/null || true
-    log "FLASH kernel gamepad module removed. Shared DKMS, kernel headers and other input drivers were left installed."
+    log "FLASH kernel gamepad module removed. Saved per-controller profiles remain at $PROFILE_CONFIG_FILE for a future reinstall."
+    log "Shared DKMS, kernel headers, profile JSON and other input drivers were left installed."
     exit 0
 fi
 
@@ -110,17 +118,47 @@ for file in flash_gfn_gamepad.c flash_gfn_gamepad_map.h Makefile dkms.conf; do
     [ -s "$TEMP_DIR/$file" ] || fail "Downloaded $file is empty."
 done
 
+curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
+    --proto '=https' --tlsv1.2 "$RAW_BASE/flash_gfn_gamepad_profiles.py" \
+    -o "$TEMP_DIR/flash_gfn_gamepad_profiles.py" || fail "Could not download the per-controller profile manager."
+curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
+    --proto '=https' --tlsv1.2 "$RAW_BASE/udev/72-flash-gfn-gamepad.rules" \
+    -o "$TEMP_DIR/72-flash-gfn-gamepad.rules" || fail "Could not download the gamepad profile udev rule."
+curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
+    --proto '=https' --tlsv1.2 "$RAW_BASE/config/flash-gfn-gamepad-profiles.json" \
+    -o "$TEMP_DIR/profiles.json" || fail "Could not download the default gamepad profile config."
+
+[ -s "$TEMP_DIR/flash_gfn_gamepad_profiles.py" ] || fail "Controller profile manager download is empty."
+[ -s "$TEMP_DIR/72-flash-gfn-gamepad.rules" ] || fail "Controller profile udev rule download is empty."
+[ -s "$TEMP_DIR/profiles.json" ] || fail "Controller profile config template download is empty."
+grep -Fq '# FLASH_GFN_GAMEPAD_PROFILES_V1' "$TEMP_DIR/flash_gfn_gamepad_profiles.py" || fail "Controller profile manager identity marker missing."
+grep -Fq '# FLASH_GFN_GAMEPAD_UDEV_V1' "$TEMP_DIR/72-flash-gfn-gamepad.rules" || fail "Controller profile udev rule identity marker missing."
+python3 -m py_compile "$TEMP_DIR/flash_gfn_gamepad_profiles.py" || fail "Controller profile manager failed Python syntax validation."
+python3 "$TEMP_DIR/flash_gfn_gamepad_profiles.py" --validate --config "$TEMP_DIR/profiles.json" || fail "Downloaded controller profile config is invalid."
+
 grep -Fq '#define FLASH_GFN_VERSION' "$TEMP_DIR/flash_gfn_gamepad.c" || fail "Kernel module identity marker missing."
 grep -Fq 'flash_gfn_normalize_axis' "$TEMP_DIR/flash_gfn_gamepad_map.h" || fail "Controller mapping implementation marker missing."
 grep -Fq 'obj-m += flash_gfn_gamepad.o' "$TEMP_DIR/Makefile" || fail "Kernel module Makefile marker missing."
 grep -Fq 'PACKAGE_NAME="flash-gfn-gamepad"' "$TEMP_DIR/dkms.conf" || fail "DKMS package marker missing."
 
-install -d -m 0755 "$SOURCE_DIR"
 [ ! -L "$SOURCE_DIR" ] || fail "DKMS source directory is a symbolic link; refusing to write through it."
+[ ! -L "$PROFILE_CONFIG_DIR" ] || fail "Controller profile config directory is a symbolic link; refusing to write through it."
+[ ! -L "$PROFILE_MANAGER_DIR" ] || fail "Controller profile manager directory is a symbolic link; refusing to write through it."
+[ ! -L "$PROFILE_MANAGER_FILE" ] || fail "Controller profile manager is a symbolic link; refusing to overwrite it."
+[ ! -L "$PROFILE_CONFIG_FILE" ] || fail "Controller profile config is a symbolic link; refusing to overwrite it."
+install -d -m 0755 "$SOURCE_DIR" "$PROFILE_CONFIG_DIR" "$PROFILE_MANAGER_DIR"
 install -m 0644 "$TEMP_DIR/flash_gfn_gamepad.c" "$SOURCE_DIR/flash_gfn_gamepad.c"
 install -m 0644 "$TEMP_DIR/flash_gfn_gamepad_map.h" "$SOURCE_DIR/flash_gfn_gamepad_map.h"
 install -m 0644 "$TEMP_DIR/Makefile" "$SOURCE_DIR/Makefile"
 install -m 0644 "$TEMP_DIR/dkms.conf" "$SOURCE_DIR/dkms.conf"
+install -m 0755 "$TEMP_DIR/flash_gfn_gamepad_profiles.py" "$PROFILE_MANAGER_FILE"
+install -m 0644 "$TEMP_DIR/72-flash-gfn-gamepad.rules" "$UDEV_RULE_FILE"
+if [ ! -e "$PROFILE_CONFIG_FILE" ]; then
+    install -o root -g root -m 0644 "$TEMP_DIR/profiles.json" "$PROFILE_CONFIG_FILE"
+else
+    log "Preserving existing per-controller keybind profiles in $PROFILE_CONFIG_FILE."
+fi
+python3 "$PROFILE_MANAGER_FILE" --validate --config "$PROFILE_CONFIG_FILE" || fail "Existing per-controller profile config is invalid; refusing to overwrite it."
 
 if dkms status 2>/dev/null | grep -Fq "$PACKAGE_NAME/$PACKAGE_VERSION"; then
     log "Removing the previously registered FLASH DKMS build before rebuilding this source revision."
@@ -137,14 +175,7 @@ cat > "$MODULES_LOAD_FILE" <<'EOF'
 flash_gfn_gamepad
 EOF
 
-cat > "$UDEV_RULE_FILE" <<'EOF'
-# FLASH_GFN_GAMEPAD_UDEV_V1
-# Grant the active desktop seat access only to FLASH's synthetic gamepad.
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="FLASH Steam Input Compatible Xbox 360 Gamepad", TAG+="uaccess"
-EOF
-
-udevadm control --reload-rules || fail "Could not reload udev rules."
-udevadm trigger --subsystem-match=input >/dev/null 2>&1 || warn "udevadm trigger failed; new virtual devices will receive the ACL when created."
+udevadm control --reload-rules || fail "Could not reload udev rules before registering kernel gamepads."
 
 modprobe "$MODULE_NAME" || {
     if command -v mokutil >/dev/null 2>&1 && mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'; then
@@ -153,9 +184,13 @@ modprobe "$MODULE_NAME" || {
     fail "Could not load $MODULE_NAME. Check dmesg and DKMS build logs."
 }
 
+udevadm trigger --subsystem-match=input >/dev/null 2>&1 || warn "udevadm trigger failed; profile ACL/application will run when the controller is next connected."
+python3 "$PROFILE_MANAGER_FILE" --apply-all --config "$PROFILE_CONFIG_FILE" || warn "Some saved per-controller profiles could not be applied; inspect the profile manager output."
+
 log "FLASH kernel gamepad driver is installed and loaded."
-log "Detected Xbox/PlayStation controllers are exposed as a single normalized Xbox 360-compatible input device per physical controller."
-log "Per-device sysfs controls: /sys/class/input/inputN/device/flash_gfn/{profile,deadzone,invert_axes,button_map}"
-log "Exclusive input grabbing is enabled to prevent duplicate physical and virtual events."
+log "Detected Xbox/PlayStation controllers are exposed as normalized Xbox 360-compatible virtual input devices."
+log "Per-device controls: /sys/class/input/inputN/flash_gfn/{profile,profile_id,deadzone,invert_axes,button_map}"
+log "Persistent per-controller profiles: $PROFILE_CONFIG_FILE (automatically applied on hot-plug)."
+log "Exclusive input grabbing prevents duplicate physical and virtual events."
 log "Steam client and Steam library shortcuts are not required."
 log "Reboot persistence is enabled with $MODULES_LOAD_FILE."
