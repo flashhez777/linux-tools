@@ -770,7 +770,8 @@ say "Restore Android settings: bash $0 --restore"
     return 1
   fi
 
-  actual="$(sha256sum "$apk_tmp" | awk '{print tolower($1)}')"
+  actual="$(sha256sum "$apk_tmp")"
+  actual="${actual%% *}"
   if [ "$actual" != "$expected" ]; then
     err 'Magisk APK SHA-256 mismatch; refusing to open or install this file.'
     rm -f -- "$apk_tmp"
