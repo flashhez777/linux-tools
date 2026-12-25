@@ -247,7 +247,32 @@ jobs:
           modinfo "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko"
           nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -q 'input_register_handler'
           nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -q 'input_grab_device'
-          ! nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)$'
+          ! nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)
+  validate-android-windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Parse Windows Android PowerShell installer
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          $path = Join-Path $PWD 'flash-win10-android11-cubot-note9.ps1'
+          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | Format-List
+            exit 1
+          }
+          Write-Host 'PowerShell parser accepted the installer.'
+
+      - name: Run focused GeForce NOW controller and performance tests
+        run: |
+          bash -n install-flash-geforce-now-kali.sh install-flash-geforce-now-controller-bridge.sh
+          python3 -m py_compile flash-geforcenow-kali.py flash_gfn_input_profiles.py
+          python3 -m unittest discover -s tests -p test_flash_gfn_kernel_input_driver.py -v
+          python3 -m unittest discover -s tests -p test_flash_geforcenow_kali.py -v
+          python3 -m unittest discover -s tests -p test_flash_geforcenow_kali_install.py -v
   validate-android-windows-installer:
     runs-on: windows-latest
     steps:
