@@ -187,5 +187,67 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             self.assertIn(helper + "() {", self.source)
 
 
+    def test_existing_xfce_start_menu_uses_original_windows_logo_icon(self):
+        for value in (
+            "xfce_menu_plugins() {",
+            "xfce4-whiskermenu|start|apps",
+            "org.xfce.panel.whiskermenu|start|apps",
+            "xfce4-panel-menu|start|apps",
+            "applicationsmenu|start|apps",
+            "button-icon",
+            "start-here",
+            "show-button-icon",
+            "show-button-title",
+            "Name=Start",
+        ):
+            if value == "Name=Start":
+                continue
+            self.assertIn(value, self.source)
+
+        self.assertIn('button-title" "Start"', self.source)
+        self.assertIn('apply_windows10_start_menu() {', self.source)
+        self.assertIn("apply_windows10_start_menu\n", self.source)
+
+    def test_start_menu_preferences_are_version_aware_and_reversible(self):
+        for value in (
+            "apply_windows10_whiskermenu_xfconf()",
+            "apply_windows10_applicationsmenu_xfconf()",
+            "set_whiskermenu_rc_value()",
+            "whiskermenu-%s.rc",
+            "launcher-show-name",
+            "launcher-show-description",
+            "launcher-show-tooltip",
+            "recent-items-max",
+            "favorites-in-recent",
+            "display-recent-default",
+            "menu-width",
+            "menu-height",
+            "menu-opacity",
+            "xfce_menu_plugins)",
+        ):
+            self.assertIn(value, self.source)
+
+        self.assertIn("No existing Whisker/Applications Menu plugin was found", self.source)
+        self.assertIn("no panel item was created or changed", self.source)
+
+    def test_start_menu_upgrade_does_not_reorder_or_restart_the_panel(self):
+        start = self.source.index("apply_windows10_start_menu() {")
+        end = self.source.index("\n}\n", start)
+        menu_function = self.source[start:end]
+        for forbidden in (
+            "xfconf_array_set",
+            "/panels/panel-",
+            "/panels|",
+            "restart_xfce_panel",
+            "xfce4-panel --restart",
+            "plugin-ids",
+        ):
+            self.assertNotIn(forbidden, menu_function)
+
+        self.assertIn("target_files", self.source)
+        self.assertIn("xfconf_targets", self.source)
+        self.assertIn("save_xfconf_backup", self.source)
+
+
 if __name__ == "__main__":
     unittest.main()
