@@ -184,7 +184,9 @@ class OledDarkModeTests(unittest.TestCase):
         for value in (
             "apply_xfce_windows10_taskbar",
             "Name=File Explorer", "Name=Task Manager",
-            "xfce4-taskmanager",
+            "flash-task-manager",
+            "flash-windows10-media-player.desktop",
+            "flash-windows10-photo-viewer.desktop",
             "commands/custom/<Primary><Shift>Escape",
             "flash-windows10-file-manager.desktop",
             "flash-windows10-task-manager.desktop",
@@ -363,7 +365,26 @@ args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
 target = Path(args[args.index("-o") + 1])
-target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-windows10-version="1" data-flash-windows10-light-oled-release="22H2"><title>FLASH Windows 10 Light OLED</title></svg>', encoding="utf-8")
+url = args[-1]
+markers = {
+    "flash_explorer.py": "FLASH_WINDOWS10_EXPLORER_V1",
+    "flash_task_manager.py": "FLASH_WINDOWS10_TASK_MANAGER_V1",
+    "flash_winver.py": "FLASH_WINDOWS10_WINVER_V1",
+    "flash_dwm.py": "FLASH_WINDOWS10_DWM_CONTROL_V1",
+    "flash_media_player.py": "FLASH_WINDOWS10_MEDIA_PLAYER_V1",
+    "flash_photo_viewer.py": "FLASH_WINDOWS10_PHOTO_VIEWER_V1",
+}
+filename = url.rsplit("/", 1)[-1]
+if filename in markers:
+    target.write_text(
+        "#!/usr/bin/env python3\\n# " + markers[filename] + "\\nprint('FLASH test stub')\\n",
+        encoding="utf-8",
+    )
+else:
+    target.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-windows10-version="1" data-flash-windows10-light-oled-release="22H2"><title>FLASH Windows 10 Light OLED</title></svg>',
+        encoding="utf-8",
+    )
 """, encoding="utf-8")
             fake_curl.chmod(0o755)
             fake_gsettings = fake_bin / "gsettings"
@@ -508,7 +529,8 @@ else:
             task_manager_launcher = home / ".local/share/applications/flash-windows10-task-manager.desktop"
             self.assertIn("Name=File Explorer", file_manager_launcher.read_text(encoding="utf-8"))
             self.assertIn("Name=Task Manager", task_manager_launcher.read_text(encoding="utf-8"))
-            self.assertIn("xfce4-taskmanager", task_manager_launcher.read_text(encoding="utf-8"))
+            self.assertIn("flash-task-manager", task_manager_launcher.read_text(encoding="utf-8"))
+            self.assertNotIn("xfce4-taskmanager", task_manager_launcher.read_text(encoding="utf-8"))
             xfconf_after_install = xfconf_store.read_text(encoding="utf-8")
             # All Xfce panel configuration and every existing item remain unchanged.
             self.assertIn("xfce4-panel|/panels|array:int|0", xfconf_after_install)

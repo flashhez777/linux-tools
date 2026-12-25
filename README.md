@@ -772,7 +772,7 @@ The former Tkinter graphics control center is no longer installed or launched by
 
 **FLASH Windows 10 Light OLED** is a reversible, Linux-native desktop appearance profile inspired by the Windows 10 22H2 Light theme. It uses a true-white canvas (#FFFFFF), light-neutral surfaces (#F6F6F6, #EEEEEE and #E3E3E3), dark readable text (#1F1F1F), the classic Windows blue accent (#0078D7), pale-blue selection (#CDE8FF), square-corner controls, compact Explorer-like navigation, the FLASH Windows 10 icon theme, a 24px Windows-style pointer, and the Windows 10 Hero 4K wallpaper (3840×2160).
 
-This recreates supported Windows 10 appearance patterns through native Linux components. It does **not** install or run Microsoft's Windows shell binaries. Xfwm4/KWin remain the actual Linux window managers and Thunar/Dolphin/Nautilus remain the actual file managers.
+This recreates supported Windows 10 appearance patterns through native Linux components. It does **not** install or run Microsoft's Windows shell binaries. Xfwm4/KWin remain the actual Linux window managers; FLASH Explorer becomes the preferred user File Manager on Xfce, while Thunar remains installed as a system package and fallback. Dolphin/Nautilus remain the native file managers on their respective desktops.
 
 ### Automated Xfce installer
 
@@ -793,27 +793,80 @@ The profile remains reversible:
 ~/.local/bin/flash-oled-dark-mode-kali.sh restore
 ```
 
+### Full Windows 10 system icons and sounds
+
+The Xfce profile installs the FLASH-authored `FLASH-Windows10-Light` SVG icon theme, selects it as the active user icon theme, and uses the same icons in the six native Windows 10-style desktop applications. It ships 193 distinct icon aliases across the standard Freedesktop contexts: applications, categories, devices, MIME/file types, places, actions and status. The set includes Windows-style Start, Explorer/Thunar, Task Manager, Settings, browser, calculator, Office-like document, folders, This PC, drives, USB, network, printer, camera, battery, Bluetooth, audio, update and security icons. Its index inherits only generic `hicolor`, not Kali's default Adwaita/Numix icon theme. Unmatched application-specific icon names use generic `hicolor` fallback; applications that embed absolute image paths can still retain their own artwork.
+
+**Original Windows sound files are not included in the repository.** The installer searches for a locally mounted Windows `Windows/Media` folder and imports every valid WAV file into `~/.local/share/sounds/FLASH-Windows10`: common startup/navigation/notification events receive standard desktop event IDs, and every other WAV is retained under a normalized filename-based event ID. When the Windows partition is mounted somewhere else, give the path explicitly and reapply the profile:
+
+```bash
+FLASH_WINDOWS_MEDIA_DIR="/mnt/windows/Windows/Media" \
+  ~/.local/bin/flash-oled-dark-mode-kali.sh install --desktop xfce
+```
+
+With `Windows Logon.wav` present, the profile plays the startup sound after graphical login. It enables GTK/libcanberra event and input-feedback sounds, maps available Windows notification/error/trash/device/file-operation WAVs to XDG sound events, and builds a small user-local GTK 3 module. That module reacts to folder-row/icon activation and navigation controls **only in Thunar**, using `Windows Navigation Start.wav` for the click. It does not instrument other GTK applications.
+
+The module is placed in `~/.local/lib/gtk-3.0/modules` and registered for the next Xfce session. Log out and back in (or restart Thunar after the GTK environment is loaded) to activate it. Thunar 4.21.6 and later also provide native libcanberra sounds for file-operation completion/trash events; the FLASH module supplies navigation activation sounds independently. The profile does not replace or force-upgrade Thunar.
+
+If no Windows volume is mounted, the theme still installs, but the sound theme uses the freedesktop fallback until original WAV files can be imported. Re-running `install --desktop xfce` after mounting Windows imports the local WAVs. `restore` rolls back the icon theme, sound theme, GTK module, session environment and Xfconf settings.
+
+### Native Windows 10-style shell applications
+
+The Xfce profile installs six user-scoped GTK applications under `~/.local/lib/flash-windows10/apps` and launchers under `~/.local/bin`. They are Linux-native programs; they do not bundle or pretend to be Microsoft Windows executables.
+
+| Application | Command | Integrated behavior |
+|---|---|---|
+| File Explorer | `flash-explorer` | Windows-style Quick access, This PC, folder tree, address bar, search, details list, navigation history, multi-select, clipboard operations, rename, Recycle Bin and Properties. It is registered as the preferred Xfce File Manager and default `inode/directory` handler. |
+| Task Manager | `flash-task-manager` | Live processes, CPU, memory, swap, disk, startup entries, user totals, details and user services. `Ctrl+Shift+Esc` opens it. End Task asks for confirmation and sends SIGTERM only to a process the current user is allowed to manage. |
+| About Windows | `winver` | Windows 10-style About dialog showing the real Kali/Debian release, Linux kernel, architecture, desktop and session. It explicitly identifies the Windows 10 appearance as a Linux profile. |
+| Desktop Window Manager | `flash-dwm` | User-facing controls for native Xfwm4 composition, frame/popup/panel shadows and snapping. Xfwm4 stays the compositor/window manager; no competing compositor is launched. |
+| Windows Media Player | `flash-media-player` | GStreamer audio/video playback, embedded video sink when available, playlist, play/pause, stop, previous/next, seek and volume. Playback capability depends on installed GStreamer plugins and the media format. |
+| Photos | `flash-photo-viewer` | Image browsing, previous/next, fit, zoom, rotate, slideshow, fullscreen and file metadata. Image decoding depends on installed GdkPixbuf loaders. |
+
+**Windows 10-style Explorer context menu:** right-click a selected file or folder for Open, Open in new window, Open with, Cut, Copy, Paste, Rename, Move to Recycle Bin and Properties. The Open with submenu offers **Windows Media Player** for supported audio/video files and **Photos** for supported images. Right-click empty folder space for View, Sort by, Refresh, Paste, New → Folder, Open in Terminal and current-folder Properties. The menu can also be opened from the keyboard with the Menu key or Shift+F10.
+
+The same applications are registered in the desktop application catalogue and as MIME handlers. On the existing Xfce panel, the profile does not create, remove, reorder or restart any panel item.
+
+Useful commands:
+
+```bash
+flash-explorer ~/Downloads
+flash-task-manager
+winver
+flash-dwm
+flash-media-player ~/Videos/example.mp4
+flash-photo-viewer ~/Pictures/example.jpg
+```
+
+The installer validates each downloaded Python source against its FLASH identity marker and Python syntax before installing it. Existing app sources are cached between desktop logins; to force-refresh the six app sources after an update, run:
+
+```bash
+FLASH_WINDOWS10_UPDATE_APPS=1 ~/.local/bin/flash-oled-dark-mode-kali.sh apply --desktop xfce
+```
+
+Reapplying the profile does not require replacing Kali's system File Manager or Task Manager packages. `restore` rolls back the profile-managed app launchers, desktop entries, MIME defaults, Xfce preferred File Manager helper and Xfwm4 theme.
+
 ### Desktop coverage
 
 | Desktop / application | Native implementation |
 |---|---|
-| Kali / Xfce | GTK 2/3/4 light styling, custom Windows 10 icons and Start-menu button, 24px Windows-style pointer, Home/This PC/Recycle Bin desktop icons, Windows 10 Hero wallpaper, Xfwm4 window controls/compositor, and Thunar Explorer-like details view; panel layout and item IDs are preserved |
+| Kali / Xfce | GTK 2/3/4 light styling, custom Windows 10 icons and Start-menu button, 24px Windows-style pointer, Home/This PC/Recycle Bin desktop icons, Windows 10 Hero wallpaper, Xfwm4 window controls/compositor, and FLASH Explorer with Windows 10 context menus as the preferred file manager; panel layout and item IDs are preserved |
 | KDE Plasma 5/6 | Native Qt light color scheme, classic blue accent, KWin blur preference for transient surfaces, Dolphin full paths/tooltips, and wallpaper |
 | Cinnamon | Dedicated local theme identity with light panel, square applet controls, light menus/calendar/notifications, and GTK styling |
 | GNOME | GTK styling, GNOME light preference, supported blue accent, and optional GNOME User Themes stylesheet; it is only activated through the already-installed User Themes extension/schema |
 | MATE / other GTK desktops | Light GTK styling, light preference and supported typography; no unsupported shell replacement |
 
-GTK 3/4 styling is inserted as unique FLASH-managed blocks into the user's existing CSS. The profile preserves unrelated user CSS, installs a complete original FLASH Windows 10 SVG icon theme, and selects it for supported GTK, Cinnamon and Plasma sessions. The pointer profile installs the actual Win10OS Xcursor artwork (including pointer, text, busy, hand and resize shapes) from the pinned [Win10OS Cursors commit](https://github.com/yeyushengfan258/Win10OS-cursors/tree/79d13bb90eb9346a40a2da5a1f5cb24cb919f256), retains its GPL-3.0 license, and sets the pointer size to 24px. When the source cannot be downloaded, it falls back to installed DMZ-White/Adwaita assets without blocking the rest of the theme. On Xfce, Home, This PC (filesystem), Recycle Bin and attached drives are exposed as desktop icons. **The existing Xfce panel layout is preserved:** no panel or plugin is created/deleted, moved, resized or reordered; existing plugin IDs, launchers, widgets, tray, clock and unrelated plugin settings remain unchanged. When a Whisker Menu or Applications Menu item already exists, FLASH only changes that item's Windows 10 Start button icon and its menu-specific preferences. Those exact menu settings are backed up and restored. No replacement taskbar or new Start-menu panel is installed. It binds Ctrl+Shift+Esc to the native task manager when a process viewer is installed. Xfwm4 and KWin remain the actual Linux window managers and compositors.
+GTK 3/4 styling is inserted as unique FLASH-managed blocks into the user's existing CSS. The profile preserves unrelated user CSS, installs a complete original FLASH Windows 10 SVG icon theme, and selects it for supported GTK, Cinnamon and Plasma sessions. The pointer profile installs the actual Win10OS Xcursor artwork (including pointer, text, busy, hand and resize shapes) from the pinned [Win10OS Cursors commit](https://github.com/yeyushengfan258/Win10OS-cursors/tree/79d13bb90eb9346a40a2da5a1f5cb24cb919f256), retains its GPL-3.0 license, and sets the pointer size to 24px. When the source cannot be downloaded, it falls back to installed DMZ-White/Adwaita assets without blocking the rest of the theme. On Xfce, Home, This PC (filesystem), Recycle Bin and attached drives are exposed as desktop icons. **The existing Xfce panel layout is preserved:** no panel or plugin is created/deleted, moved, resized or reordered; existing plugin IDs, launchers, widgets, tray, clock and unrelated plugin settings remain unchanged. When a Whisker Menu or Applications Menu item already exists, FLASH only changes that item's Windows 10 Start button icon and its menu-specific preferences. Those exact menu settings are backed up and restored. No replacement taskbar or new Start-menu panel is installed. It binds Ctrl+Shift+Esc to FLASH Task Manager. Xfwm4 and KWin remain the actual Linux window managers and compositors.
 
 ### Design and interaction
 
 - **Windows 10 Light OLED palette:** #FFFFFF primary canvas, #F6F6F6 side/content surfaces, #EEEEEE chrome, #E3E3E3 controls, #D0D0D0 borders, dark text, #0078D7 focus/taskbar accent, and #CDE8FF selection.
 - **Square desktop controls:** GTK buttons, inputs, menus, tooltips, cards and panel task buttons use square corners rather than Windows 11-style rounded geometry.
-- **Explorer-equivalent file managers:** Thunar receives a details-first view, breadcrumb location buttons, shortcuts sidebar, status bar and maximized-window preference. Dolphin retains the user's current view/tabs while enabling full paths and tooltips. Nautilus receives the light GTK surface treatment.
+- **Explorer-equivalent file managers:** FLASH Explorer is installed as the Xfce preferred File Manager with Quick access, This PC, details view, address/search, multi-select and Windows 10 context menus. Thunar remains installed and receives details-first, breadcrumb, shortcuts-sidebar and status-bar preferences as a fallback. Dolphin retains the user's current view/tabs while enabling full paths and tooltips. Nautilus receives the light GTK surface treatment.
 - **Windows 10 window handling:** Xfwm4 selects an installed light window-frame theme where available and receives compositing, frame/dock/popup shadows, left-aligned title text, double-click maximize, window snapping and opacity preferences. These settings are reversible. Plasma keeps KWin and enables its blur plugin preference when available.
 - **Existing panel layout (preserved):** no panel/plugin is created or deleted; no panel is moved/resized; plugin IDs and item order remain unchanged. Only the existing Whisker/Applications Menu button icon and its menu-specific preferences are updated. The other launchers, widgets, tray, clock and plugin settings remain untouched. Cinnamon/GNOME/Plasma likewise retain their native shell architecture.
 - **Windows 10 Start menu:** an already-installed Whisker Menu or Applications Menu item receives the custom four-pane `start-here` icon, an icon-only `Start` button, visible application names/icons/tooltips and a light GTK surface. Whisker opens its Favorites view by default, keeps the user's Favorites/Recent arrays intact, caps recent history at eight, and uses a 520×580 menu at full opacity. Modern Whisker settings use Xfconf; legacy versions use the existing `whiskermenu-N.rc` file. No menu plugin is installed or added to the panel.
-- **File Explorer and Task Manager:** Thunar opens in name-sorted details view with breadcrumb navigation, shortcuts pane and status bar. The Xfce desktop exposes Home, This PC (filesystem), Recycle Bin and attached drives with Windows-style 48px desktop icons. Task Manager uses the installed native process viewer through its desktop application entry and Ctrl+Shift+Esc. No panel launcher is added or replaced. When no graphical process viewer exists, the launcher falls back to htop or top in a terminal.
+- **File Explorer and Task Manager:** FLASH Explorer is the preferred Xfce File Manager and has Windows-style right-click actions, including Open with Windows Media Player/Photos. FLASH Task Manager shows live process/system data and opens with Ctrl+Shift+Esc. `winver`, DWM controls, Windows Media Player and Photos are also installed as native applications. The Xfce desktop exposes Home, This PC, Recycle Bin and attached drives. No panel launcher is added or replaced.
 - **Typography:** Segoe UI is preferred when installed; Inter, Noto Sans and common distro fonts are fallback choices. No font packages are installed automatically.
 - **Icons and mouse:** the custom Windows 10 icon theme includes Start, File Explorer, Task Manager, Terminal, settings, common folders, Home, This PC, Recycle Bin, drives, network locations and common file types. A dedicated Windows-style pointer profile uses the installed white cursor asset fallback at 24px and applies through Xfconf/GSettings/KDE settings plus X11/environment session preferences.
 - **Terminal and editor:** white terminal/editor canvases, dark text, Windows blue cursor/focus, pale-blue selection, and a high-contrast syntax hierarchy. Matching custom icons are available to installed application launchers and desktop entries; no panel items are added or replaced.

@@ -17,6 +17,14 @@ WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
 WINDOWS10_CURSOR_SOURCE_COMMIT="79d13bb90eb9346a40a2da5a1f5cb24cb919f256"
 WINDOWS10_CURSOR_SOURCE_URL="https://codeload.github.com/yeyushengfan258/Win10OS-cursors/tar.gz/${WINDOWS10_CURSOR_SOURCE_COMMIT}"
+THUNAR_SOUND_MODULE_SOURCE_COMMIT="15bb4ba1ad6a08eb10c4ef55bea5c70e28f761b4"
+THUNAR_SOUND_MODULE_SOURCE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/${THUNAR_SOUND_MODULE_SOURCE_COMMIT}/assets/flash_thunar_sound.c"
+THUNAR_SOUND_MODULE="$HOME/.local/lib/gtk-3.0/modules/libflash-thunar-sound.so"
+WINDOWS10_SOUND_THEME="FLASH-Windows10"
+WINDOWS10_SOUND_THEME_DIR="$HOME/.local/share/sounds/$WINDOWS10_SOUND_THEME"
+WINDOWS10_STARTUP_SOUND_AUTOSTART="$AUTOSTART_DIR/flash-windows10-startup-sound.desktop"
+WINDOWS10_APPS_BASE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/apps"
+WINDOWS10_APPS_DIR="$HOME/.local/lib/flash-windows10/apps"
 WINDOWS10_DEFAULT_WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows10-default-hero-4k.jpg"
 WINDOWS10_DEFAULT_WALLPAPER_URL="https://www.sunjw.us/blog/wp-content/uploads/2018/11/img0_3840x2160.jpg"
 WINDOWS10_DEFAULT_WALLPAPER_MIRROR="https://www.deskmodder.de/blog/wp-content/uploads/2017/03/win10.jpg"
@@ -61,13 +69,18 @@ Usage:
 
 Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
-  Explorer navigation, a Windows 10 icon theme, Windows-style 24px cursor and desktop icons,
-  plus the Windows 10 4K Hero wallpaper (3840x2160). GTK 2, GTK 3 and GTK 4 and Qt receive supported light surfaces.
+  Explorer navigation, a full Windows 10 icon theme built from FLASH-authored Metro-style SVGs with Start/System aliases,
+  Windows-style 24px cursor and desktop icons, plus the 4K Hero wallpaper. GTK 2, GTK 3 and GTK 4 plus Qt
+  receive supported light surfaces. On Xfce, libcanberra events, a local Windows WAV import,
+  graphical-login startup audio and a Thunar-only folder/navigation click module are configured.
+  Original Microsoft WAV files are imported from a local Windows\\Media directory and are never
+  bundled or downloaded by FLASH.
   On Xfce, the installer preserves panel geometry, plugin IDs/order and unrelated items. It only
   changes menu-owned settings on an existing Whisker/Applications Menu item to show the Windows 10
   Start icon. It never creates, deletes, moves, reorders or restarts panel items. Xfwm4 remains the
-  Linux-native window manager and Thunar remains the file manager. Panel snapshots remain available
-  only for rollback compatibility with earlier FLASH versions. Other desktops keep their native shell
+  Linux-native window manager/compositor; FLASH Explorer becomes the preferred user File Manager.
+  Thunar remains installed as a system package and fallback. Panel snapshots remain available only
+  for rollback compatibility with earlier FLASH versions. Other desktops keep their native shell
   structure and receive the supported light styling; no Windows binaries are installed.
 
 Responsive performance profile (opt-in):
@@ -90,10 +103,14 @@ Desktop selection:
   --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
-  Windows 10 icons: the original FLASH Metro-style SVG theme. Windows-style cursor: 24px.
+  Windows 10 icons: FLASH-authored Metro-style icons for apps, folders, devices, MIME types, actions and status; no Kali icon-theme inheritance.
+  Sounds: local Windows 10 Media WAVs mapped into the FLASH XDG sound theme; startup plays at login.
+  Thunar: GTK activation/navigation sound hook is scoped to Thunar and requires a new Xfce login.
+  Windows-style cursor: 24px.
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
   Desktop icons: Home, This PC, Recycle Bin and attached drives on supported Xfce sessions.
-  File Explorer and Task Manager: native desktop entries; Task Manager uses Ctrl+Shift+Esc.
+  Native shell apps: File Explorer, Task Manager, winver, DWM controls, Windows Media Player and Photos.
+  File Explorer includes Windows 10-style right-click menus and media/photo Open With entries.
   These application entries never add, remove, reorder or replace any existing panel items.
   Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
   dark text (#1F1F1F), classic blue (#0078D7), pale-blue selection (#CDE8FF) and square controls.
@@ -197,6 +214,20 @@ target_files() {
     '.local/share/applications/flash-windows10-file-manager.desktop' \
     '.local/share/applications/flash-windows10-task-manager.desktop' \
     '.local/share/applications/flash-windows10-terminal.desktop' \
+    '.local/share/applications/flash-windows10-winver.desktop' \
+    '.local/share/applications/flash-windows10-dwm.desktop' \
+    '.local/share/applications/flash-windows10-media-player.desktop' \
+    '.local/share/applications/flash-windows10-photo-viewer.desktop' \
+    '.config/mimeapps.list' \
+    '.config/xfce4/helpers.rc' \
+    '.local/share/xfce4/helpers/custom-FileManager.desktop' \
+    '.local/lib/flash-windows10/apps' \
+    '.local/bin/flash-explorer' \
+    '.local/bin/flash-task-manager' \
+    '.local/bin/winver' \
+    '.local/bin/flash-dwm' \
+    '.local/bin/flash-media-player' \
+    '.local/bin/flash-photo-viewer' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
@@ -205,6 +236,9 @@ target_files() {
     '.local/share/backgrounds/flash-windows10-default-hero-4k.jpg' \
     '.local/share/icons/FLASH-Windows10-Light' \
     '.local/share/icons/FLASH-Windows10-Cursors' \
+    '.local/share/sounds/FLASH-Windows10' \
+    '.local/lib/gtk-3.0/modules/libflash-thunar-sound.so' \
+    '.xsessionrc' \
     '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
     '.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors' \
     '.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors' \
@@ -235,6 +269,7 @@ target_files() {
     '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-windows10-light-oled.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-windows10-light-oled.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-windows10-light-oled.xml' \
+    '.themes/FLASH-Windows10/xfwm4' \
     '.themes/FLASH-Elliot-OLED/index.theme' \
     '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
     '.themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css' \
@@ -271,6 +306,9 @@ target_files() {
     [[ -f "$legacy_whisker_file" && ! -L "$legacy_whisker_file" ]] || continue
     printf '.config/xfce4/panel/%s\n' "${legacy_whisker_file##*/}"
   done
+  if [[ "$WINDOWS10_STARTUP_SOUND_AUTOSTART" == "$HOME/"* ]]; then
+    printf '%s\n' "${WINDOWS10_STARTUP_SOUND_AUTOSTART#"$HOME"/}"
+  fi
 
 }
 
@@ -500,6 +538,11 @@ xfconf_targets() {
     'xsettings|/Gtk/CursorThemeSize' \
     'xsettings|/Net/ThemeName' \
     'xsettings|/Net/IconThemeName' \
+    'xsettings|/Net/EnableEventSounds' \
+    'xsettings|/Net/EnableInputFeedbackSounds' \
+    'xsettings|/Net/SoundThemeName' \
+    'xsettings|/Gtk/Modules' \
+    'xfce4-keyboard-shortcuts|/commands/custom/<Primary><Shift>Escape' \
     'xfwm4|/general/theme' \
     'xfwm4|/general/title_font' \
     'xfwm4|/general/use_compositing' \
@@ -754,9 +797,12 @@ write_windows10_svg_icon() {
     start)
       artwork='<g fill="#0078D7"><path d="M5 10 29 6v23H5z"/><path d="M35 5 59 1v28H35z"/><path d="M5 35h24v23L5 54z"/><path d="M35 35h24v27l-24-4z"/></g>'
       ;;
-    folder|folder-open|file-manager)
+    folder|folder-open)
       artwork='<path d="M4 13a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v27a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#F4B400"/><path d="M4 21h56v25a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#FFD65A"/><path d="M4 21h56" stroke="#E09A00" stroke-width="2"/>'
       [[ "$kind" == folder-open ]] && artwork='<path d="M4 14a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v4H4z" fill="#F4B400"/><path d="m3 32 8-7h48l-8 26H8z" fill="#FFD65A" stroke="#E09A00" stroke-width="2"/><path d="m11 25-8 7 6 19" fill="none" stroke="#E09A00" stroke-width="2"/>'
+      ;;
+    file-manager)
+      artwork='<rect x="4" y="6" width="56" height="52" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/><path d="M5 10a4 4 0 0 1 4-4h47a4 4 0 0 1 4 4v9H5z" fill="#0078D7"/><circle cx="11" cy="12" r="2" fill="#FFFFFF"/><circle cx="18" cy="12" r="2" fill="#FFFFFF"/><circle cx="25" cy="12" r="2" fill="#FFFFFF"/><rect x="8" y="23" width="15" height="29" rx="1" fill="#E8F4FB"/><path d="M27 27h25M27 34h25M27 41h21M27 48h23" stroke="#94A3B8" stroke-width="3"/><path d="M10 31h11v9H10z" fill="#F4B400"/>'
       ;;
     home)
       artwork='<path d="M4 29 32 6l28 23-5 6-5-4v24H14V31l-5 4z" fill="#0078D7"/><path d="M25 55V37h14v18" fill="#FFFFFF"/><path d="M18 29h28" stroke="#8BD3FF" stroke-width="3"/>'
@@ -801,6 +847,57 @@ write_windows10_svg_icon() {
     document)
       artwork='<path d="M15 4h25l12 12v44H15z" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/><path d="M40 4v13h12" fill="#D9F0FF"/><path d="M22 30h23M22 38h23M22 46h19" stroke="#0078D7" stroke-width="3"/>'
       ;;
+    browser)
+      artwork='<rect x="4" y="6" width="56" height="52" rx="8" fill="#E8F4FB" stroke="#0078D7" stroke-width="3"/><path d="M5 18h54" stroke="#0078D7" stroke-width="3"/><circle cx="13" cy="12" r="2" fill="#C50F1F"/><circle cx="20" cy="12" r="2" fill="#F4B400"/><circle cx="27" cy="12" r="2" fill="#16A34A"/><path d="M20 39c0-11 13-17 23-10-10-1-16 7-13 13 3 6 11 5 15 0-3 13-25 16-25-3z" fill="#0078D7"/><path d="M31 49c-6-5-4-15 5-19 7-3 13 1 14 8-3-5-11-6-15 0-3 4-2 8 1 11z" fill="#16A5A5"/>'
+      ;;
+    calculator)
+      artwork='<rect x="10" y="4" width="44" height="56" rx="6" fill="#F3F4F6" stroke="#64748B" stroke-width="2"/><rect x="16" y="10" width="32" height="12" rx="2" fill="#D9F0FF" stroke="#0078D7" stroke-width="2"/><g fill="#0078D7"><rect x="16" y="28" width="7" height="7" rx="1"/><rect x="28" y="28" width="7" height="7" rx="1"/><rect x="40" y="28" width="7" height="7" rx="1"/><rect x="16" y="40" width="7" height="7" rx="1"/><rect x="28" y="40" width="7" height="7" rx="1"/><rect x="40" y="40" width="7" height="7" rx="1"/></g><rect x="16" y="51" width="31" height="4" rx="2" fill="#60A5FA"/>'
+      ;;
+    mail)
+      artwork='<rect x="5" y="12" width="54" height="40" rx="5" fill="#D9F0FF" stroke="#0078D7" stroke-width="3"/><path d="m8 17 24 19 24-19" fill="none" stroke="#0078D7" stroke-width="4"/><path d="m8 47 17-15M56 47 39 32" stroke="#60A5FA" stroke-width="3"/>'
+      ;;
+    office)
+      artwork='<path d="M15 4h25l12 12v44H15z" fill="#FFFFFF" stroke="#0078D7" stroke-width="3"/><path d="M40 4v13h12" fill="#D9F0FF"/><rect x="23" y="26" width="25" height="24" rx="3" fill="#0078D7"/><path d="m28 32 6 13 4-9 4 9 4-13" fill="none" stroke="#FFFFFF" stroke-width="3"/>'
+      ;;
+    store)
+      artwork='<path d="M10 24h44l-4 32H14z" fill="#0078D7"/><path d="M22 25v-7a10 10 0 0 1 20 0v7" fill="none" stroke="#60A5FA" stroke-width="5"/><path d="M21 34h22" stroke="#FFFFFF" stroke-width="3"/><path d="M26 41h12" stroke="#D9F0FF" stroke-width="3"/>'
+      ;;
+    bluetooth)
+      artwork='<circle cx="32" cy="32" r="27" fill="#0078D7"/><path d="M31 8v48l17-14-17-10 17-10zM15 20l34 25M15 44l34-25" stroke="#FFFFFF" stroke-width="4" fill="none" stroke-linejoin="round"/>'
+      ;;
+    keyboard)
+      artwork='<rect x="4" y="16" width="56" height="34" rx="5" fill="#AAB6C2" stroke="#526273" stroke-width="2"/><g fill="#FFFFFF"><rect x="9" y="21" width="6" height="5" rx="1"/><rect x="18" y="21" width="6" height="5" rx="1"/><rect x="27" y="21" width="6" height="5" rx="1"/><rect x="36" y="21" width="6" height="5" rx="1"/><rect x="45" y="21" width="9" height="5" rx="1"/><rect x="9" y="30" width="6" height="5" rx="1"/><rect x="18" y="30" width="6" height="5" rx="1"/><rect x="27" y="30" width="6" height="5" rx="1"/><rect x="36" y="30" width="6" height="5" rx="1"/><rect x="45" y="30" width="9" height="5" rx="1"/><rect x="9" y="39" width="10" height="5" rx="1"/><rect x="22" y="39" width="25" height="5" rx="1"/><rect x="50" y="39" width="5" height="5" rx="1"/></g>'
+      ;;
+    mouse)
+      artwork='<path d="M32 5a18 18 0 0 0-18 18v18a18 18 0 0 0 36 0V23A18 18 0 0 0 32 5z" fill="#E8F4FB" stroke="#64748B" stroke-width="3"/><path d="M32 6v17M15 24h34" stroke="#0078D7" stroke-width="3"/><rect x="29" y="11" width="6" height="9" rx="3" fill="#0078D7"/>'
+      ;;
+    printer)
+      artwork='<path d="M17 8h30v17H17z" fill="#D9F0FF" stroke="#64748B" stroke-width="2"/><rect x="6" y="23" width="52" height="24" rx="5" fill="#AAB6C2" stroke="#526273" stroke-width="2"/><path d="M17 38h30v20H17z" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/><circle cx="48" cy="30" r="2" fill="#16A34A"/><path d="M22 44h20M22 50h20" stroke="#0078D7" stroke-width="2"/>'
+      ;;
+    camera)
+      artwork='<rect x="5" y="17" width="54" height="38" rx="6" fill="#64748B"/><path d="M18 17 23 9h17l6 8" fill="#AAB6C2"/><circle cx="32" cy="36" r="14" fill="#D9F0FF" stroke="#1F2937" stroke-width="3"/><circle cx="32" cy="36" r="8" fill="#0078D7"/><circle cx="48" cy="24" r="3" fill="#60A5FA"/>'
+      ;;
+    battery)
+      artwork='<rect x="9" y="17" width="45" height="31" rx="4" fill="#E8F4FB" stroke="#64748B" stroke-width="3"/><path d="M54 26h5v13h-5" fill="#64748B"/><rect x="14" y="22" width="29" height="21" rx="2" fill="#16A34A"/><path d="M30 23 23 34h7l-2 8 9-13h-7z" fill="#FFFFFF"/>'
+      ;;
+    wifi)
+      artwork='<path d="M5 24a41 41 0 0 1 54 0M14 34a28 28 0 0 1 36 0M23 44a14 14 0 0 1 18 0" fill="none" stroke="#0078D7" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="54" r="5" fill="#0078D7"/>'
+      ;;
+    security)
+      artwork='<path d="M32 5 55 14v16c0 14-9 23-23 29C18 53 9 44 9 30V14z" fill="#0078D7"/><path d="m19 32 9 9 18-21" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
+      ;;
+    update)
+      artwork='<path d="M52 22A23 23 0 0 0 12 17l-5 7M7 12v12h12M12 42a23 23 0 0 0 40 5l5-7m0 12V40H45" fill="none" stroke="#0078D7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M25 25h14M25 33h14" stroke="#60A5FA" stroke-width="3"/>'
+      ;;
+    user)
+      artwork='<circle cx="32" cy="21" r="13" fill="#60A5FA"/><path d="M8 58a24 24 0 0 1 48 0z" fill="#0078D7"/>'
+      ;;
+    warning)
+      artwork='<path d="M32 5 61 56H3z" fill="#F4B400" stroke="#B7791F" stroke-width="2"/><path d="M32 21v17" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="46" r="3" fill="#FFFFFF"/>'
+      ;;
+    power)
+      artwork='<path d="M32 6v26" stroke="#0078D7" stroke-width="7" stroke-linecap="round"/><path d="M18 15a23 23 0 1 0 28 0" fill="none" stroke="#0078D7" stroke-width="6" stroke-linecap="round"/>'
+      ;;
     *)
       artwork='<circle cx="32" cy="32" r="25" fill="#0078D7"/><path d="M32 17v30M17 32h30" stroke="#FFFFFF" stroke-width="5"/>'
       ;;
@@ -816,7 +913,8 @@ EOF
 write_windows10_icon_theme() {
   local root="$HOME/.local/share/icons/$WINDOWS10_ICON_THEME"
   local name kind group target
-  if [[ -L "$root" || -L "$root/scalable" || -L "$root/index.theme" ]]; then
+
+  if [[ -L "$root" || -L "$root/index.theme" || -L "$root/scalable" ]]; then
     warn "Refusing to overwrite a symbolic-link Windows 10 icon theme path: $root"
     return 0
   fi
@@ -825,16 +923,16 @@ write_windows10_icon_theme() {
       warn "Refusing to write icons through a symbolic-link directory: $root/scalable/$group"
       return 0
     fi
-  done
-  install -d -m 0700 "$root"
-  for group in actions apps categories devices mimetypes places status; do
     install -d -m 0755 "$root/scalable/$group"
   done
+
+  # This is the complete FLASH-authored Windows 10-style theme. It does not
+  # inherit Adwaita, Kali, Numix or any distribution icon theme.
   cat > "$root/index.theme" <<'WINDOWS10ICONINDEX'
 [Icon Theme]
 Name=FLASH Windows 10 Light
-Comment=Original Windows 10 inspired Metro icon set
-Inherits=Adwaita,hicolor
+Comment=FLASH-authored Windows 10 Metro-style system and application icons
+Inherits=hicolor
 Directories=scalable/actions,scalable/apps,scalable/categories,scalable/devices,scalable/mimetypes,scalable/places,scalable/status
 
 [scalable/actions]
@@ -890,8 +988,12 @@ WINDOWS10ICONINDEX
   while IFS='|' read -r name kind group; do
     [[ -n "$name" && -n "$kind" && -n "$group" ]] || continue
     target="$root/scalable/$group/$name.svg"
+    if [[ -L "$target" ]]; then
+      warn "Skipping an existing symbolic-link icon alias: $target"
+      continue
+    fi
     write_windows10_svg_icon "$target" "$kind"
-    chmod 0644 "$target"
+    [[ -f "$target" && ! -L "$target" ]] && chmod 0644 "$target"
   done <<'WINDOWS10ICONLIST'
 start-here|start|apps
 xfce4-whiskermenu|start|apps
@@ -900,47 +1002,541 @@ xfce4-panel-menu|start|apps
 applicationsmenu|start|apps
 start-menu|start|apps
 system-file-manager|file-manager|apps
+org.xfce.Thunar|file-manager|apps
+thunar|file-manager|apps
 utilities-system-monitor|taskmgr|apps
+org.xfce.taskmanager|taskmgr|apps
+xfce4-taskmanager|taskmgr|apps
 utilities-terminal|terminal|apps
+org.xfce.terminal|terminal|apps
+xfce4-terminal|terminal|apps
 preferences-system|settings|apps
-applications-system|settings|apps
-internet-web-browser|document|apps
-system-search|document|apps
-accessories-calculator|document|apps
-folder|folder|places
-folder-open|folder-open|places
-folder-home|folder|places
-folder-download|folder|places
-folder-documents|folder|places
-folder-pictures|folder|places
-folder-music|folder|places
-folder-videos|folder|places
+org.xfce.settings.manager|settings|apps
+systemsettings|settings|apps
+org.kde.systemsettings|settings|apps
+firefox|browser|apps
+org.mozilla.firefox|browser|apps
+chromium|browser|apps
+google-chrome|browser|apps
+microsoft-edge|browser|apps
+accessories-calculator|calculator|apps
+org.gnome.Calculator|calculator|apps
+galculator|calculator|apps
+mail-client|mail|apps
+thunderbird|mail|apps
+org.mozilla.thunderbird|mail|apps
+org.gnome.Evince|pdf|apps
+atril|pdf|apps
+libreoffice-startcenter|office|apps
+libreoffice-writer|office|apps
+libreoffice-calc|office|apps
+libreoffice-impress|office|apps
+org.gnome.TextEditor|document|apps
+mousepad|document|apps
+org.xfce.mousepad|document|apps
+org.gnome.Software|store|apps
+pamac|store|apps
+org.xfce.xfce4-screenshooter|image|apps
+xfce4-screenshooter|image|apps
+org.gnome.Screenshot|image|apps
+vlc|video|apps
+org.videolan.VLC|video|apps
+rhythmbox|audio|apps
+org.gnome.Lollypop|audio|apps
+pavucontrol|audio|apps
+blueman|bluetooth|apps
+nm-connection-editor|network|apps
+org.gnome.Settings|settings|apps
+applications-system|settings|categories
+applications-utilities|document|categories
+applications-accessories|document|categories
+applications-office|office|categories
+applications-graphics|image|categories
+applications-multimedia|video|categories
+applications-internet|network|categories
+applications-development|terminal|categories
+applications-games|document|categories
+applications-education|document|categories
+applications-science|settings|categories
+applications-network|network|categories
+applications-other|document|categories
+computer|computer|places
 user-home|home|places
 user-desktop|desktop|places
 user-trash|trash|places
 user-trash-full|trash|places
-computer|computer|places
+folder|folder|places
+folder-open|folder-open|places
+folder-home|folder|places
+folder-documents|folder|places
+folder-download|folder|places
+folder-pictures|folder|places
+folder-music|folder|places
+folder-videos|folder|places
+folder-templates|folder|places
+folder-publicshare|folder|places
+folder-saved-search|folder|places
+folder-root|folder|places
+folder-games|folder|places
+folder-code|folder|places
+folder-cloud|folder|places
+folder-dropbox|folder|places
 network-workgroup|network|places
+network-server|network|places
 drive-harddisk|drive|devices
+drive-harddisk-system|drive|devices
 drive-removable-media|usb|devices
+drive-removable-media-usb|usb|devices
 drive-optical|drive|devices
+drive-multidisk|drive|devices
+input-keyboard|keyboard|devices
+input-mouse|mouse|devices
+printer|printer|devices
+camera-photo|camera|devices
+camera-web|camera|devices
+audio-headphones|audio|devices
+audio-speakers|audio|devices
+battery|battery|devices
+phone|computer|devices
+modem|network|devices
+bluetooth|bluetooth|devices
 application-pdf|pdf|mimetypes
-text-x-generic|document|mimetypes
-image-x-generic|image|mimetypes
-video-x-generic|video|mimetypes
-audio-x-generic|audio|mimetypes
+application-x-pdf|pdf|mimetypes
 package-x-generic|package|mimetypes
 application-zip|package|mimetypes
-view-refresh|document|actions
-system-shutdown|settings|actions
-system-reboot|settings|actions
-user-available|document|status
+application-x-compressed|package|mimetypes
+application-x-tar|package|mimetypes
+application-x-bzip|package|mimetypes
+application-x-gzip|package|mimetypes
+application-x-executable|package|mimetypes
+application-x-sharedlib|package|mimetypes
+application-json|document|mimetypes
+application-xml|document|mimetypes
+application-vnd.ms-excel|office|mimetypes
+application-vnd.ms-powerpoint|office|mimetypes
+application-vnd.openxmlformats-officedocument.wordprocessingml.document|office|mimetypes
+text-x-generic|document|mimetypes
+text-plain|document|mimetypes
+text-html|browser|mimetypes
+text-x-script|terminal|mimetypes
+text-x-python|terminal|mimetypes
+text-x-csrc|terminal|mimetypes
+text-x-c++src|terminal|mimetypes
+image-x-generic|image|mimetypes
+image-png|image|mimetypes
+image-jpeg|image|mimetypes
+image-svg+xml|image|mimetypes
+video-x-generic|video|mimetypes
+video-mp4|video|mimetypes
+audio-x-generic|audio|mimetypes
+audio-mpeg|audio|mimetypes
+font-x-generic|document|mimetypes
+edit-copy|document|actions
+edit-cut|document|actions
+edit-paste|document|actions
+edit-delete|trash|actions
+edit-undo|document|actions
+edit-redo|document|actions
+view-refresh|update|actions
+view-home|home|actions
+go-home|home|actions
+go-up|document|actions
+go-down|document|actions
+go-next|document|actions
+go-previous|document|actions
+document-open|document|actions
+document-save|document|actions
+document-save-as|document|actions
+document-print|document|actions
+folder-new|folder|actions
+list-add|update|actions
+list-remove|document|actions
+zoom-in|update|actions
+zoom-out|document|actions
+system-shutdown|power|actions
+system-reboot|update|actions
+preferences-system|settings|actions
+user-available|user|status
+user-busy|user|status
+user-offline|user|status
+network-wireless|wifi|status
+network-wired|network|status
+network-offline|network|status
+network-vpn|security|status
+security-high|security|status
+software-update-available|update|status
+software-update-urgent|update|status
+dialog-warning|warning|status
+dialog-error|warning|status
+dialog-information|document|status
+battery-full|battery|status
+battery-low|battery|status
+battery-caution|battery|status
+audio-volume-high|audio|status
+audio-volume-medium|audio|status
+audio-volume-low|audio|status
+audio-volume-muted|audio|status
+bluetooth-active|bluetooth|status
+bluetooth-disabled|bluetooth|status
+printer-warning|printer|status
+flash-explorer|file-manager|apps
+flash-task-manager|taskmgr|apps
+flash-dwm|settings|apps
+flash-media-player|video|apps
+applications-multimedia|video|apps
+flash-photo-viewer|image|apps
+applications-graphics|image|apps
+flash-windows10-media-player|video|apps
+flash-windows10-photo-viewer|image|apps
 WINDOWS10ICONLIST
+
   if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f -t "$root" >/dev/null 2>&1 ||
       warn "The Windows 10 icon theme was written, but GTK's icon cache could not be refreshed."
   fi
-  info "Original FLASH Windows 10 icon theme installed at $root."
+  info "FLASH Windows 10 Metro-style system icon theme installed at $root."
+}
+
+find_windows_media_dir() {
+  local candidate resolved
+  if [[ -n "${FLASH_WINDOWS_MEDIA_DIR:-}" ]]; then
+    [[ -d "$FLASH_WINDOWS_MEDIA_DIR" ]] || return 1
+    resolved="$(readlink -f "$FLASH_WINDOWS_MEDIA_DIR" 2>/dev/null || true)"
+    [[ -n "$resolved" && -d "$resolved" ]] || return 1
+    printf '%s\n' "$resolved"
+    return 0
+  fi
+
+  for candidate in \
+    "$HOME/Windows/Media" "$HOME/windows/Media" \
+    /mnt/Windows/Media /mnt/windows/Windows/Media \
+    /media/"${USER:-$(id -un)}"/Windows/Media \
+    /run/media/"${USER:-$(id -un)}"/Windows/Media \
+    /media/*/Windows/Media /media/*/*/Windows/Media \
+    /run/media/*/Windows/Media /run/media/*/*/Windows/Media \
+    /mnt/*/Windows/Media /mnt/*/*/Windows/Media; do
+    [[ -d "$candidate" ]] || continue
+    resolved="$(readlink -f "$candidate" 2>/dev/null || true)"
+    [[ -n "$resolved" && -d "$resolved" ]] || continue
+    printf '%s\n' "$resolved"
+    return 0
+  done
+  return 1
+}
+
+windows_wave_is_valid() {
+  local file="$1" size riff wave
+  [[ -f "$file" && ! -L "$file" ]] || return 1
+  size="$(stat -c '%s' -- "$file" 2>/dev/null)" || return 1
+  [[ "$size" =~ ^[0-9]+$ ]] || return 1
+  (( size > 44 && size <= 20971520 )) || return 1
+  riff="$(head -c 4 -- "$file" 2>/dev/null)" || return 1
+  wave="$(dd if="$file" bs=1 skip=8 count=4 status=none 2>/dev/null)" || return 1
+  [[ "$riff" == "RIFF" && "$wave" == "WAVE" ]]
+}
+
+write_windows10_sound_theme() {
+  local root="$WINDOWS10_SOUND_THEME_DIR"
+  local media="" source_name event source_file imported=0
+  if [[ -L "$root" || -L "$root/stereo" || -L "$root/index.theme" ]]; then
+    warn "Refusing to overwrite a symbolic-link Windows 10 sound-theme path: $root"
+    return 0
+  fi
+  install -d -m 0755 "$root/stereo"
+  cat > "$root/index.theme" <<'WINDOWS10SOUNDTHEME'
+[Sound Theme]
+Name=FLASH Windows 10
+Comment=Windows 10 system sounds imported from a local Windows installation
+Inherits=freedesktop
+Directories=stereo
+
+[stereo]
+OutputProfile=stereo
+WINDOWS10SOUNDTHEME
+
+  if media="$(find_windows_media_dir 2>/dev/null)"; then
+    info "Importing original Windows WAV event sounds from: $media"
+    while IFS='|' read -r source_name event; do
+      [[ -n "$source_name" && -n "$event" ]] || continue
+      source_file="$(find "$media" -maxdepth 1 -type f -iname "$source_name" -print -quit 2>/dev/null || true)"
+      [[ -n "$source_file" ]] || continue
+      if ! windows_wave_is_valid "$source_file"; then
+        warn "Skipping an invalid or oversized Windows WAV file: ${source_file##*/}"
+        continue
+      fi
+      install -m 0644 "$source_file" "$root/stereo/$event.wav" || {
+        warn "Could not import Windows sound event '$event'."
+        continue
+      }
+      imported=$((imported + 1))
+    done <<'WINDOWS10SOUNDMAP'
+Windows Logon.wav|desktop-login
+Windows Logon.wav|system-bootup
+Windows Logon.wav|system-ready
+Windows Logoff.wav|desktop-logout
+Windows Shutdown.wav|system-shutdown
+Windows Navigation Start.wav|button-pressed
+Windows Navigation Start.wav|window-inactive-click
+Windows Error.wav|dialog-error
+Windows Critical Stop.wav|dialog-error
+Windows Exclamation.wav|dialog-warning
+Windows Notify System Generic.wav|dialog-information
+Windows Notify System Generic.wav|message-new-instant
+Windows Notify Email.wav|message-new-email
+Windows Notify Calendar.wav|message-new-instant
+Windows Notify Messaging.wav|message-new-instant
+Windows User Account Control.wav|dialog-question
+Windows Recycle.wav|trash-empty
+Windows Recycle.wav|file-trash
+Windows Hardware Insert.wav|device-added
+Windows Hardware Remove.wav|device-removed
+Windows Ding.wav|bell-window-system
+Windows Pop-up Blocked.wav|dialog-warning
+Windows Print complete.wav|complete-copy
+WINDOWS10SOUNDMAP
+
+    # Preserve every remaining valid Windows Media WAV under a stable event
+    # name derived from its filename. These are available to libcanberra even
+    # when no standard desktop event maps to that specific sound.
+    local all_wav slug
+    while IFS= read -r -d '' all_wav; do
+      if ! windows_wave_is_valid "$all_wav"; then
+        warn "Skipping an invalid or oversized Windows WAV file: ${all_wav##*/}"
+        continue
+      fi
+      slug="${all_wav##*/}"
+      slug="${slug%.*}"
+      slug="$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')"
+      [[ -n "$slug" ]] || continue
+      if [[ ! -e "$root/stereo/$slug.wav" && ! -L "$root/stereo/$slug.wav" ]]; then
+        install -m 0644 "$all_wav" "$root/stereo/$slug.wav" || {
+          warn "Could not import Windows sound asset '${all_wav##*/}'."
+          continue
+        }
+        imported=$((imported + 1))
+      fi
+    done < <(find "$media" -maxdepth 1 -type f -iname '*.wav' -print0 2>/dev/null)
+
+    cat > "$root/IMPORTED-SOUNDS.txt" <<EOF
+FLASH Windows 10 sound import
+Source: $media
+Imported from the locally mounted Windows Media folder.
+These original Microsoft WAV files are user-local copies and are not distributed in the FLASH repository.
+Theme: FLASH-authored Windows 10 Light icon and sound profile
+EOF
+    chmod 0644 "$root/IMPORTED-SOUNDS.txt"
+    info "Imported $imported Windows sound-event files/aliases."
+  else
+    warn "No mounted Windows Media directory was found. FLASH will use the freedesktop fallback sounds until Windows WAV files are imported."
+    warn "Mount the Windows volume or set FLASH_WINDOWS_MEDIA_DIR=/path/to/Windows/Media, then rerun the desktop installer."
+  fi
+}
+
+write_windows10_thunar_sound_module() {
+  local temporary source output destination session_file session_tmp module_list
+  destination="$THUNAR_SOUND_MODULE"
+  if [[ -L "$destination" || -L "$(dirname "$destination")" ]]; then
+    warn "Refusing to install the Thunar sound module through a symbolic-link path."
+    return 0
+  fi
+  if [[ -f "$destination" ]] &&
+     grep -aFq 'FLASH_THUNAR_EVENT_SOUND_MODULE_V1' "$destination" 2>/dev/null &&
+     [[ -f "$HOME/.xsessionrc" ]] &&
+     grep -Fq 'FLASH_WINDOWS10_GTK_PATH' "$HOME/.xsessionrc" 2>/dev/null; then
+    module_list="$(xfconf-query -c xsettings -p /Gtk/Modules 2>/dev/null || true)"
+    case ":$module_list:" in
+      *":flash-thunar-sound:"*)
+        info "Thunar navigation sound module is already installed and registered."
+        return 0
+        ;;
+    esac
+  fi
+
+  if ! command -v cc >/dev/null 2>&1 ||
+     ! command -v pkg-config >/dev/null 2>&1 ||
+     ! pkg-config --exists gtk+-3.0 libcanberra; then
+    warn "GTK 3/libcanberra development files are unavailable; Thunar navigation sounds remain disabled."
+    return 0
+  fi
+
+  temporary="$(mktemp -d "${TMPDIR:-/tmp}/flash-thunar-sound.XXXXXX")" || {
+    warn "Could not create a temporary Thunar sound-module build directory."
+    return 0
+  }
+  source="$temporary/flash_thunar_sound.c"
+  output="$temporary/libflash-thunar-sound.so"
+
+  if command -v curl >/dev/null 2>&1; then
+    curl --fail --location --silent --show-error --retry 3 \
+      --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2 \
+      -H 'Cache-Control: no-cache' "$THUNAR_SOUND_MODULE_SOURCE_URL" -o "$source" || {
+        warn "Could not download the FLASH Thunar sound module source."
+        rm -rf -- "$temporary"
+        return 0
+      }
+  elif command -v wget >/dev/null 2>&1; then
+    wget --https-only --tries=3 --timeout=30 -O "$source" "$THUNAR_SOUND_MODULE_SOURCE_URL" || {
+      warn "Could not download the FLASH Thunar sound module source."
+      rm -rf -- "$temporary"
+      return 0
+    }
+  else
+    warn "curl or wget is unavailable; Thunar navigation sound module was not built."
+    rm -rf -- "$temporary"
+    return 0
+  fi
+
+  grep -Fq 'FLASH_THUNAR_EVENT_SOUND_MODULE_V1' "$source" || {
+    warn "Downloaded Thunar sound source failed its FLASH identity check."
+    rm -rf -- "$temporary"
+    return 0
+  }
+
+  cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared \
+    $(pkg-config --cflags gtk+-3.0 libcanberra) \
+    "$source" -o "$output" \
+    $(pkg-config --libs gtk+-3.0 libcanberra) || {
+      warn "Could not compile the Thunar navigation sound module."
+      rm -rf -- "$temporary"
+      return 0
+    }
+
+  if ! command -v nm >/dev/null 2>&1; then
+    warn "binutils/nm is unavailable; cannot verify the GTK module entry point."
+    rm -rf -- "$temporary"
+    return 0
+  fi
+  if ! nm -D "$output" 2>/dev/null | grep -Eq '[[:space:]]gtk_module_init$'; then
+    warn "The compiled Thunar sound module does not export gtk_module_init."
+    rm -rf -- "$temporary"
+    return 0
+  fi
+
+  if [[ -e "$destination" ]] &&
+     ! grep -aFq 'FLASH_THUNAR_EVENT_SOUND_MODULE_V1' "$destination" 2>/dev/null; then
+    warn "Refusing to replace an unowned GTK module at $destination."
+    rm -rf -- "$temporary"
+    return 0
+  fi
+
+  install -d -m 0755 "$(dirname "$destination")"
+  install -m 0755 "$output" "$destination" || {
+    warn "Could not install the compiled Thunar sound module."
+    rm -rf -- "$temporary"
+    return 0
+  }
+  rm -rf -- "$temporary"
+
+  # Xsession reads this per-user file before starting the desktop. GTK_PATH
+  # points at ~/.local/lib, where GTK 3 resolves gtk-3.0/modules/*.so.
+  session_file="$HOME/.xsessionrc"
+  if [[ -L "$session_file" ]]; then
+    warn "Refusing to edit a symbolic-link ~/.xsessionrc; set GTK_PATH manually to enable the Thunar module."
+  elif ! grep -Fq 'FLASH_WINDOWS10_GTK_PATH' "$session_file" 2>/dev/null; then
+    session_tmp="$(mktemp "${session_file}.flash.XXXXXX")" || {
+      warn "Could not stage ~/.xsessionrc for GTK module discovery."
+      return 0
+    }
+    [[ ! -f "$session_file" ]] || cat "$session_file" > "$session_tmp"
+    cat >> "$session_tmp" <<'WINDOWS10GTKPATH'
+# FLASH_WINDOWS10_GTK_PATH
+export GTK_PATH="${HOME}/.local/lib${GTK_PATH:+:${GTK_PATH}}"
+WINDOWS10GTKPATH
+    chmod 0644 "$session_tmp"
+    mv -f -- "$session_tmp" "$session_file" || {
+      rm -f -- "$session_tmp"
+      warn "Could not enable GTK module discovery through ~/.xsessionrc."
+      return 0
+    }
+  fi
+
+  module_list="$(xfconf-query -c xsettings -p /Gtk/Modules 2>/dev/null || true)"
+  case ":$module_list:" in
+    *":flash-thunar-sound:"*) ;;
+    *)
+      if [[ -n "$module_list" ]]; then
+        xfconf_set xsettings /Gtk/Modules "${module_list}:flash-thunar-sound" string ||
+          warn "Could not register the Thunar navigation sound module in Xfconf."
+      else
+        xfconf_set xsettings /Gtk/Modules "flash-thunar-sound" string ||
+          warn "Could not register the Thunar navigation sound module in Xfconf."
+      fi
+      ;;
+  esac
+  info "Installed the Thunar GTK 3 navigation sound hook; it reacts only inside Thunar."
+}
+
+thunar_has_event_sound_support() {
+  local binary version library
+  binary="$(command -v thunar 2>/dev/null || true)"
+  [[ -n "$binary" && -x "$binary" ]] || return 1
+  version="$(thunar --version 2>/dev/null | awk '/^Thunar / { print $2; exit }')"
+  [[ -n "$version" ]] || return 1
+  command -v dpkg >/dev/null 2>&1 || return 1
+  dpkg --compare-versions "$version" ge "4.21.6" || return 1
+  while IFS= read -r library; do
+    [[ -f "$library" ]] || continue
+    ldd "$library" 2>/dev/null | grep -q 'libcanberra' && return 0
+  done < <(ldd "$binary" 2>/dev/null | awk '/libthunar[^ ]* =>/ && $3 ~ /^\\// { print $3 }')
+  return 1
+}
+
+apply_windows10_sound_settings() {
+  command -v xfconf-query >/dev/null 2>&1 || {
+    warn "Xfconf is unavailable; Windows 10 sound-theme settings were written but not selected."
+    return 0
+  }
+  xfconf_set xsettings /Net/EnableEventSounds true bool ||
+    warn "Could not enable Xfce event sounds."
+  xfconf_set xsettings /Net/EnableInputFeedbackSounds true bool ||
+    warn "Could not enable Xfce input-feedback sounds."
+  xfconf_set xsettings /Net/SoundThemeName "$WINDOWS10_SOUND_THEME" string ||
+    warn "Could not select the FLASH Windows 10 sound theme."
+
+  local modules
+  modules="$(xfconf-query -c xsettings -p /Gtk/Modules 2>/dev/null || true)"
+  case ":$modules:" in
+    *":canberra-gtk-module:"*) ;;
+    *)
+      if [[ -n "$modules" ]]; then
+        xfconf_set xsettings /Gtk/Modules "${modules}:canberra-gtk-module" string ||
+          warn "Could not append the libcanberra GTK module without replacing existing modules."
+      else
+        xfconf_set xsettings /Gtk/Modules "canberra-gtk-module" string ||
+          warn "Could not enable the libcanberra GTK module."
+      fi
+      ;;
+  esac
+
+  if [[ -f "$WINDOWS10_SOUND_THEME_DIR/stereo/desktop-login.wav" ]] &&
+     command -v canberra-gtk-play >/dev/null 2>&1; then
+    install -d -m 0755 "$AUTOSTART_DIR"
+    if [[ ! -L "$WINDOWS10_STARTUP_SOUND_AUTOSTART" ]]; then
+      cat > "$WINDOWS10_STARTUP_SOUND_AUTOSTART" <<'WINDOWS10STARTUPSOUND'
+[Desktop Entry]
+Type=Application
+Name=Windows 10 Startup Sound
+Comment=Play the imported Windows logon sound after the desktop session starts
+Exec=/usr/bin/canberra-gtk-play -i desktop-login
+Terminal=false
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=2
+NoDisplay=true
+WINDOWS10STARTUPSOUND
+      chmod 0644 "$WINDOWS10_STARTUP_SOUND_AUTOSTART"
+      info "Windows 10 startup sound is enabled at graphical login."
+    else
+      warn "Refusing to replace a symbolic-link startup sound autostart entry."
+    fi
+  else
+    warn "Original Windows startup WAV or canberra-gtk-play is unavailable; no Windows startup autostart was created."
+  fi
+
+  if thunar_has_event_sound_support; then
+    info "Thunar has native libcanberra file-operation/trash event support; the FLASH GTK module also provides folder-activation click sounds."
+  else
+    info "The installed Thunar lacks native libcanberra file-operation sounds; the FLASH GTK module supplies folder-activation/navigation clicks independently."
+  fi
 }
 
 write_windows10_cursor_theme() {
@@ -1229,6 +1825,174 @@ choose_existing_cursor_theme() {
   return 1
 }
 
+write_windows10_xfwm_theme() {
+  local theme_root="$HOME/.themes/FLASH-Windows10/xfwm4"
+  local state piece button variant fill border glyph glyph_color button_bg
+  if [[ -L "$HOME/.themes" || -L "$HOME/.themes/FLASH-Windows10" ||
+        -L "$theme_root" || -L "$theme_root/themerc" ]]; then
+    warn "Refusing to write the FLASH Windows 10 Xfwm theme through a symbolic-link path."
+    return 1
+  fi
+  install -d -m 0755 "$theme_root"
+
+  # Generates top-left-active.svg, title-1-active.svg, close-active.svg,
+  # close-prelight.svg, maximize-active.svg and matching inactive/pressed states.
+  cat > "$theme_root/themerc" <<'WINDOWS10XFWMTHEMERC'
+active_text_color=#1F1F1F
+inactive_text_color=#626B75
+active_text_shadow_color=#FFFFFF
+inactive_text_shadow_color=#FFFFFF
+button_offset=0
+button_spacing=0
+full_width_title=true
+frame_border_top=34
+maximized_offset=0
+show_app_icon=true
+shadow_delta_height=8
+shadow_delta_width=0
+shadow_delta_x=0
+shadow_delta_y=3
+shadow_opacity=35
+title_horizontal_offset=10
+title_shadow_active=false
+title_shadow_inactive=false
+title_vertical_offset_active=1
+title_vertical_offset_inactive=1
+WINDOWS10XFWMTHEMERC
+
+  for state in active inactive; do
+    if [[ "$state" == active ]]; then
+      fill="#FFFFFF"
+      border="#BFCAD4"
+    else
+      fill="#F3F3F3"
+      border="#D7DCE1"
+    fi
+
+    for piece in top-left top-right title-1 title-2 title-3 title-4 title-5; do
+      if [[ "$piece" == "top-left" ]]; then
+        cat > "$theme_root/$piece-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="34" viewBox="0 0 8 34">
+  <path d="M2 0H8V34H0V8Q0 0 8 0Z" fill="$fill"/>
+  <path d="M0 8Q0 0 8 0" fill="none" stroke="$border"/>
+  <path d="M0 33H8" stroke="#0078D7" stroke-width="1"/>
+</svg>
+EOF
+      elif [[ "$piece" == "top-right" ]]; then
+        cat > "$theme_root/$piece-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="34" viewBox="0 0 8 34">
+  <path d="M0 0Q8 0 8 8V34H0Z" fill="$fill"/>
+  <path d="M0 0Q8 0 8 8" fill="none" stroke="$border"/>
+  <path d="M0 33H8" stroke="#0078D7" stroke-width="1"/>
+</svg>
+EOF
+      else
+        cat > "$theme_root/$piece-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="34" viewBox="0 0 8 34">
+  <rect x="0" y="0" width="8" height="34" fill="$fill"/>
+  <path d="M0 33.5H8" stroke="$border"/>
+  <path d="M0 33H8" stroke="#0078D7" stroke-width="1"/>
+</svg>
+EOF
+      fi
+    done
+
+    for piece in left right; do
+      cat > "$theme_root/$piece-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="2" height="8" viewBox="0 0 2 8">
+  <rect width="2" height="8" fill="$border"/>
+</svg>
+EOF
+    done
+    cat > "$theme_root/bottom-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="2" viewBox="0 0 8 2">
+  <rect width="8" height="2" fill="$border"/>
+</svg>
+EOF
+    for piece in bottom-left bottom-right; do
+      cat > "$theme_root/$piece-$state.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4" viewBox="0 0 8 4">
+  <rect width="8" height="4" fill="$fill"/>
+  <path d="M0 0V4M0 3H8" stroke="$border"/>
+</svg>
+EOF
+    done
+  done
+
+  for button in close maximize hide menu shade stick; do
+    for variant in active inactive prelight pressed; do
+      if [[ "$variant" == inactive ]]; then
+        glyph_color="#6B737C"
+        button_bg="#F3F3F3"
+      else
+        glyph_color="#1F1F1F"
+        button_bg="#FFFFFF"
+      fi
+      if [[ "$variant" == prelight ]]; then
+        if [[ "$button" == close ]]; then
+          button_bg="#C42B1C"
+          glyph_color="#FFFFFF"
+        else
+          button_bg="#E5F3FB"
+        fi
+      elif [[ "$variant" == pressed ]]; then
+        if [[ "$button" == close ]]; then
+          button_bg="#A4262C"
+          glyph_color="#FFFFFF"
+        else
+          button_bg="#D7EBF7"
+        fi
+      fi
+
+      case "$button" in
+        close) glyph='<path d="M17 11 29 23M29 11 17 23" stroke="GLYPH" stroke-width="2" stroke-linecap="square"/>' ;;
+        maximize) glyph='<rect x="15" y="10" width="16" height="14" fill="none" stroke="GLYPH" stroke-width="2"/>' ;;
+        hide) glyph='<path d="M15 18H31" stroke="GLYPH" stroke-width="2"/>' ;;
+        menu) glyph='<path d="M13 13H33M13 18H33M13 23H33" stroke="GLYPH" stroke-width="2"/>' ;;
+        shade) glyph='<path d="M14 13 23 22 32 13" fill="none" stroke="GLYPH" stroke-width="2"/>' ;;
+        stick) glyph='<path d="M23 9V26M15 17H31" fill="none" stroke="GLYPH" stroke-width="2"/>' ;;
+      esac
+      glyph="${glyph//GLYPH/$glyph_color}"
+      cat > "$theme_root/$button-$variant.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="46" height="34" viewBox="0 0 46 34">
+  <rect x="0" y="0" width="46" height="34" fill="$button_bg"/>
+  $glyph
+</svg>
+EOF
+    done
+  done
+
+  for button in maximize shade stick; do
+    for variant in active inactive prelight pressed; do
+      fill="#FFFFFF"
+      glyph_color="#1F1F1F"
+      [[ "$variant" == inactive ]] && glyph_color="#6B737C"
+      [[ "$variant" == prelight ]] && fill="#E5F3FB"
+      [[ "$variant" == pressed ]] && fill="#D7EBF7"
+      case "$button" in
+        maximize) glyph='<rect x="14" y="12" width="15" height="13" fill="none" stroke="GLYPH" stroke-width="2"/><path d="M18 9H33V22" fill="none" stroke="GLYPH" stroke-width="1.5"/>' ;;
+        shade) glyph='<path d="M14 22 23 13 32 22" fill="none" stroke="GLYPH" stroke-width="2"/>' ;;
+        stick) glyph='<path d="M23 8V27M14 17H32" fill="none" stroke="GLYPH" stroke-width="2"/>' ;;
+      esac
+      glyph="${glyph//GLYPH/$glyph_color}"
+      cat > "$theme_root/$button-toggled-$variant.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="46" height="34" viewBox="0 0 46 34">
+  <rect width="46" height="34" fill="$fill"/>
+  $glyph
+</svg>
+EOF
+    done
+  done
+
+  cat > "$theme_root/README" <<'WINDOWS10XFWMREADME'
+FLASH Windows 10 Xfwm4 theme
+A FLASH-authored Windows 10 light titlebar and window-control theme.
+Xfwm4 remains the native Linux window manager and compositor.
+No Windows binary, shell replacement or second compositor is installed.
+WINDOWS10XFWMREADME
+  info "Installed the FLASH Windows 10 Xfwm4 window-decoration and compositor theme."
+}
+
 apply_xfce_appearance() {
   local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
@@ -1242,7 +2006,8 @@ apply_xfce_appearance() {
     return 0
   }
   local xfwm_theme gtk_theme icon_theme cursor_theme
-  xfwm_theme="$(choose_existing_theme xfwm || true)"
+  write_windows10_xfwm_theme || warn "Could not install the FLASH Windows 10 Xfwm4 theme."
+  xfwm_theme="FLASH-Windows10"
   gtk_theme="$(choose_existing_theme gtk || true)"
   icon_theme="$(choose_existing_icon_theme || true)"
   cursor_theme="$(choose_existing_cursor_theme || true)"
@@ -1260,6 +2025,8 @@ apply_xfce_appearance() {
   # Apply the Start icon only after the FLASH icon theme is selected, so GTK
   # resolves start-here from the four-pane Windows 10 SVG artwork immediately.
   apply_windows10_start_menu
+  write_windows10_thunar_sound_module
+  apply_windows10_sound_settings
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
   xfconf_set xfwm4 /general/double_click_action maximize string || warn "Could not set title-bar double-click maximize."
@@ -1743,59 +2510,328 @@ restart_xfce_panel() {
   fi
 }
 
+desktop_exec_escape() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  value="${value// /\\ }"
+  value="${value//%/%%}"
+  printf '%s' "$value"
+}
+
+write_windows10_exo_file_manager_helper() {
+  local helper_dir="$HOME/.local/share/xfce4/helpers"
+  local helper_file="$helper_dir/custom-FileManager.desktop"
+  local helpers_rc="$HOME/.config/xfce4/helpers.rc"
+  local escaped_launcher staged
+
+  if [[ -L "$HOME/.local/share/xfce4" || -L "$helper_dir" ||
+        -L "$helper_file" || -L "$HOME/.config/xfce4" || -L "$helpers_rc" ]]; then
+    warn "Refusing to configure the Xfce preferred File Manager through a symbolic-link path."
+    return 0
+  fi
+  install -d -m 0755 "$helper_dir" "$(dirname "$helpers_rc")"
+
+  if [[ -e "$helper_file" ]] &&
+     ! grep -Fq 'FLASH_WINDOWS10_EXO_HELPER_V1' "$helper_file" 2>/dev/null &&
+     ! grep -Fqx 'X-XFCE-Commands=/home/legacy/.local/bin/flash-explorer' "$helper_file" 2>/dev/null; then
+    warn "Refusing to replace an unowned Xfce custom File Manager helper."
+    return 0
+  fi
+
+  escaped_launcher="$(desktop_exec_escape "$HOME/.local/bin/flash-explorer")"
+  staged="$helper_file.flash-new.$$"
+  [[ ! -e "$staged" && ! -L "$staged" ]] || {
+    warn "Refusing to overwrite an existing Xfce helper staging path."
+    return 0
+  }
+  cat > "$staged" <<EOF
+[Desktop Entry]
+# FLASH_WINDOWS10_EXO_HELPER_V1
+NoDisplay=true
+Version=1.0
+Type=X-XFCE-Helper
+X-XFCE-Category=FileManager
+X-XFCE-CommandsWithParameter=$escaped_launcher "%s"
+Icon=system-file-manager
+Name=FLASH Windows 10 File Explorer
+X-XFCE-Commands=$escaped_launcher
+EOF
+  chmod 0644 "$staged"
+  mv -f -- "$staged" "$helper_file" || {
+    rm -f -- "$staged"
+    warn "Could not install the Xfce preferred File Manager helper."
+    return 0
+  }
+
+  staged="$(mktemp "$(dirname "$helpers_rc")/.helpers.rc.flash.XXXXXX")" || {
+    warn "Could not stage Xfce preferred application settings."
+    return 0
+  }
+  if [[ -f "$helpers_rc" ]]; then
+    awk '
+      BEGIN { written=0 }
+      /^FileManager=/ {
+        if (!written) print "FileManager=custom-FileManager"
+        written=1
+        next
+      }
+      { print }
+      END {
+        if (!written) print "FileManager=custom-FileManager"
+      }
+    ' "$helpers_rc" > "$staged" || {
+      rm -f -- "$staged"
+      warn "Could not update the Xfce preferred File Manager setting."
+      return 0
+    }
+  else
+    printf '%s\n' 'FileManager=custom-FileManager' > "$staged"
+  fi
+  chmod 0644 "$staged"
+  mv -f -- "$staged" "$helpers_rc" || {
+    rm -f -- "$staged"
+    warn "Could not activate the FLASH Xfce File Manager helper."
+    return 0
+  }
+  info "Xfce exo-open now uses FLASH File Explorer as its preferred File Manager."
+}
+
+install_windows10_shell_apps() {
+  local apps_dir="$WINDOWS10_APPS_DIR"
+  local bin_dir="$HOME/.local/bin"
+  local applications="$HOME/.local/share/applications"
+  local temporary filename marker target wrapper command escaped_command desktop_id
+  local directory entry staged icon categories mime extra_args
+  local -a app_files=(
+    "flash_explorer.py|FLASH_WINDOWS10_EXPLORER_V1"
+    "flash_task_manager.py|FLASH_WINDOWS10_TASK_MANAGER_V1"
+    "flash_winver.py|FLASH_WINDOWS10_WINVER_V1"
+    "flash_dwm.py|FLASH_WINDOWS10_DWM_CONTROL_V1"
+    "flash_media_player.py|FLASH_WINDOWS10_MEDIA_PLAYER_V1"
+    "flash_photo_viewer.py|FLASH_WINDOWS10_PHOTO_VIEWER_V1"
+  )
+
+  command -v python3 >/dev/null 2>&1 || {
+    warn "python3 is unavailable; FLASH Windows 10 shell applications were not installed."
+    return 0
+  }
+  if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+    warn "curl or wget is unavailable; FLASH Windows 10 shell application sources could not be downloaded."
+    return 0
+  fi
+  for directory in "$HOME/.local" "$HOME/.local/lib" "$HOME/.local/share" "$apps_dir" "$bin_dir" "$applications"; do
+    [[ ! -L "$directory" ]] || {
+      warn "Refusing to install shell applications through a symbolic-link directory: $directory"
+      return 0
+    }
+  done
+  install -d -m 0755 "$apps_dir" "$bin_dir" "$applications"
+  temporary="$(mktemp -d "${TMPDIR:-/tmp}/flash-windows10-apps.XXXXXX")" || {
+    warn "Could not create a temporary shell-app download directory."
+    return 0
+  }
+
+  for entry in "${app_files[@]}"; do
+    filename="${entry%%|*}"
+    marker="${entry#*|}"
+    target="$apps_dir/$filename"
+    if [[ -L "$target" ]] ||
+       { [[ -e "$target" ]] && ! grep -Fq "$marker" "$target" 2>/dev/null; }; then
+      warn "Refusing to replace an unowned shell application: $target"
+      continue
+    fi
+    if [[ "${FLASH_WINDOWS10_UPDATE_APPS:-0}" != "1" ]] &&
+       [[ -f "$target" ]] && grep -Fq "$marker" "$target" 2>/dev/null; then
+      continue
+    fi
+
+    if command -v curl >/dev/null 2>&1; then
+      curl --fail --location --silent --show-error --retry 3 \
+        --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 \
+        -H 'Cache-Control: no-cache' "$WINDOWS10_APPS_BASE_URL/$filename" \
+        -o "$temporary/$filename" || {
+          warn "Could not download $filename; other shell applications will still be processed."
+          continue
+        }
+    else
+      wget --https-only --tries=3 --timeout=45 \
+        -O "$temporary/$filename" "$WINDOWS10_APPS_BASE_URL/$filename" || {
+          warn "Could not download $filename; other shell applications will still be processed."
+          continue
+        }
+    fi
+
+    if ! grep -Fq "$marker" "$temporary/$filename" ||
+       ! python3 -m py_compile "$temporary/$filename"; then
+      warn "Shell application identity or Python syntax validation failed: $filename"
+      continue
+    fi
+
+    local staged="$target.flash-new.$$"
+    [[ ! -e "$staged" && ! -L "$staged" ]] || {
+      warn "Refusing to overwrite an existing staging path: $staged"
+      continue
+    }
+    install -m 0644 "$temporary/$filename" "$staged" || {
+      warn "Could not stage $filename."
+      rm -f -- "$staged"
+      continue
+    }
+    mv -f -- "$staged" "$target" || {
+      warn "Could not atomically install $filename."
+      rm -f -- "$staged"
+      continue
+    }
+  done
+  rm -rf -- "$temporary"
+
+  write_wrapper() {
+    local command_name="$1" script_name="$2" path
+    path="$bin_dir/$command_name"
+    if [[ -L "$path" ]] ||
+       { [[ -e "$path" ]] && ! grep -Fq '# FLASH_WINDOWS10_APP_LAUNCHER_V1' "$path" 2>/dev/null; }; then
+      warn "Refusing to replace an unowned launcher: $path"
+      return 1
+    fi
+    if [[ ! -f "$apps_dir/$script_name" ]] ||
+       ! grep -Fq "FLASH_WINDOWS10_" "$apps_dir/$script_name" 2>/dev/null; then
+      warn "Cannot create $command_name: its FLASH application source is missing."
+      return 1
+    fi
+    local staged="$path.flash-new.$$"
+    [[ ! -e "$staged" && ! -L "$staged" ]] || {
+      warn "Refusing to overwrite an existing launcher staging path: $staged"
+      return 1
+    }
+    cat > "$staged" <<EOF
+#!/usr/bin/env bash
+# FLASH_WINDOWS10_APP_LAUNCHER_V1
+set -Eeuo pipefail
+app="$apps_dir/$script_name"
+[[ -r "\$app" ]] || { printf 'FLASH application not installed: %s\\n' "\$app" >&2; exit 127; }
+exec /usr/bin/python3 "\$app" "\$@"
+EOF
+    chmod 0755 "$staged"
+    mv -f -- "$staged" "$path"
+  }
+
+  write_wrapper flash-explorer flash_explorer.py || true
+  write_wrapper flash-task-manager flash_task_manager.py || true
+  write_wrapper winver flash_winver.py || true
+  write_wrapper flash-dwm flash_dwm.py || true
+  write_wrapper flash-media-player flash_media_player.py || true
+  write_wrapper flash-photo-viewer flash_photo_viewer.py || true
+
+  write_desktop_entry() {
+    local desktop_id="$1" name="$2" comment="$3" command_name="$4"
+    local icon_name="$5" category_list="$6" mime_types="$7" field_codes="$8"
+    local desktop_path="$applications/$desktop_id"
+    local launcher="$bin_dir/$command_name"
+    if [[ ! -x "$launcher" ]]; then
+      warn "Cannot register $name: its FLASH launcher is unavailable."
+      return 1
+    fi
+    if [[ -L "$desktop_path" ]]; then
+      warn "Refusing to replace a symbolic-link desktop entry: $desktop_path"
+      return 1
+    fi
+    if [[ -e "$desktop_path" ]] && ! grep -Fq 'FLASH_WINDOWS10_SHELL_APP_V1' "$desktop_path" 2>/dev/null; then
+      case "$desktop_id" in
+        flash-windows10-file-manager.desktop)
+          grep -Fqx 'Name=File Explorer' "$desktop_path" &&
+            grep -Fqx 'Icon=system-file-manager' "$desktop_path" || {
+              warn "Refusing to replace an unowned desktop entry: $desktop_path"
+              return 1
+            }
+          ;;
+        flash-windows10-task-manager.desktop)
+          grep -Fqx 'Name=Task Manager' "$desktop_path" &&
+            grep -Fqx 'Icon=utilities-system-monitor' "$desktop_path" || {
+              warn "Refusing to replace an unowned desktop entry: $desktop_path"
+              return 1
+            }
+          ;;
+        *)
+          warn "Refusing to replace an unowned desktop entry: $desktop_path"
+          return 1
+          ;;
+      esac
+    fi
+    escaped_command="$(desktop_exec_escape "$launcher")"
+    local staged="$desktop_path.flash-new.$$"
+    [[ ! -e "$staged" && ! -L "$staged" ]] || {
+      warn "Refusing to overwrite an existing desktop-entry staging path: $staged"
+      return 1
+    }
+    cat > "$staged" <<EOF
+[Desktop Entry]
+# FLASH_WINDOWS10_SHELL_APP_V1
+Type=Application
+Name=$name
+Comment=$comment
+Exec=$escaped_command $field_codes
+Icon=$icon_name
+Terminal=false
+StartupNotify=true
+Categories=$category_list
+MimeType=$mime_types
+EOF
+    chmod 0644 "$staged"
+    mv -f -- "$staged" "$desktop_path"
+  }
+
+  write_desktop_entry flash-windows10-file-manager.desktop \
+    "File Explorer" "Windows 10-style file and folder manager" \
+    flash-explorer system-file-manager "System;FileTools;" \
+    "inode/directory;" "%F" || true
+  write_desktop_entry flash-windows10-task-manager.desktop \
+    "Task Manager" "Processes, performance, startup and services" \
+    flash-task-manager utilities-system-monitor "System;Monitor;" \
+    "" "" || true
+  write_desktop_entry flash-windows10-winver.desktop \
+    "About Windows" "Windows 10-style system information" \
+    winver computer "System;" "" "" || true
+  write_desktop_entry flash-windows10-dwm.desktop \
+    "Desktop Window Manager" "Windows 10 window composition and effects" \
+    flash-dwm preferences-system "Settings;System;" \
+    "" "" || true
+  write_desktop_entry flash-windows10-media-player.desktop \
+    "Windows Media Player" "FLASH Windows 10 audio and video player" \
+    flash-media-player applications-multimedia "AudioVideo;Player;" \
+    "video/mp4;video/x-matroska;video/x-msvideo;video/quicktime;video/webm;audio/mpeg;audio/mp4;audio/flac;audio/wav;audio/ogg;audio/x-opus+ogg;" "%F" || true
+  write_desktop_entry flash-windows10-photo-viewer.desktop \
+    "Photos" "FLASH Windows 10 picture viewer" \
+    flash-photo-viewer applications-graphics "Graphics;Viewer;" \
+    "image/jpeg;image/png;image/gif;image/bmp;image/webp;image/tiff;image/svg+xml;" "%F" || true
+
+  write_windows10_exo_file_manager_helper
+  if command -v xdg-mime >/dev/null 2>&1; then
+    xdg-mime default flash-windows10-file-manager.desktop inode/directory ||
+      warn "Could not register FLASH File Explorer as the directory default."
+    xdg-mime default flash-windows10-media-player.desktop \
+      video/mp4 video/x-matroska video/x-msvideo video/quicktime video/webm \
+      audio/mpeg audio/mp4 audio/flac audio/wav audio/ogg audio/x-opus+ogg ||
+      warn "Could not register every audio/video MIME type to FLASH Media Player."
+    xdg-mime default flash-windows10-photo-viewer.desktop \
+      image/jpeg image/png image/gif image/bmp image/webp image/tiff image/svg+xml ||
+      warn "Could not register every picture MIME type to FLASH Photos."
+  fi
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$applications" >/dev/null 2>&1 ||
+      warn "Could not refresh the per-user desktop application database."
+  fi
+  xfconf_set xfce4-keyboard-shortcuts \
+    '/commands/custom/<Primary><Shift>Escape' "$bin_dir/flash-task-manager" string ||
+    warn "Could not bind Ctrl+Shift+Esc to FLASH Task Manager."
+  info "Installed FLASH Explorer, Task Manager, winver, DWM controls, Windows Media Player, and Photos as user applications."
+}
+
 write_windows10_xfce_launchers() {
   local applications="$HOME/.local/share/applications"
-  local file_manager_cmd task_manager_cmd task_manager_exec terminal_cmd
-  install -d -m 0700 "$applications"
-
-  file_manager_cmd="$(command -v thunar || command -v xdg-open || true)"
-  if [[ -n "$file_manager_cmd" ]]; then
-    cat > "$applications/flash-windows10-file-manager.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=File Explorer
-Comment=Open files and folders
-Exec=$file_manager_cmd %U
-Icon=system-file-manager
-Terminal=false
-StartupNotify=true
-Categories=System;FileTools;
-EOF
-    chmod 0644 "$applications/flash-windows10-file-manager.desktop"
-  else
-    warn "No file-manager was found; the File Explorer desktop application entry was skipped."
-  fi
-
-  task_manager_cmd="$(command -v xfce4-taskmanager || command -v gnome-system-monitor || command -v mate-system-monitor || true)"
-  if [[ -n "$task_manager_cmd" ]]; then
-    task_manager_exec="$task_manager_cmd"
-  else
-    terminal_cmd="$(command -v xfce4-terminal || command -v x-terminal-emulator || command -v xterm || true)"
-    if [[ -n "$terminal_cmd" ]] && command -v htop >/dev/null 2>&1; then
-      task_manager_exec="$terminal_cmd -e $(command -v htop)"
-    elif [[ -n "$terminal_cmd" ]] && command -v top >/dev/null 2>&1; then
-      task_manager_exec="$terminal_cmd -e $(command -v top)"
-    else
-      task_manager_exec=""
-      warn "No graphical task manager or terminal process viewer was found; the Task Manager desktop entry was skipped."
-    fi
-  fi
-  if [[ -n "$task_manager_exec" ]]; then
-    cat > "$applications/flash-windows10-task-manager.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Task Manager
-Comment=Inspect and manage running processes
-Exec=$task_manager_exec
-Icon=utilities-system-monitor
-Terminal=false
-StartupNotify=true
-Categories=System;Monitor;
-EOF
-    chmod 0644 "$applications/flash-windows10-task-manager.desktop"
-    xfconf_set xfce4-keyboard-shortcuts '/commands/custom/<Primary><Shift>Escape' "$task_manager_exec" string ||
-      warn "Could not bind Ctrl+Shift+Esc to Task Manager."
-  fi
+  local terminal_cmd
+  install_windows10_shell_apps
+  install -d -m 0755 "$applications"
 
   terminal_cmd="$(command -v xfce4-terminal || command -v x-terminal-emulator || true)"
   if [[ -n "$terminal_cmd" ]]; then
@@ -3041,6 +4077,7 @@ apply_theme() {
   create_backup
   choose_fonts
   write_windows10_icon_theme
+  write_windows10_sound_theme
   write_windows10_cursor_theme
   write_gtk3_css
   write_gtk4_css
@@ -3052,7 +4089,7 @@ apply_theme() {
   write_windows10_light_oled_shell
   apply_motion_profile
 
-  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, square-corner controls and classic blue accents."
+  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, native Explorer/Task Manager/Photos/Media Player/winver apps, square-corner controls and classic blue accents."
   info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: Windows 10 GTK/Qt styling, native window manager, Explorer-equivalent file manager, icons, pointer, wallpaper and terminal/editor colors; Xfce panel layout/order are preserved and existing menu-owned settings are managed."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
@@ -3200,6 +4237,10 @@ status() {
     printf '  Windows 10 wallpaper: %s\n' "$( [[ -n "$current_wallpaper" ]] && echo present || echo missing )"
     printf '  Windows 10 4K Hero JPEG: %s\n' "$( jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE" && echo verified || echo fallback-or-missing )"
     printf '  Windows 10 icon theme: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/index.theme" ]] && echo present || echo missing )"
+    printf '  Windows 10 icon base: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/.flash-we10x-source" ]] && echo full-GPL-theme || echo FLASH-SVG-fallback )"
+    printf '  Windows 10 imported sounds: %s\n' "$(find "$WINDOWS10_SOUND_THEME_DIR/stereo" -maxdepth 1 -type f -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') WAV event aliases"
+    printf '  Windows 10 startup sound: %s\n' "$( [[ -f "$WINDOWS10_STARTUP_SOUND_AUTOSTART" ]] && echo enabled || echo not-configured )"
+    printf '  Thunar navigation sound module: %s\n' "$( [[ -f "$THUNAR_SOUND_MODULE" ]] && echo installed || echo unavailable )"
     printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
     if [[ "$(detect_desktop)" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
       printf '  Existing Xfce panel: geometry and item order preserved; existing menu button settings are managed\n'
