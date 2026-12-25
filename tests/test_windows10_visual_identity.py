@@ -247,7 +247,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
 
 
     def test_start_logo_is_the_four_pane_windows_mark(self):
-        start = self.source.index('    start)\\n')
+        start = self.source.index('    start)\n')
         end = self.source.index('    ;;', start)
         artwork = self.source[start:end]
         for pane in ("M5 10 29 6v23H5z", "M35 5 59 1v28H35z",
