@@ -65,7 +65,7 @@ curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
 bash /tmp/install-flash-ventoy-kali.sh install
 ```
 
-The installer fetches the latest stable release, verifies its published SHA-256 digest, and updates a versioned installation under `/opt/flash-ventoy`. It does not write to a USB drive; selecting and confirming a target USB remains a separate action in Ventoy. See [the guide](docs/FLASH-VENTOY-KALI.md).
+The installer fetches the latest stable release, verifies its published SHA-256 digest, and updates a versioned installation under `/opt/flash-ventoy`. It detects FLASH root-default terminals and creates shortcuts for the originating desktop user. It does not write to a USB drive; selecting and confirming a target USB remains a separate action in Ventoy. See [the guide](docs/FLASH-VENTOY-KALI.md).
 
 The repository is actively evolving. This README describes functionality that is present in the repository today.
 
