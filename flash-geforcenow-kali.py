@@ -45,11 +45,11 @@ QOS_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/m
 QOS_UNINSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-qos-scheduler-uninstall.sh"
 QOS_INSTALLER_MARKER = "FLASH_QOS_SCHEDULER_INSTALLER_V1"
 QOS_UNINSTALLER_MARKER = "FLASH_QOS_SCHEDULER_UNINSTALLER_V1"
-CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-geforce-now-controller-bridge.sh"
-CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh"
+CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-gfn-gamepad-kernel.sh"
+CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-gfn-gamepad-kernel.sh"
 CONTROLLER_BRIDGE_INFO = (
-    "[FLASH][INFO] Optional controller compatibility bridge is bundled but not enabled; "
-    "use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
+    "[FLASH][INFO] FLASH kernel gamepad driver is not loaded. Install it to expose "
+    "Xbox 360, DualShock 4 and DualSense devices as a browser-compatible Xbox gamepad."
 )
 CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
 
@@ -365,17 +365,23 @@ def format_ultimate_features() -> str:
 
 
 def controller_bridge_install_command(uninstall: bool = False) -> str:
+    """Return the one-command root installer/remover for the kernel gamepad driver."""
     suffix = " --uninstall" if uninstall else ""
     return (
         "curl -fsSL --retry 3 "
         + CONTROLLER_BRIDGE_INSTALLER_URL
-        + " | bash -s --"
+        + " | sudo bash -s --"
         + suffix
     )
 
 
 def controller_bridge_startup_message() -> str:
-    """Report the actual bridge state; retain the requested install hint when inactive."""
+    """Report kernel gamepad module state; identify a legacy service if still active."""
+    if Path("/sys/module/flash_gfn_gamepad").is_dir():
+        devices = list(Path("/sys/class/input").glob("input*/device/flash_gfn/profile"))
+        return (
+            f"[FLASH][OK] Kernel gamepad driver is loaded; {len(devices)} normalized controller profile(s) are attached."
+        )
     systemctl = shutil.which("systemctl")
     if systemctl:
         try:
@@ -384,10 +390,15 @@ def controller_bridge_startup_message() -> str:
                 timeout=5,
             )
             if status.returncode == 0 and status.stdout.strip() == "active":
-                return "[FLASH][INFO] Controller compatibility bridge is installed and active."
+                return (
+                    "[FLASH][WARN] Legacy userspace controller bridge is active. "
+                    "The next FLASH update replaces it with the kernel gamepad driver."
+                )
         except (OSError, subprocess.SubprocessError):
             pass
     return CONTROLLER_BRIDGE_INFO
+
+
 
 
 def run_qos_installer(uninstall: bool = False) -> str:
@@ -1251,7 +1262,7 @@ class FlashApp:
             ("Gamepad tester", self._launch_gamepad_test),
             ("Ultimate streaming profiles", self._show_ultimate_profiles),
             ("Linux Ultimate feature matrix", lambda: self._write(format_ultimate_features())),
-            ("Controller bridge setup", self._show_controller_bridge_instructions),
+            ("Kernel gamepad driver / per-controller keybinds", self._show_controller_bridge_instructions),
             ("Install adaptive CAKE QoS", lambda: self._background(run_qos_installer, "QoS install")),
             ("QoS scheduler status", lambda: self._background(qos_scheduler_status, "QoS status")),
             ("Remove / restore QoS", self._remove_qos_with_confirmation),
@@ -1331,9 +1342,11 @@ class FlashApp:
             self._background(lambda: run_qos_installer(uninstall=True), "QoS restore/removal")
 
     def _show_controller_bridge_instructions(self) -> None:
-        self._write("Controller bridge is optional. Run this command from a terminal to install the root-scoped evdev/uinput service:")
+        self._write("FLASH kernel gamepad input driver. It attaches to Linux input-core devices and exposes each Xbox 360 / DualShock 4 / DualSense as a normalized Xbox 360-compatible virtual input device.")
+        self._write("Install / upgrade the DKMS module (root required):")
         self._write(controller_bridge_install_command())
-        self._write("The service exclusively grabs joystick-class devices and forwards them as virtual Xbox-compatible controllers. Remove it with:")
+        self._write("Per-device settings are exposed at /sys/class/input/inputN/device/flash_gfn/{profile,deadzone,invert_axes,button_map}.")
+        self._write("Remove the kernel module and its managed rules with:")
         self._write(controller_bridge_install_command(uninstall=True))
 
     def _launch_gamepad_test(self) -> None:
@@ -1368,8 +1381,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
     parser.add_argument("--gamepad-test", action="store_true", help="open the browser Gamepad API tester")
-    parser.add_argument("--install-controller-bridge", action="store_true", help="install the optional evdev/uinput bridge (run from a terminal)")
-    parser.add_argument("--remove-controller-bridge", action="store_true", help="disable and remove the optional evdev/uinput bridge")
+    parser.add_argument("--install-controller-bridge", action="store_true", help="install/upgrade the FLASH kernel gamepad input driver with DKMS")
+    parser.add_argument("--remove-controller-bridge", action="store_true", help="unload and remove the FLASH kernel gamepad input driver")
     parser.add_argument("--ultimate-profile", choices=tuple(ULTIMATE_STREAMING_PROFILES), help="print a bandwidth/eligibility preflight for an Ultimate streaming target")
     parser.add_argument("--ultimate-features", action="store_true", help="print the NVIDIA native Linux Ultimate feature and compatibility matrix")
     parser.add_argument("--install-qos-scheduler", action="store_true", help="install the optional FLASH adaptive CAKE/fq_codel system service")
@@ -1412,7 +1425,7 @@ def main(argv: list[str] | None = None) -> int:
             installer = Path(__file__).resolve().with_name(CONTROLLER_BRIDGE_INSTALLER_NAME)
             if not installer.is_file():
                 raise RuntimeError(
-                    f"Controller bridge installer is missing: {installer}. "
+                    f"Kernel gamepad driver installer is missing: {installer}. "
                     f"Run: {controller_bridge_install_command()}"
                 )
             command = ["bash", str(installer)]
@@ -1420,8 +1433,8 @@ def main(argv: list[str] | None = None) -> int:
                 command.append("--uninstall")
             completed = subprocess.run(command, check=False)
             if completed.returncode != 0:
-                raise RuntimeError(f"Controller bridge installer exited with status {completed.returncode}.")
-            print("Controller bridge operation completed.")
+                raise RuntimeError(f"Kernel gamepad driver installer exited with status {completed.returncode}.")
+            print("Kernel gamepad driver operation completed.")
         if args.ultimate_features:
             print(format_ultimate_features())
         if args.ultimate_profile:
