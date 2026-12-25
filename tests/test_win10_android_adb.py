@@ -64,7 +64,7 @@ class Win10AndroidAdbTests(unittest.TestCase):
         self.assertIn("'cmd', 'package', 'set-home-activity'", self.script)
         self.assertIn("function Get-PackageHomeActivity", self.script)
         self.assertIn("Get-PackageHomeActivity -Package", self.script)
-        self.assertIn("'HOME',", self.script)
+        self.assertIn("android.intent.category.HOME", self.script)
         self.assertIn("WALLPAPER_APPLIED_HOME_AND_LOCK", self.script)
         self.assertNotIn("com.ss.squarehome2", self.script)
 
