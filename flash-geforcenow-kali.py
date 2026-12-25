@@ -479,6 +479,15 @@ def controller_kernel_sync_status(
             name for name in ("evdev", "joydev")
             if not isinstance(modules, dict) or modules.get(name) == "unavailable"
         ]
+        # UHID is optional when the native FLASH input-core driver is loaded.
+        # Without that native route, report an unavailable UHID module even if
+        # a stale /dev/uhid node happens to exist.
+        if (
+            not kernel_driver_loaded
+            and isinstance(modules, dict)
+            and modules.get("uhid") == "unavailable"
+        ):
+            missing.append("uhid")
         handlers = report.get("input_handlers", {})
         absent_handlers = [
             name for name in ("evdev", "joydev")
