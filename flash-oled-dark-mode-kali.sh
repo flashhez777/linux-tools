@@ -6221,23 +6221,32 @@ status() {
 }
 
 install_self() {
-  local source="${BASH_SOURCE[0]}" source_real install_real
-  if [[ -f "$source" ]]; then
-    source_real="$(readlink -f "$source")"
-    install_real="$(readlink -m "$INSTALL_PATH")"
-    if [[ "$source_real" == "$install_real" ]]; then
-      chmod 0755 "$INSTALL_PATH" || warn "Could not refresh executable permissions on $INSTALL_PATH."
-      info "Installed command is already running from its target path: $INSTALL_PATH"
-      return 0
-    fi
-    install -d -m 0755 "$(dirname "$INSTALL_PATH")"
-    install -m 0755 "$source_real" "$INSTALL_PATH"
-    info "Installed command: $INSTALL_PATH"
-  else
-    warn "Could not locate the downloaded script to install a local copy. The theme is applied; rerun from a saved file to install the command."
+  local source="\${BASH_SOURCE[0]}" source_real install_real
+  if [[ ! -f "$source" ]]; then
+    warn "Could not locate the downloaded profile source; the appearance was applied but the CLI was not refreshed."
+    return 0
   fi
-}
+  source_real="$(readlink -f "$source")"
+  install_real="$(readlink -m "$INSTALL_PATH")"
+  if [[ "$source_real" == "$install_real" ]]; then
+    chmod 0755 "$INSTALL_PATH" || warn "Could not refresh executable permissions on $INSTALL_PATH."
+    info "Installed command is already running from its target path: $INSTALL_PATH"
+    return 0
+  fi
 
+  [[ ! -L "$INSTALL_PATH" ]] || die "Refusing to overwrite a symbolic-link profile path: $INSTALL_PATH"
+  if [[ -e "$INSTALL_PATH" ]] &&
+     ! grep -Fq '# FLASH_ARCH_KALI_MINT_OLED_V1' "$INSTALL_PATH" 2>/dev/null &&
+     ! grep -Fq '# FLASH_OLED_DARK_MODE_KALI_V1' "$INSTALL_PATH" 2>/dev/null; then
+    die "Refusing to replace a file not owned by FLASH: $INSTALL_PATH"
+  fi
+  install -d -m 0755 "$(dirname "$INSTALL_PATH")"
+  local staged="$INSTALL_PATH.flash-new.$$"
+  [[ ! -e "$staged" && ! -L "$staged" ]] || die "Profile staging path already exists: $staged"
+  install -m 0755 "$source_real" "$staged" || die "Could not stage the updated profile."
+  mv -f -- "$staged" "$INSTALL_PATH" || die "Could not atomically install the updated profile."
+  info "Installed command: $INSTALL_PATH"
+}
 main() {
   local command="${1:-install}" performance_requested=0 action
   case "$command" in
@@ -6277,7 +6286,7 @@ main() {
       check_os
       if [[ "$command" == "install" && -f "$MANIFEST" ]]; then
         # Extend (never replace) the user's first-run snapshot before upgrading.
-        # Installation keeps the active white/blue profile in place; rollback is
+        # Installation keeps the current Kali OLED profile in place; rollback is
         # available only through the explicit restore/repair commands.
         extend_file_backup_manifest
         info "Existing first-run backup preserved; installation will not restore or reset user settings."
@@ -6325,7 +6334,15 @@ main() {
         warn "No FLASH backup exists; no theme files needed restoration."
       fi
       remove_autostart
-      rm -f -- "$INSTALL_PATH"
+      if [[ -L "$INSTALL_PATH" ]]; then
+        warn "Preserving symbolic-link profile path: $INSTALL_PATH"
+      elif [[ -f "$INSTALL_PATH" ]] &&
+           { grep -Fq '# FLASH_ARCH_KALI_MINT_OLED_V1' "$INSTALL_PATH" ||
+             grep -Fq '# FLASH_OLED_DARK_MODE_KALI_V1' "$INSTALL_PATH"; }; then
+        rm -f -- "$INSTALL_PATH"
+      elif [[ -e "$INSTALL_PATH" ]]; then
+        warn "Preserving a profile path not owned by FLASH: $INSTALL_PATH"
+      fi
       info "FLASH Arch × Kali × Mint OLED appearance uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
       ;;
     *)
