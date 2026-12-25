@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 APP_NAME='FLASH Elliot Desktop Widgets'
-APP_VERSION='3.3.0'
+APP_VERSION='3.4.0'
 REPOSITORY='https://raw.githubusercontent.com/flashhez777/linux-tools/main'
 DATA_SHA256='893aa13e040bde27048e2c647c207f603ee5d34c770b121005ef37b867f6509b'
 CHAT_SHA256='ad9a5cbe6963e6cd50b9362ed4c4a7190e115c7cd3b84fa207c902a2d65936a3'
@@ -51,6 +51,8 @@ CACHE_UNIT="$SYSTEMD_USER_DIR/$CACHE_SERVICE_NAME"
 CHAT_AUTOSTART_FILE="$AUTOSTART_DIR/flash-elliot-mini-chat.desktop"
 XFCE_SHORTCUT_PROPERTY="/commands/custom/<Primary><Alt>space"
 INSTALLED_CLI="$BIN_DIR/flash-elliot-desktop-widgets"
+APT_STATE_DIR='/var/lib/flash-elliot-desktop-widgets'
+APT_MANIFEST="$APT_STATE_DIR/apt-installed-by-flash.txt"
 FLASH_WIDGETS_STAGE=''
 
 cleanup_stage() { [[ -z "$FLASH_WIDGETS_STAGE" ]] || rm -rf -- "$FLASH_WIDGETS_STAGE"; }
@@ -115,6 +117,7 @@ Usage:
   ~/.local/bin/flash-elliot-desktop-widgets start|stop|restart|status
   ~/.local/bin/flash-elliot-desktop-widgets uninstall [--purge]
   ~/.local/bin/flash-elliot-desktop-widgets uninstall --all-users --purge
+  ~/.local/bin/flash-elliot-desktop-widgets uninstall --all-users --purge --purge-apt
   ~/.local/bin/flash-elliot-mini-chat
 
 One compact panel — Windows 10-style Performance view:
@@ -141,8 +144,11 @@ legacy panels are moved to disabled backup files rather than deleted.
 ChatGPT sign-in uses an upstream SDK licensed for noncommercial use only.
 Use uninstall --purge to remove this account's configuration, cache and saved
 keyring credentials. Use uninstall --all-users --purge to remove FLASH Elliot
-widgets from every eligible local login account. This leaves shared APT
-packages, unrelated Conky configs, user groups and other desktop settings alone.
+widgets from every eligible local login account and purge only APT packages
+recorded in FLASH's root-owned install ledger. Use --purge-apt with that
+all-user command to opt in to purging known direct dependencies from legacy
+pre-3.4 installs. The system Python runtime is always preserved; apt autoremove
+is never run. Unrelated Conky configs, user groups and desktop settings remain.
 USAGE
 }
 
@@ -163,6 +169,49 @@ is_supported_system() {
      "$identity" == *'ID_LIKE=debian'* || "$identity" == *'ID_LIKE=ubuntu'* ]] ||
     fail 'This installer supports Kali Linux and Debian/Ubuntu-family systems.'
 }
+apt_installed_package_list() {
+  command -v dpkg-query >/dev/null 2>&1 || return 1
+  dpkg-query -W -f='\u0024{Package}\t\u0024{db:Status-Status}\n' 2>/dev/null |
+    awk -F '\t' '\u0024'\u00242 == "installed" { print \u0024'\u00241 }' |
+    LC_ALL=C sort -u
+}
+
+ensure_apt_state_directory() {
+  command -v sudo >/dev/null 2>&1 || fail 'sudo is required to maintain FLASH APT package ownership.'
+  sudo install -d -o root -g root -m 0755 "$APT_STATE_DIR" ||
+    fail "Could not create the root-owned APT ownership directory: $APT_STATE_DIR"
+  sudo test ! -L "$APT_STATE_DIR" ||
+    fail "Refusing to use a symlinked APT ownership directory: $APT_STATE_DIR"
+  sudo test ! -L "$APT_MANIFEST" ||
+    fail "Refusing to use a symlinked APT ownership manifest: $APT_MANIFEST"
+}
+
+record_apt_package_delta() {
+  local package
+  (( $# > 0 )) || return 0
+  ensure_apt_state_directory
+  for package in "$@"; do
+    [[ "$package" =~ ^[a-z0-9][a-z0-9+.-]*$ ]] ||
+      fail "Invalid package name in APT ownership delta: $package"
+  done
+  if sudo test -e "$APT_MANIFEST"; then
+    sudo test -f "$APT_MANIFEST" && sudo test ! -L "$APT_MANIFEST" ||
+      fail "APT ownership manifest is not a regular file: $APT_MANIFEST"
+    printf '%s\n' "$@" | sudo tee -a "$APT_MANIFEST" >/dev/null ||
+      fail 'Could not append the FLASH APT ownership manifest.'
+    sudo sort -u "$APT_MANIFEST" -o "$APT_MANIFEST"
+    sudo chown root:root "$APT_MANIFEST"
+    sudo chmod 0600 "$APT_MANIFEST"
+  else
+    local temporary
+    temporary="$(mktemp)"
+    printf '%s\n' "$@" | LC_ALL=C sort -u > "$temporary"
+    sudo install -o root -g root -m 0600 "$temporary" "$APT_MANIFEST" ||
+      fail 'Could not create the FLASH APT ownership manifest.'
+    rm -f -- "$temporary"
+  fi
+}
+
 apt_try_optional_install() {
   local label="$1" output status
   shift
@@ -183,12 +232,14 @@ apt_try_optional_install() {
 }
 
 install_dependencies() {
-  local node_major=0
+  local node_major=0 apt_snapshot_taken=0
   local -a required_packages=() gui_packages=() keyring_packages=()
+  local -a apt_packages_before=() apt_packages_after=() apt_packages_delta=()
   command -v conky >/dev/null 2>&1 || required_packages+=(conky-all)
   command -v python3 >/dev/null 2>&1 || required_packages+=(python3)
   if ! python3 -c 'import tkinter' >/dev/null 2>&1; then gui_packages+=(python3-tk); fi
   command -v secret-tool >/dev/null 2>&1 || keyring_packages+=(libsecret-tools gnome-keyring)
+
   if (( ${#required_packages[@]} + ${#gui_packages[@]} + ${#keyring_packages[@]} == 0 )); then
     log 'Required Conky/Python dependencies are already present.'
   else
@@ -204,6 +255,12 @@ install_dependencies() {
         keyring_packages=()
       }
       if command -v sudo >/dev/null 2>&1; then
+        if (( ${#required_packages[@]} + ${#gui_packages[@]} + ${#keyring_packages[@]} > 0 )); then
+          command -v dpkg-query >/dev/null 2>&1 || fail 'dpkg-query is required to record package ownership safely.'
+          ensure_apt_state_directory
+          mapfile -t apt_packages_before < <(apt_installed_package_list)
+          apt_snapshot_taken=1
+        fi
         log 'Refreshing APT metadata before installing missing dependencies...'
         if sudo env DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' update; then
           :
@@ -229,6 +286,21 @@ install_dependencies() {
       fi
     fi
   fi
+
+  if (( apt_snapshot_taken )); then
+    mapfile -t apt_packages_after < <(apt_installed_package_list)
+    mapfile -t apt_packages_delta < <(
+      comm -13 \
+        <(printf '%s\n' "${apt_packages_before[@]}" | sed '/^$/d') \
+        <(printf '%s\n' "${apt_packages_after[@]}" | sed '/^$/d') |
+        sed '/^$/d'
+    )
+    if (( ${#apt_packages_delta[@]} > 0 )); then
+      record_apt_package_delta "${apt_packages_delta[@]}"
+      log "Recorded ${#apt_packages_delta[@]} newly installed APT package(s) for safe later cleanup."
+    fi
+  fi
+
   command -v conky >/dev/null 2>&1 || fail 'Conky is not installed.'
   command -v python3 >/dev/null 2>&1 || fail 'Python 3 is not installed.'
   python3 -c 'import tkinter' >/dev/null 2>&1 ||
@@ -245,7 +317,6 @@ install_dependencies() {
     warn 'Node.js unavailable; ChatGPT OAuth SDK will not be installed. Other mini-chat providers remain available.'
   fi
 }
-
 verify_download() {
   local file="$1" expected="$2" label="$3" actual
   actual="$(sha256sum "$file" | awk '{print $1}')"
@@ -912,7 +983,127 @@ remove_system_level_widget_artifacts() {
   command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload >/dev/null 2>&1 || true
 }
 
+apt_package_is_installed() {
+  local package="$1"
+  dpkg-query -W -f='\u0024{db:Status-Status}\n' "$package" 2>/dev/null |
+    grep -Fxq 'installed'
+}
+
+is_protected_system_python_package() {
+  local package="$1"
+  case "$package" in
+    python3|python3-minimal|python3-apt|libpython3-stdlib) return 0 ;;
+  esac
+  [[ "$package" =~ ^python3\.[0-9]+(-minimal|-stdlib)?$ ]] && return 0
+  [[ "$package" =~ ^libpython3\.[0-9]+(-minimal|-stdlib)?$ ]] && return 0
+  return 1
+}
+
+prune_apt_package_manifest() {
+  [[ -f "$APT_MANIFEST" && ! -L "$APT_MANIFEST" ]] || return 0
+  local temporary package
+  temporary="$(mktemp)"
+  while IFS= read -r package; do
+    [[ -n "$package" ]] || continue
+    if apt_package_is_installed "$package"; then printf '%s\n' "$package" >> "$temporary"; fi
+  done < "$APT_MANIFEST"
+  if [[ -s "$temporary" ]]; then
+    install -o root -g root -m 0600 "$temporary" "$APT_MANIFEST"
+  else
+    rm -f -- "$APT_MANIFEST"
+    rmdir -- "$APT_STATE_DIR" 2>/dev/null || true
+  fi
+  rm -f -- "$temporary"
+}
+
+purge_apt_dependencies() {
+  local purge_legacy="$1" package simulation status
+  local -A candidate_set=()
+  local -a candidates=() planned=()
+  [[ "$(id -u)" -eq 0 ]] || fail 'APT dependency cleanup must run with root privileges.'
+  command -v apt-get >/dev/null 2>&1 || { warn 'APT is unavailable; system package cleanup was skipped.'; return 0; }
+  command -v dpkg-query >/dev/null 2>&1 || { warn 'dpkg-query is unavailable; system package cleanup was skipped.'; return 0; }
+
+  if [[ -e "$APT_STATE_DIR" || -L "$APT_STATE_DIR" ]]; then
+    [[ -d "$APT_STATE_DIR" && ! -L "$APT_STATE_DIR" ]] ||
+      fail "Refusing to read a symlinked or invalid APT state directory: $APT_STATE_DIR"
+  fi
+  if [[ -e "$APT_MANIFEST" || -L "$APT_MANIFEST" ]]; then
+    [[ -f "$APT_MANIFEST" && ! -L "$APT_MANIFEST" ]] ||
+      fail "Refusing to read a symlinked or invalid APT ownership manifest: $APT_MANIFEST"
+    [[ "$(stat -c '%u' -- "$APT_MANIFEST" 2>/dev/null || true)" == 0 ]] ||
+      fail "APT ownership manifest is not root-owned: $APT_MANIFEST"
+    while IFS= read -r package; do
+      [[ -n "$package" ]] || continue
+      [[ "$package" =~ ^[a-z0-9][a-z0-9+.-]*$ ]] ||
+        fail "Invalid package name in APT ownership manifest: $package"
+      if is_protected_system_python_package "$package"; then
+        warn "Preserving system Python package recorded by FLASH: $package"
+      elif apt_package_is_installed "$package"; then
+        candidate_set["$package"]=1
+      fi
+    done < "$APT_MANIFEST"
+  fi
+
+  if [[ "$purge_legacy" == 1 ]]; then
+    # These direct package names are the complete known APT request set from
+    # pre-3.4 installers. They are considered only after explicit user opt-in.
+    for package in conky-all conky-std conky-cli conky python3-tk libsecret-tools gnome-keyring; do
+      if is_protected_system_python_package "$package"; then
+        warn "Preserving protected system package: $package"
+      elif apt_package_is_installed "$package"; then
+        candidate_set["$package"]=1
+      fi
+    done
+  elif [[ ! -f "$APT_MANIFEST" ]]; then
+    warn 'No FLASH APT ownership ledger exists (legacy install). Use --purge-apt to opt in to removing known legacy direct dependencies.'
+  fi
+
+  if (( ${#candidate_set[@]} == 0 )); then
+    log 'No installed, removable FLASH-owned APT packages were found.'
+    return 0
+  fi
+  mapfile -t candidates < <(printf '%s\n' "${!candidate_set[@]}" | LC_ALL=C sort -u)
+  simulation="$(mktemp)"
+  if ! LC_ALL=C apt-get -s -o 'DPkg::Lock::Timeout=300' purge --no-auto-remove "${candidates[@]}" > "$simulation" 2>&1; then
+    warn 'APT purge simulation failed; no packages were removed and the ownership ledger was retained.'
+    tail -n 24 "$simulation" >&2 || true
+    rm -f -- "$simulation"
+    return 0
+  fi
+  mapfile -t planned < <(
+    awk '$1 == "Remv" || $1 == "Purg" { package = $2; sub(/:.*/, "", package); print package }' "$simulation" |
+      LC_ALL=C sort -u
+  )
+  if (( ${#planned[@]} == 0 )); then
+    warn 'APT proposed no package removals; the ownership ledger was retained for review.'
+    rm -f -- "$simulation"
+    prune_apt_package_manifest
+    return 0
+  fi
+  for package in "${planned[@]}"; do
+    if [[ -z "${candidate_set[$package]+present}" ]]; then
+      warn "APT proposed removing untracked package '$package'; refusing the entire purge plan."
+      tail -n 24 "$simulation" >&2 || true
+      rm -f -- "$simulation"
+      return 0
+    fi
+  done
+  rm -f -- "$simulation"
+
+  log "Purging ${#planned[@]} verified FLASH-owned APT package(s) with root privileges..."
+  if DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' \
+      purge -y --no-auto-remove "${candidates[@]}"; then
+    log 'APT package purge completed without autoremove.'
+  else
+    status=$?
+    warn "APT package purge returned exit $status; remaining installed packages stay recorded for retry."
+  fi
+  prune_apt_package_manifest
+}
+
 uninstall_all_users() {
+  local purge_legacy_apt="${1:-0}"
   local username password uid gid gecos home shell user_count=0
   [[ "$(id -u)" -eq 0 ]] || fail 'The all-users cleanup helper must run as root.'
   [[ -r /etc/passwd ]] || fail 'Cannot enumerate local accounts (/etc/passwd is unreadable).'
@@ -929,19 +1120,24 @@ uninstall_all_users() {
   done < /etc/passwd
   remove_system_level_widget_artifacts
   log "All-user cleanup completed for $user_count local login account(s)."
-  log 'APT dependencies are left installed; shared Conky, Python and keyring packages are not removed.'
+  purge_apt_dependencies "$purge_legacy_apt"
+  log 'The system Python runtime is preserved; apt autoremove is never used.'
 }
 
 uninstall_widgets() {
-  local purge=0 all_users=0 source_path
+  local purge=0 all_users=0 purge_apt_legacy=0 source_path
   while (( $# > 0 )); do
     case "$1" in
       --purge) purge=1 ;;
       --all-users) all_users=1 ;;
-      *) fail 'Usage: uninstall [--purge] | uninstall --all-users --purge' ;;
+      --purge-apt) purge_apt_legacy=1 ;;
+      *) fail 'Usage: uninstall [--purge] | uninstall --all-users --purge [--purge-apt]' ;;
     esac
     shift
   done
+  if (( purge_apt_legacy )) && (( ! all_users || ! purge )); then
+    fail 'uninstall --purge-apt requires --all-users --purge.'
+  fi
   if (( all_users )); then
     (( purge )) || fail 'uninstall --all-users requires --purge because it removes every eligible local user profile.'
     if (( EUID != 0 )); then
@@ -949,10 +1145,14 @@ uninstall_widgets() {
       source_path="$(readlink -f -- "$0")"
       [[ -f "$source_path" ]] || fail 'Cannot locate installer source for privileged all-users cleanup.'
       sudo -v || fail 'Administrator authentication failed; no all-users cleanup was performed.'
-      sudo bash "$source_path" uninstall --all-users --purge
+      if (( purge_apt_legacy )); then
+        sudo bash "$source_path" uninstall --all-users --purge --purge-apt
+      else
+        sudo bash "$source_path" uninstall --all-users --purge
+      fi
       return $?
     fi
-    uninstall_all_users
+    uninstall_all_users "$purge_apt_legacy"
     return $?
   fi
   stop_widgets || fail 'Could not stop all managed panels and services; uninstall was not completed.'
