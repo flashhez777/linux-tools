@@ -181,6 +181,7 @@ grep -Fq 'flash_hid_kernel_manager.py --service' "$TMP_DIR/flash-hid-kernel-mana
 grep -Fq 'Requires=flash-hid-kernel-manager.service' "$TMP_DIR/flash-geforce-now-controller.service" || fail "Controller bridge does not require the kernel HID manager."
 grep -Fq 'FLASH_HID_KERNEL_MANAGER_UDEV_V1' "$TMP_DIR/71-flash-hid-kernel.rules" || fail "Kernel HID hot-plug udev rule identity marker is missing."
 grep -Fq 'FLASH_GFN_UNIFIED_UHID_V1' "$TMP_DIR/72-flash-gfn-hid.rules" || fail "Virtual HID udev rule identity marker is missing."
+grep -Fq 'ENV{ID_INPUT_JOYSTICK}="1"' "$TMP_DIR/72-flash-gfn-hid.rules" || fail "Virtual HID udev rule does not mark the gamepad as ID_INPUT_JOYSTICK for Chromium."
 /usr/bin/python3 -m py_compile "$TMP_DIR/flash_gfn_hid_service.py" "$TMP_DIR/flash_hid_kernel_manager.py" || fail "HID services failed Python syntax validation."
 /usr/bin/python3 "$TMP_DIR/flash_gfn_hid_service.py" --self-test || fail "Unified HID report self-test failed."
 /usr/bin/python3 "$TMP_DIR/flash_hid_kernel_manager.py" --self-test || fail "Kernel HID manager self-test failed."
