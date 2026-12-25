@@ -57,6 +57,7 @@ struct flash_gfn_pad {
     unsigned int deadzone;
     unsigned int invert_axes;
     u16 button_map[KEY_CNT];
+    u16 auto_button_map[KEY_CNT];
     int hat_x;
     int hat_y;
     bool z_pair_is_right_stick;
@@ -70,6 +71,9 @@ static struct input_handler flash_gfn_handler;
 
 static bool flash_gfn_is_valid_output_button(unsigned int code)
 {
+    if (code >= BTN_TRIGGER_HAPPY1 && code <= BTN_TRIGGER_HAPPY40)
+        return true;
+
     switch (code) {
     case BTN_SOUTH:
     case BTN_EAST:
@@ -93,6 +97,13 @@ static bool flash_gfn_is_valid_output_button(unsigned int code)
         return false;
     }
 }
+
+static bool flash_gfn_is_source_button(unsigned int code)
+{
+    return flash_gfn_is_valid_output_button(code) ||
+           (code >= BTN_MISC && code <= BTN_GEAR_DOWN);
+}
+
 
 static bool flash_gfn_is_source_gamepad(struct input_dev *dev)
 {
@@ -239,6 +250,28 @@ static void flash_gfn_report_hat(struct flash_gfn_pad *pad)
     input_report_key(pad->virtual_dev, BTN_DPAD_DOWN, pad->hat_y > 0);
 }
 
+static bool flash_gfn_button_target_is_used(struct flash_gfn_pad *pad,
+                                            unsigned int target,
+                                            unsigned int source_code)
+{
+    struct input_dev *source = pad->handle.dev;
+    unsigned int code;
+
+    for (code = 0; code < KEY_CNT; code++) {
+        if (code == source_code)
+            continue;
+        if (READ_ONCE(pad->button_map[code]) == target ||
+            READ_ONCE(pad->auto_button_map[code]) == target)
+            return true;
+        if (test_bit(code, source->keybit) &&
+            flash_gfn_is_valid_output_button(code) && code == target)
+            return true;
+    }
+
+    return false;
+}
+
+
 static unsigned int flash_gfn_map_button(struct flash_gfn_pad *pad,
                                          unsigned int source_code)
 {
@@ -261,7 +294,23 @@ static unsigned int flash_gfn_map_button(struct flash_gfn_pad *pad,
         }
     }
 
-    return source_code;
+    if (flash_gfn_is_valid_output_button(source_code))
+        return source_code;
+    if (!flash_gfn_is_source_button(source_code))
+        return KEY_MAX;
+
+    target = READ_ONCE(pad->auto_button_map[source_code]);
+    if (target != FLASH_GFN_MAP_NONE)
+        return target;
+
+    for (target = BTN_TRIGGER_HAPPY1; target <= BTN_TRIGGER_HAPPY40; target++) {
+        if (flash_gfn_button_target_is_used(pad, target, source_code))
+            continue;
+        WRITE_ONCE(pad->auto_button_map[source_code], target);
+        return target;
+    }
+
+    return KEY_MAX;
 }
 
 static void flash_gfn_handle_key(struct flash_gfn_pad *pad,
@@ -269,7 +318,7 @@ static void flash_gfn_handle_key(struct flash_gfn_pad *pad,
 {
     unsigned int target;
 
-    if (code >= KEY_CNT || !flash_gfn_is_valid_output_button(code))
+    if (code >= KEY_CNT || !flash_gfn_is_source_button(code))
         return;
 
     target = flash_gfn_map_button(pad, code);
@@ -606,6 +655,7 @@ static void flash_gfn_configure_virtual_device(struct flash_gfn_pad *pad,
                                                 struct input_dev *source)
 {
     struct input_dev *virtual_dev = pad->virtual_dev;
+    unsigned int code;
 
     virtual_dev->name = FLASH_GFN_GAMEPAD_NAME;
     virtual_dev->phys = pad->phys;
@@ -633,6 +683,8 @@ static void flash_gfn_configure_virtual_device(struct flash_gfn_pad *pad,
     input_set_capability(virtual_dev, EV_KEY, BTN_DPAD_DOWN);
     input_set_capability(virtual_dev, EV_KEY, BTN_DPAD_LEFT);
     input_set_capability(virtual_dev, EV_KEY, BTN_DPAD_RIGHT);
+    for (code = BTN_TRIGGER_HAPPY1; code <= BTN_TRIGGER_HAPPY40; code++)
+        input_set_capability(virtual_dev, EV_KEY, code);
 
     input_set_abs_params(virtual_dev, ABS_X, -32768, 32767, 16, 128);
     input_set_abs_params(virtual_dev, ABS_Y, -32768, 32767, 16, 128);
@@ -652,10 +704,8 @@ static void flash_gfn_sync_initial_state(struct flash_gfn_pad *pad)
 
     /* Mirror controls that were already held when the kernel handler attached. */
     for (code = 0; code < KEY_CNT; code++) {
-        if (test_bit(code, source->key)) {
-            if (flash_gfn_is_valid_output_button(code))
-                flash_gfn_handle_key(pad, code, 1);
-        }
+        if (test_bit(code, source->key) && flash_gfn_is_source_button(code))
+            flash_gfn_handle_key(pad, code, 1);
     }
 
     for (code = 0; code < ABS_CNT; code++) {
@@ -725,6 +775,17 @@ static int flash_gfn_connect(struct input_handler *handler,
         pad->button_map[index] = FLASH_GFN_MAP_NONE;
 
     pad->handle.dev = source;
+    /*
+     * Pre-allocate extension slots in ascending Linux key-code order. This
+     * keeps extra physical buttons stable across presses and reconnects.
+     */
+    for (index = 0; index < KEY_CNT; index++) {
+        if (test_bit(index, source->keybit) &&
+            flash_gfn_is_source_button(index) &&
+            !flash_gfn_is_valid_output_button(index))
+            (void)flash_gfn_map_button(pad, index);
+    }
+
     pad->handle.handler = &flash_gfn_handler;
     pad->handle.name = "flash-gfn-gamepad";
     pad->handle.private = pad;
