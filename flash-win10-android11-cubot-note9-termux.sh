@@ -20,8 +20,6 @@ APK_PATH="$CACHE_DIR/$APK_NAME"
 RELEASE_JSON="$CACHE_DIR/release.json"
 RELEASE_META="$CACHE_DIR/release.tsv"
 
-mkdir -p "$CONFIG_DIR" "$CACHE_DIR"
-chmod 700 "$CONFIG_DIR" "$CACHE_DIR" 2>/dev/null || true
 
 PRIV_MODE="none"
 say()  { printf '%s\n' "$*"; }
@@ -478,10 +476,14 @@ install_everything() {
   return 0
 }
 
-is_android || die "Run this installer inside Termux on Android."
-[ "$#" -le 1 ] || die "Only one action may be supplied. Run with --help."
 case "$ACTION" in
   --help|-h) usage; exit 0 ;;
+esac
+is_android || die "Run this installer inside Termux on Android."
+[ "$#" -le 1 ] || die "Only one action may be supplied. Run with --help."
+mkdir -p "$CONFIG_DIR" "$CACHE_DIR"
+chmod 700 "$CONFIG_DIR" "$CACHE_DIR" 2>/dev/null || true
+case "$ACTION" in
   --status)
     verify_target
     ensure_dependencies
