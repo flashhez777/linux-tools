@@ -100,8 +100,22 @@ detect_desktop() {
 
 package_installed() {
   local package="$1"
-  command -v dpkg-query >/dev/null 2>&1 || return 1
-  dpkg-query -s "$package" 2>/dev/null | grep -Fqx 'Status: install ok installed'
+  if command -v dpkg-query >/dev/null 2>&1; then
+    dpkg-query -s "$package" 2>/dev/null | grep -Fqx 'Status: install ok installed'
+    return $?
+  fi
+  # On Arch-family hosts, dependency probing is command/schema based. The
+  # installer never invokes APT there; missing packages must be installed
+  # through the host's package manager before rerunning with --skip-dependencies.
+  case "$package" in
+    xfconf) command -v xfconf-query >/dev/null 2>&1 ;;
+    xfce4-terminal) command -v xfce4-terminal >/dev/null 2>&1 ;;
+    mousepad) command -v mousepad >/dev/null 2>&1 ;;
+    gsettings-desktop-schemas) command -v gsettings >/dev/null 2>&1 ;;
+    python3-gi) python3 -c 'import gi' >/dev/null 2>&1 ;;
+    gir1.2-gtk-3.0) python3 -c 'import gi; gi.require_version("Gtk", "3.0")' >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
 }
 
 install_missing_packages() {
