@@ -106,14 +106,14 @@ def patch_native_desktop_entry(content: str, launcher: Path) -> str:
         raise RuntimeError("The NVIDIA [Desktop Entry] has no Exec command; refusing to create a broken override.")
 
     command = f"Exec={_quote_exec_path(launcher)} --launch"
-    for index, line in enumerate(lines):
+    for index in range(main_start + 1, main_end):
+        line = lines[index]
         if "=" not in line:
             continue
         key = line.split("=", 1)[0].strip().lower()
         if key == "exec":
-            # Desktop actions such as "New Window" must use the same managed launch path.
             lines[index] = command
-        elif main_start < index < main_end and key == "dbusactivatable":
+        elif key == "dbusactivatable":
             lines[index] = "DBusActivatable=false"
 
     main_end = next(
