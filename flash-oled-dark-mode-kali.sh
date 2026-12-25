@@ -108,8 +108,8 @@ Design language:
   Windows-style cursor: 24px.
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
   Desktop icons: Home, This PC, Recycle Bin and attached drives on supported Xfce sessions.
-  Native shell apps: Explorer, Task Manager, winver, DWM controls, Windows Media Player and Photos.
-  Explorer includes Windows 10-style right-click menus and media/photo Open With entries.
+  Native shell apps: File Explorer, Task Manager, winver, DWM controls, Windows Media Player and Photos.
+  File Explorer includes Windows 10-style right-click menus and media/photo Open With entries.
   These application entries never add, remove, reorder or replace any existing panel items.
   Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
   dark text (#1F1F1F), classic blue (#0078D7), pale-blue selection (#CDE8FF) and square controls.
