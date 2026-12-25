@@ -71,6 +71,13 @@ class ArchKaliMintInstallerTests(unittest.TestCase):
         self.assertIn("python-gobject", self.source)
         self.assertIn("gtk3", self.source)
         self.assertNotIn("pacman -Syu", self.source)
+        package_body = self.source[
+            self.source.index("install_missing_packages() {"):
+            self.source.index("\\n}\\n", self.source.index("install_missing_packages() {"))
+        ]
+        pre_distro_check = package_body.split('if [[ -r /etc/debian_version ]]', 1)[0]
+        self.assertNotIn("apt-get", pre_distro_check)
+        self.assertIn("elif command -v pacman", package_body)
 
     def test_installer_verifies_true_black_terminal_mousepad_and_wallpaper(self):
         for token in (
