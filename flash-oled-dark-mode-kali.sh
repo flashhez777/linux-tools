@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # FLASH_ARCH_KALI_MINT_OLED_V1
+# Kali-first: preserve the native Kali panel, menus, icons, sound and desktop workflow.
 # FLASH Arch × Kali × Linux Mint inspired true-OLED desktop profile.
 # Kali-native session, panel, menus, icons and workflows remain intact.
 # Reversible per-user appearance; adaptive system performance remains opt-in.
