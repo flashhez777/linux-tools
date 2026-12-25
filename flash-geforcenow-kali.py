@@ -1428,7 +1428,16 @@ def main(argv: list[str] | None = None) -> int:
                     f"Kernel gamepad driver installer is missing: {installer}. "
                     f"Run: {controller_bridge_install_command()}"
                 )
-            command = ["bash", str(installer)]
+            if os.geteuid() == 0:
+                command = ["bash", str(installer)]
+            else:
+                elevate = shutil.which("pkexec") or shutil.which("sudo")
+                if not elevate:
+                    raise RuntimeError(
+                        "The kernel gamepad driver requires administrator authorization. "
+                        "Install pkexec or sudo, then rerun this command."
+                    )
+                command = [elevate, "bash", str(installer)]
             if args.remove_controller_bridge:
                 command.append("--uninstall")
             completed = subprocess.run(command, check=False)
