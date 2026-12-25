@@ -38,35 +38,38 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("direct native-client launch", self.source)
         self.assertIn("Gamescope FSR/NIS is opt-in", self.source)
 
-    def test_installer_describes_the_native_kernel_gamepad_driver(self):
-        self.assertIn("xbox-compatible linux", self.source.lower())
-        self.assertIn("input-core", self.source.lower())
-        self.assertIn("through dkms", self.source.lower())
+    def test_installer_describes_the_unified_kernel_hid_gamepad_path(self):
+        self.assertIn("UHID", self.source)
+        self.assertIn("evdev", self.source)
+        self.assertIn("joydev", self.source)
+        self.assertIn("Chromium", self.source)
         self.assertIn("--no-controller-bridge", self.source)
 
-    def test_installer_propagates_the_same_pinned_ref_to_the_dkms_helper(self):
+    def test_installer_propagates_the_same_pinned_ref_to_both_controller_helpers(self):
         self.assertIn('RAW_BASE="${FLASH_GFN_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
         self.assertIn('RAW_REF="${RAW_BASE#https://raw.githubusercontent.com/flashhez777/linux-tools/}"', self.source)
         self.assertIn("must exactly match the RAW_BASE revision", self.source)
         self.assertIn('FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF"', self.source)
         self.assertIn('FLASH_GFN_RAW_BASE="$RAW_BASE"', self.source)
-        self.assertIn('sudo env FLASH_GFN_GAMEPAD_REF=', self.source)
-        self.assertIn('bash "$KERNEL_GAMEPAD_INSTALLER_FILE"', self.source)
+        self.assertIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE"', self.source)
+        self.assertIn('bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall', self.source)
 
-    def test_installer_enables_the_native_kernel_gamepad_driver_by_default(self):
+    def test_installer_enables_the_unified_uhid_controller_by_default(self):
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.source)
-        self.assertIn("install-flash-gfn-gamepad-kernel.sh", self.source)
-        self.assertIn('sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF"', self.source)
-        self.assertIn('bash "$KERNEL_GAMEPAD_INSTALLER_FILE"', self.source)
-        self.assertIn("Installing the FLASH Xbox-compatible kernel gamepad driver through DKMS", self.source)
+        self.assertIn("install-flash-geforce-now-controller-bridge.sh", self.source)
+        self.assertIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE"', self.source)
+        self.assertIn("Installing the unified FLASH UHID gamepad service", self.source)
+        self.assertIn("flash-geforce-now-controller.service", self.source)
         self.assertIn("flash-hid-kernel-manager.service", self.source)
-        self.assertIn("systemctl is-active --quiet flash-hid-kernel-manager.service", self.source)
+        self.assertIn("joydev", self.source)
+        self.assertIn("systemctl is-active --quiet flash-geforce-now-controller.service", self.source)
         self.assertIn("--no-controller-bridge", self.source)
-        self.assertNotIn('FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE"', self.source)
+        self.assertNotIn('sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF" FLASH_GFN_RAW_BASE="$RAW_BASE" \\\n        bash "$KERNEL_GAMEPAD_INSTALLER_FILE" \\\n', self.source)
 
-    def test_uninstaller_removes_the_kernel_driver_and_then_legacy_service_before_deleting_bundle(self):
+    def test_uninstaller_removes_unified_service_then_legacy_kernel_driver_before_deleting_bundle(self):
         self.assertIn('sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF" FLASH_GFN_RAW_BASE="$RAW_BASE" bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall', self.source)
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE" --uninstall', self.source)
+        self.assertLess(self.source.index('bash "$BRIDGE_INSTALLER_FILE" --uninstall'), self.source.index('bash "$KERNEL_GAMEPAD_INSTALLER_FILE" --uninstall'))
         self.assertIn('HID_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller.service"', self.source)
         self.assertIn('HID_HELPER_SYSTEM_FILE="$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_hid_service.py"', self.source)
         self.assertIn('[ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]', self.source)
