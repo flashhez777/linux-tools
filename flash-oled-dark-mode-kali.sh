@@ -10,8 +10,12 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
-WINDOWS10_THEME_VERSION=2
+WINDOWS10_THEME_VERSION=3
 WINDOWS10_RELEASE="22H2"
+WINDOWS10_DESKTOP_IDENTITY_MARKER="FLASH_WINDOWS10_DESKTOP_IDENTITY_V1"
+WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"
+WINDOWS10_TASKBAR_SIZE=40
+WINDOWS10_TASKBAR_ICON_SIZE=24
 WINDOWS10_ICON_THEME="FLASH-Windows10-Light"
 WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
@@ -264,6 +268,55 @@ xfce_menu_plugins() {
   done < <(xfconf-query -c xfce4-panel -l 2>/dev/null || true)
 }
 
+# Discover real panel IDs from Xfconf instead of assuming panel-1. The
+# original plug-in arrays are never rewritten: launchers, clock, tray and task
+# list remain in place and the first-run panel snapshot makes geometry reversible.
+xfce_panel_ids() {
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  local property
+  while IFS= read -r property; do
+    [[ "$property" =~ ^/panels/panel-([0-9]+)/plugin-ids$ ]] || continue
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  done < <(xfconf-query -c xfce4-panel -l 2>/dev/null || true) | sort -nu
+}
+
+windows10_desktop_dir() {
+  local directory=""
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    directory="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+  fi
+  [[ -n "$directory" && "$directory" == "$HOME/"* ]] || directory="$HOME/Desktop"
+  printf '%s\n' "$directory"
+}
+
+write_managed_desktop_entry() {
+  local target="$1" marker="$2" temporary
+  if [[ -L "$target" || -L "$(dirname "$target")" ]]; then
+    warn "Refusing to write a Windows desktop entry through a symbolic link: $target"
+    return 0
+  fi
+  if [[ -e "$target" ]] && ! grep -Fqx "X-FLASH-Owned=$marker" "$target" 2>/dev/null; then
+    warn "Preserving an existing user desktop entry that FLASH does not own: $target"
+    return 0
+  fi
+  install -d -m 0755 "$(dirname "$target")"
+  temporary="$(mktemp "${target}.flash-XXXXXX")" || {
+    warn "Could not stage desktop entry: $target"
+    return 0
+  }
+  if ! cat > "$temporary"; then
+    rm -f -- "$temporary"
+    warn "Could not write desktop entry: $target"
+    return 0
+  fi
+  chmod 0755 "$temporary"
+  mv -f -- "$temporary" "$target" || {
+    rm -f -- "$temporary"
+    warn "Could not install desktop entry: $target"
+    return 0
+  }
+}
+
 target_files() {
   printf '%s\n' \
     '.gtkrc-2.0' \
@@ -290,6 +343,8 @@ target_files() {
     '.local/share/applications/flash-windows10-settings.desktop' \
     '.local/share/applications/flash-windows10-run.desktop' \
     '.local/share/applications/flash-windows10-snipping-tool.desktop' \
+    '.local/share/applications/kali-undercover.desktop' \
+    '.local/share/applications/org.kali.kaliundercover.desktop' \
     '.config/mimeapps.list' \
     '.config/xfce4/helpers.rc' \
     '.local/share/xfce4/helpers/custom-FileManager.desktop' \
@@ -384,6 +439,12 @@ target_files() {
     [[ -f "$legacy_whisker_file" && ! -L "$legacy_whisker_file" ]] || continue
     printf '.config/xfce4/panel/%s\n' "${legacy_whisker_file##*/}"
   done
+  local desktop_dir
+  desktop_dir="$(windows10_desktop_dir)"
+  if [[ "$desktop_dir" == "$HOME/"* ]]; then
+    printf '%s\n' "${desktop_dir#"$HOME"/}/This PC.desktop"
+    printf '%s\n' "${desktop_dir#"$HOME"/}/Recycle Bin.desktop"
+  fi
   if [[ "$WINDOWS10_STARTUP_SOUND_AUTOSTART" == "$HOME/"* ]]; then
     printf '%s\n' "${WINDOWS10_STARTUP_SOUND_AUTOSTART#"$HOME"/}"
   fi
@@ -736,6 +797,17 @@ xfconf_targets() {
     esac
   done < <(xfce_menu_plugins)
 
+  # Snapshot the geometry of every detected panel, including extra panels.
+  # All dynamic panel IDs are backed up before the Windows taskbar is applied.
+  local panel_id panel_property
+  while IFS= read -r panel_id; do
+    [[ -n "$panel_id" ]] || continue
+    for panel_property in position length size position-locked icon-size background-style \
+      autohide-behavior length-adjust span-monitors mode enter-opacity leave-opacity; do
+      printf 'xfce4-panel|/panels/panel-%s/%s\n' "$panel_id" "$panel_property"
+    done
+  done < <(xfce_panel_ids)
+
 }
 
 xfconf_array_targets() {
@@ -745,6 +817,11 @@ xfconf_array_targets() {
     'xfce4-panel|/plugins/plugin-2/items|string' \
     'xfce4-panel|/plugins/plugin-3/items|string' \
     'xfce4-panel|/plugins/plugin-4/items|string'
+  local property
+  while IFS= read -r property; do
+    [[ "$property" =~ ^/panels/panel-[0-9]+/plugin-ids$ ]] || continue
+    printf 'xfce4-panel|%s|int\n' "$property"
+  done < <(xfconf-query -c xfce4-panel -l 2>/dev/null || true)
 }
 
 save_xfconf_array_backup() {
@@ -1995,16 +2072,79 @@ EOF
   fi
 }
 
+write_windows10_desktop_identity() {
+  local desktop_dir desktop_target applications desktop_id system_root system_file
+  desktop_dir="$(windows10_desktop_dir)"
+  if [[ -L "$desktop_dir" ]]; then
+    warn "Refusing to write Windows desktop shortcuts through a symbolic-link Desktop directory: $desktop_dir"
+    return 0
+  fi
+  install -d -m 0755 "$desktop_dir"
+
+  desktop_target="$desktop_dir/This PC.desktop"
+  write_managed_desktop_entry "$desktop_target" "$WINDOWS10_DESKTOP_IDENTITY_MARKER" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=This PC
+Comment=Browse computer drives and mounted locations
+Exec=thunar computer:///
+Icon=computer
+Terminal=false
+Categories=System;
+X-FLASH-Owned=$WINDOWS10_DESKTOP_IDENTITY_MARKER
+EOF
+
+  desktop_target="$desktop_dir/Recycle Bin.desktop"
+  write_managed_desktop_entry "$desktop_target" "$WINDOWS10_DESKTOP_IDENTITY_MARKER" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Recycle Bin
+Comment=Open deleted files and restore or permanently remove them
+Exec=thunar trash:///
+Icon=user-trash
+Terminal=false
+Categories=System;FileManager;
+X-FLASH-Owned=$WINDOWS10_DESKTOP_IDENTITY_MARKER
+EOF
+
+  # Mask only Kali Undercover's appearance switch in the user XDG overlay.
+  # System package files and the useful Kali tools remain untouched.
+  applications="$HOME/.local/share/applications"
+  for desktop_id in kali-undercover.desktop org.kali.kaliundercover.desktop; do
+    system_file=""
+    for system_root in /usr/share/applications /usr/local/share/applications /usr/share/kali-menu/applications; do
+      if [[ -f "$system_root/$desktop_id" ]]; then
+        system_file="$system_root/$desktop_id"
+        break
+      fi
+    done
+    [[ -n "$system_file" ]] || continue
+    desktop_target="$applications/$desktop_id"
+    write_managed_desktop_entry "$desktop_target" "$WINDOWS10_DESKTOP_IDENTITY_MARKER" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Kali Undercover (hidden by FLASH Windows 10 profile)
+Hidden=true
+NoDisplay=true
+X-FLASH-Owned=$WINDOWS10_DESKTOP_IDENTITY_MARKER
+EOF
+    info "Hid the Kali Undercover appearance toggle from the user application menu."
+  done
+}
+
 apply_xfce_desktop_icons() {
   command -v xfconf-query >/dev/null 2>&1 || return 0
   xfconf_set xfce4-desktop /desktop-icons/style 2 int || warn "Could not enable Xfce desktop icons."
   xfconf_set xfce4-desktop /desktop-icons/icon-size 48 uint || warn "Could not set Windows 10 desktop icon size."
-  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-home true bool || warn "Could not show Home on the desktop."
-  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-filesystem true bool || warn "Could not show This PC on the desktop."
-  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-trash true bool || warn "Could not show Recycle Bin on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-home false bool || warn "Could not hide the Linux Home desktop icon."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-filesystem false bool || warn "Could not hide the Linux filesystem desktop icon."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-trash false bool || warn "Could not hide the Linux Trash desktop icon."
   xfconf_set xfce4-desktop /desktop-icons/file-icons/show-device-fixed true bool || warn "Could not show fixed drives on the desktop."
   xfconf_set xfce4-desktop /desktop-icons/file-icons/show-device-removable true bool || warn "Could not show removable drives on the desktop."
   xfconf_set xfce4-desktop /desktop-icons/file-icons/show-network-removable true bool || warn "Could not show network locations on the desktop."
+  write_windows10_desktop_identity
 }
 
 
@@ -3220,11 +3360,72 @@ EOF
 }
 
 apply_xfce_windows10_taskbar() {
-  # Keep the existing panel structure intact. The Start-menu button is configured
-  # separately through menu-owned plugin properties; never change panel geometry,
-  # plugin IDs/order, unrelated launchers, or restart xfce4-panel here.
-  info "Preserving the existing Xfce panel geometry and item inventory/order; existing menu-specific settings are managed separately."
-  return 0
+  command -v xfconf-query >/dev/null 2>&1 || {
+    warn "xfconf-query is unavailable; the Windows 10 taskbar could not be configured."
+    return 0
+  }
+  local panel_id plugin_id plugin_type primary_panel="" panel_plugins
+  local -a panel_ids=()
+  mapfile -t panel_ids < <(xfce_panel_ids)
+  if (("${#panel_ids[@]}" == 0)); then
+    warn "No Xfce panel IDs were found; no taskbar geometry was changed."
+    return 0
+  fi
+
+  # When a session has no supported Start menu, ask Xfce to append its installed
+  # Whisker plug-in. Existing plug-in IDs/order are never rewritten by FLASH.
+  if [[ -z "$(xfce_menu_plugins)" ]] && command -v xfce4-panel >/dev/null 2>&1; then
+    xfce4-panel --add=whiskermenu >/dev/null 2>&1 ||
+      warn "Could not add the Whisker Start-menu plug-in automatically."
+  fi
+
+  # Put the panel containing the Start menu at the bottom. If no supported menu
+  # plug-in is available, style the first detected panel without assuming panel-1.
+  while IFS='|' read -r plugin_id plugin_type; do
+    [[ -n "$plugin_id" ]] || continue
+    for panel_id in "${panel_ids[@]}"; do
+      panel_plugins="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/plugin-ids" 2>/dev/null || true)"
+      if printf '%s\n' "$panel_plugins" | grep -Eq "(^|[[:space:]=])${plugin_id}([[:space:]]|$)"; then
+        primary_panel="$panel_id"
+        break 2
+      fi
+    done
+  done < <(xfce_menu_plugins)
+  if [[ -z "$primary_panel" ]]; then
+    primary_panel="${panel_ids[0]}"
+    warn "No Whisker/Applications Menu plug-in was detected; the first Xfce panel will be styled as the taskbar without a Start button."
+  fi
+
+  for panel_id in "${panel_ids[@]}"; do
+    if [[ "$panel_id" == "$primary_panel" ]]; then
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/position" "$WINDOWS10_TASKBAR_POSITION" string ||
+        warn "Could not move Xfce panel $panel_id to the bottom."
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/length" 100 int ||
+        warn "Could not set the Windows 10 taskbar to full width."
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/length-adjust" false bool ||
+        warn "Could not disable automatic taskbar length adjustment."
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/size" "$WINDOWS10_TASKBAR_SIZE" int ||
+        warn "Could not set the Windows 10 taskbar height."
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/icon-size" "$WINDOWS10_TASKBAR_ICON_SIZE" int ||
+        warn "Could not set Windows 10 taskbar icon sizing."
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/position-locked" true bool ||
+        warn "Could not lock the Windows 10 taskbar position."
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/autohide-behavior" 0 int ||
+        warn "Could not keep the Windows 10 taskbar visible."
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/mode" 0 int ||
+        warn "Could not set a horizontal taskbar."
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/enter-opacity" 100 int ||
+        warn "Could not set taskbar opacity."
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/leave-opacity" 100 int ||
+        warn "Could not set taskbar opacity."
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/span-monitors" true bool ||
+        warn "Could not span the taskbar across monitors."
+    else
+      xfconf_set xfce4-panel "/panels/panel-$panel_id/autohide-behavior" 2 int ||
+        warn "Could not auto-hide additional Xfce panel $panel_id."
+    fi
+  done
+  info "Windows 10 taskbar applied to Xfce panel $primary_panel: bottom, full-width, ${WINDOWS10_TASKBAR_SIZE}px high; additional panels auto-hidden and their plug-ins preserved."
 }
 
 write_windows10_light_oled_shell() {
