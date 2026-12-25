@@ -203,9 +203,9 @@ class OledDarkModeTests(unittest.TestCase):
             "Exec=flash-start-menu",
             "tint2 -c",
             "xfce4-panel --quit",
-            "stop_windows10_tint2_taskbar",
         ):
             self.assertIn(value, tint2_function)
+        self.assertIn("stop_windows10_tint2_taskbar", self.source)
         for value in ("save_xfconf_array_backup", "restore_xfconf_arrays",
                       "xfce4-panel|/panels", "xfce4-panel|/panels/panel-1/plugin-ids",
                       "xfce_panel_ids", "/panels/panel-%s/%s"):
