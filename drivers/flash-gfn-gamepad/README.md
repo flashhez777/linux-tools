@@ -1,83 +1,131 @@
 # FLASH GeForce NOW kernel gamepad driver
 
-This is a kernel input-core translation module for Xbox 360, DualShock 4 and DualSense controller inputs. It registers one browser-facing Xbox 360-compatible virtual input device for each recognized physical controller and handles hot-plug through the Linux input subsystem.
+This GPL-2.0-only Linux input-core module normalizes Xbox 360/xpad, DualShock 4, DualSense and DualSense Edge controls into a browser-facing Xbox 360-compatible virtual gamepad. It handles hot-plug in the kernel; no evdev/uinput polling daemon is used for the input path.
 
 ## What it implements
 
-- Automatic family detection for known Microsoft Xbox 360/xpad IDs, Sony DualShock 4, DualSense and DualSense Edge IDs, plus a capability-based generic fallback.
-- Xbox xpad face-button alias correction; Sony's spatial Cross/Circle/Square/Triangle positions are retained.
+- Automatic family detection for known Microsoft Xbox 360/xpad IDs, the bound Linux `xpad` driver, Sony DualShock 4, DualSense and DualSense Edge, plus a capability-based generic fallback.
+- Xbox xpad legacy face-button alias correction; Sony's spatial Cross/Circle/Square/Triangle positions are retained.
 - Four normalized signed stick axes, two 0–255 analog triggers, D-pad hats and digital D-pad buttons.
-- Per-device runtime controls exposed beneath the virtual input device's sysfs directory: profile, deadzone, invert_axes, and button_map.
-- Kernel input-handler hot-plug attach/detach and one virtual device per recognized source device.
-- An exclusive source grab by default so the original and virtual controller do not both drive the same game.
-- Steam's already-virtual 28de:11ff gamepad is skipped to avoid wrapping an already-normalized gamepad a second time.
+- One synthetic Microsoft Xbox 360-compatible input device (`045e:028e`) per recognized physical controller.
+- Startup-state priming and kernel input-handler hot-plug attach/detach.
+- Per-device sysfs controls: `profile`, stable hashed `profile_id`, `deadzone`, `invert_axes`, and `button_map`.
+- Exclusive physical-device grab by default so original and virtual controller events do not both drive a game.
+- Steam's already-virtual `28de:11ff` gamepad is skipped rather than wrapped again.
 
-This is a kernel input normalizer with Steam Input-style per-controller remapping. It is NOT Valve's Steam Input engine. Game-specific Steam action sets, layers, radial menus, gyro-to-mouse translation, overlay configuration and the Steam Controller configurator remain userspace functionality. The kernel module does not communicate with or require the Steam client.
+This is a **Steam Input-compatible kernel input normalizer and per-controller remapper**. It is not Valve's Steam Input engine. Game-specific Steam action sets, layers, radial menus, gyro-to-mouse translation, overlay configuration and the Steam Controller configurator remain userspace functionality. The kernel module does not communicate with or require the Steam client.
 
-## Build
+## Build and installation
+
+Build against the running kernel's headers:
 
 ~~~~bash
 make KDIR=/lib/modules/$(uname -r)/build
 ~~~~
 
-The module is DKMS-ready. Install on Kali/Debian using:
+Install on Kali/Debian with DKMS:
 
 ~~~~bash
 sudo bash install-flash-gfn-gamepad-kernel.sh
 ~~~~
 
-Uninstall:
+Uninstall the module and its managed udev/module-load files:
 
 ~~~~bash
 sudo bash install-flash-gfn-gamepad-kernel.sh --uninstall
 ~~~~
 
-The installer does not disable Secure Boot or alter signing policy. If Secure Boot rejects the module, sign it with an enrolled MOK or use a kernel that accepts the module.
+The installer does not disable Secure Boot or alter signing policy. If Secure Boot rejects the unsigned module, sign the DKMS module using an enrolled MOK; FLASH will not disable Secure Boot.
 
-## Per-controller controls
+## Per-controller settings
 
-Find the virtual device:
-
-~~~~bash
-grep -l 'FLASH Steam Input Compatible Xbox 360 Gamepad' /sys/class/input/input*/name
-~~~~
-
-For the matching input number (for example input17), its controls live at:
+Each virtual device exposes its own sysfs directory:
 
 ~~~~text
-/sys/class/input/input17/flash_gfn/
+/sys/class/input/inputN/flash_gfn/
 ~~~~
 
-Read its profile and settings:
+Find connected controller IDs and family names:
+
+~~~~bash
+for path in /sys/class/input/input*/flash_gfn/profile_id; do
+    [ -r "$path" ] || continue
+    printf '%s  ' "$(cat "$path")"
+    cat "${path%/profile_id}/profile"
+done
+~~~~
+
+Read one controller's settings:
 
 ~~~~bash
 cat /sys/class/input/input17/flash_gfn/profile
+cat /sys/class/input/input17/flash_gfn/profile_id
 cat /sys/class/input/input17/flash_gfn/deadzone
 cat /sys/class/input/input17/flash_gfn/invert_axes
 cat /sys/class/input/input17/flash_gfn/button_map
 ~~~~
 
-Deadzone accepts 0..8192 normalized axis units; default is 1966 (about 6%). invert_axes is a bitmask: bit 0 = left X, bit 1 = left Y, bit 2 = right X, bit 3 = right Y. Example value 10 inverts left Y and right Y.
-
-Button remaps use decimal Linux evdev codes in source:target pairs separated by spaces or commas. Example:
+- `deadzone`: integer from 0 to 8192 normalized stick units; default 1966 (about 6%).
+- `invert_axes`: bitmask; bit 0 left X, bit 1 left Y, bit 2 right X, bit 3 right Y.
+- `button_map`: decimal evdev `source:target` pairs. Example swaps South/East for this controller only:
 
 ~~~~bash
 echo '304:305 305:304' | sudo tee /sys/class/input/input17/flash_gfn/button_map
 ~~~~
 
-This swaps South/East for that controller only. Write `default` to clear the custom map. The FLASH profile manager persists settings in `/etc/flash-geforce-now-gamepad/profiles.json` keyed by the driver's stable hashed `profile_id` and reapplies them automatically on hot-plug. The original controller serial is not exposed. Profiles are per physical controller, not per game/process.
+Write `default` to clear the custom map.
+
+## Persistent profiles and automatic hot-plug
+
+The kernel exports a stable, 16-character hexadecimal `profile_id` for each physical controller. It hashes the bus/vendor/product identity and a HID unique ID, physical path, or device name fallback; the controller serial itself is not printed.
+
+Saved profiles live in:
+
+~~~~text
+/etc/flash-geforce-now-gamepad/profiles.json
+~~~~
+
+Example:
+
+~~~~json
+{
+  "version": 1,
+  "controllers": {
+    "0123456789abcdef": {
+      "deadzone": 1200,
+      "invert_axes": 10,
+      "button_map": {
+        "304": 305,
+        "305": 304
+      }
+    }
+  }
+}
+~~~~
+
+Edit the file as root, then validate and apply:
+
+~~~~bash
+sudo nano /etc/flash-geforce-now-gamepad/profiles.json
+sudo python3 /usr/local/lib/flash-geforce-now-gamepad/flash_gfn_gamepad_profiles.py --validate
+sudo python3 /usr/local/lib/flash-geforce-now-gamepad/flash_gfn_gamepad_profiles.py --apply-all
+~~~~
+
+The installer adds a udev rule for the synthetic controller. When a matching virtual input device appears, udev applies the saved profile using the stable profile ID. The JSON is preserved across upgrades and kernel-driver uninstall/reinstall. Profiles are per physical controller and apply system-wide; they are not per-game Steam action sets.
+
+The udev rule also grants the active desktop seat access only to FLASH's synthetic gamepad event node via `TAG+="uaccess"`. It does not add the user to the broad `input` group or relax permissions on physical devices.
 
 ## Input ownership
 
-With the default exclusive_grab=1, the module grabs the physical input device and forwards input into the virtual pad. This avoids duplicate controller events. Other applications that read the same physical evdev device will not receive events while the module owns it. If that is not desired, load with exclusive_grab=0; direct and virtual events may then both be visible.
+With default `exclusive_grab=1`, the module grabs the physical input device and forwards input into the virtual pad. Other local applications that read the same physical evdev node will not receive events while the module owns it. If that is not desired, load with `exclusive_grab=0`; direct and virtual events may then both be visible.
 
-The virtual device reports a synthetic Microsoft Xbox 360-compatible 045e:028e ID. It uses the Linux input subsystem, not a userspace uinput process. This helps browser gamepad mapping but does not change GeForce NOW's service-side compatibility checks.
+The virtual device reports a synthetic Microsoft Xbox 360-compatible ID. This is intended to expose the standard Linux input and browser Gamepad API control layout. It does not alter GeForce NOW's service-side compatibility checks.
 
 ## Scope and limits
 
-- This initial driver targets input devices that expose one input node with face buttons and ABS_X/ABS_Y. Controllers that split buttons and axes across multiple event nodes need an additional composite-device layer.
-- It handles standard keys, sticks, triggers and D-pad. It does not currently forward force feedback/rumble, adaptive triggers, touchpads, gyro/IMU, battery telemetry or proprietary Sony touch/PS-button features.
-- It cannot implement Steam's proprietary userspace configuration engine in kernel space. It exports a standard gamepad plus kernel-owned per-device mapping controls.
-- CI compilation and pure mapping tests do not replace testing on physical Xbox 360, DualShock 4 and DualSense devices.
+- This initial driver targets input devices that expose face buttons and `ABS_X/ABS_Y` through one input node. Controllers that split buttons and axes across multiple event nodes need a composite-input layer.
+- It handles standard keys, sticks, triggers and D-pad. It does not currently forward force feedback/rumble, adaptive triggers, touchpads, gyro/IMU, battery telemetry or proprietary Sony auxiliary controls.
+- It cannot implement Steam's proprietary userspace configurator in kernel space.
+- CI compilation and mapping tests do not replace physical tests on Xbox 360, DualShock 4 and DualSense hardware.
 
 License: GPL-2.0-only.
