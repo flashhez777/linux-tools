@@ -10,7 +10,6 @@ APP_DIR="$DATA_HOME/flash-geforce-now-kali"
 APP_FILE="$APP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_FILE="$APP_DIR/install-flash-geforce-now-controller-bridge.sh"
 NATIVE_INTEGRATION_FILE="$APP_DIR/flash_gfn_native_integration.py"
-STEAM_INPUT_FILE="$APP_DIR/flash_gfn_steam_input.py"
 BRIDGE_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller-bridge.service"
 BRIDGE_SYSTEM_INSTALL_DIR="/usr/local/lib/flash-geforce-now-kali"
 BIN_DIR="$HOME/.local/bin"
@@ -95,11 +94,6 @@ if [ "$UNINSTALL" -eq 1 ]; then
         log "Restoring the original NVIDIA GeForce NOW application-menu entry."
         python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."
     fi
-    if [ -f "$STEAM_INPUT_FILE" ] && grep -Fq '# FLASH_GFN_STEAM_INPUT_V1' "$STEAM_INPUT_FILE"; then
-        command -v python3 >/dev/null 2>&1 || fail "python3 is required to remove the Steam Input shortcut safely."
-        log "Removing only the FLASH GeForce NOW Steam Input library shortcut."
-        python3 "$STEAM_INPUT_FILE" --remove || fail "Steam Input shortcut removal failed; close Steam and retry uninstall before removing FLASH files."
-    fi
     if [ -e "$BRIDGE_SERVICE_FILE" ] || [ -e "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]; then
         if [ -f "$BRIDGE_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_FILE"; then
             log "Removing the FLASH controller bridge service."
@@ -153,25 +147,20 @@ TEMP_DIR="$(mktemp -d)"
 DOWNLOADED="$TEMP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_DOWNLOADED="$TEMP_DIR/install-flash-geforce-now-controller-bridge.sh"
 NATIVE_INTEGRATION_DOWNLOADED="$TEMP_DIR/flash_gfn_native_integration.py"
-STEAM_INPUT_DOWNLOADED="$TEMP_DIR/flash_gfn_steam_input.py"
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$RAW_BASE/flash-geforcenow-kali.py" -o "$DOWNLOADED"
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" -o "$BRIDGE_INSTALLER_DOWNLOADED"
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 "$RAW_BASE/flash_gfn_native_integration.py" -o "$NATIVE_INTEGRATION_DOWNLOADED"
-curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 "$RAW_BASE/flash_gfn_steam_input.py" -o "$STEAM_INPUT_DOWNLOADED"
 [ -s "$DOWNLOADED" ] || fail "Downloaded Python app is empty."
 [ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded optional controller bridge installer is empty."
 [ -s "$NATIVE_INTEGRATION_DOWNLOADED" ] || fail "Downloaded native GeForce NOW integration helper is empty."
-[ -s "$STEAM_INPUT_DOWNLOADED" ] || fail "Downloaded Steam Input helper is empty."
 grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$DOWNLOADED" || fail "Application identity marker missing."
 grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Controller bridge installer identity marker missing."
 grep -Fq '# FLASH_GFN_NATIVE_INTEGRATION_V1' "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Native integration helper identity marker missing."
-grep -Fq '# FLASH_GFN_STEAM_INPUT_V1' "$STEAM_INPUT_DOWNLOADED" || fail "Steam Input helper identity marker missing."
-python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED" "$STEAM_INPUT_DOWNLOADED" || fail "Python syntax validation failed."
+python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Python syntax validation failed."
 bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Controller bridge installer syntax validation failed."
 install -d -m 0755 "$APP_DIR" "$BIN_DIR" "$APPS_DIR"
 install -m 0755 "$DOWNLOADED" "$APP_FILE"
 install -m 0644 "$NATIVE_INTEGRATION_DOWNLOADED" "$NATIVE_INTEGRATION_FILE"
-install -m 0644 "$STEAM_INPUT_DOWNLOADED" "$STEAM_INPUT_FILE"
 install -m 0755 "$BRIDGE_INSTALLER_DOWNLOADED" "$BRIDGE_INSTALLER_FILE"
 printf '#!/usr/bin/env bash\nexec /usr/bin/python3 "%s" "$@"\n' "$APP_FILE" > "$BIN_FILE"
 chmod 0755 "$BIN_FILE"
@@ -242,18 +231,7 @@ if [ "$NO_NATIVE" -eq 0 ] && command -v flatpak >/dev/null 2>&1 && flatpak info 
     fi
 fi
 
-if command -v steam >/dev/null 2>&1 || { command -v flatpak >/dev/null 2>&1 && flatpak info com.valvesoftware.Steam >/dev/null 2>&1; }; then
-    log "Registering FLASH GeForce NOW as a Steam Library shortcut for Steam Input."
-    if STEAM_INPUT_OUTPUT="$("$BIN_FILE" --steam-input-install 2>&1)"; then
-        printf '%s\n' "$STEAM_INPUT_OUTPUT"
-    else
-        printf '%s\n' "$STEAM_INPUT_OUTPUT" >&2
-        warn "Steam Input shortcut setup was skipped. Close Steam fully, sign in once if needed, then run: $BIN_FILE --steam-input-install"
-    fi
-else
-    log "Steam was not detected; Steam Input integration helper was installed and can be enabled later with: $BIN_FILE --steam-input-install"
-fi
 
-log "Installation complete. Start directly from FLASH, or launch the GeForce NOW Steam Library entry for Steam Input controller remapping."
+log "Installation complete. The FLASH kernel input mapper handles controller remapping independently of Steam."
 log "NVIDIA lists Ubuntu 24.04 LTS, not Kali, in its current Linux OS requirements; Kali support is best-effort."
 log "Run: $BIN_FILE"
