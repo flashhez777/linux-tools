@@ -1284,6 +1284,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--restore-wifi", action="store_true", help="restore the saved Wi-Fi power-save state")
     parser.add_argument("--gui", action="store_true", help="open the graphical launcher (default when no action is selected)")
     args = parser.parse_args(argv)
+    if args.upscaler and not (args.upscaled_browser or args.upscaled_native):
+        parser.error("--upscaler requires --upscaled-browser or --upscaled-native.")
     selected = any(vars(args).values())
     if not selected or args.gui:
         try:
