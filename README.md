@@ -305,10 +305,8 @@ This edition runs from **Windows 10/11** and targets the **CUBOT Note 9 running 
 
 1. On the phone, enable **Developer options → USB debugging**. Keep the phone unlocked and accept the USB debugging RSA prompt for this PC.
 2. Connect the phone with a data-capable USB cable.
-3. Download both files into the same Windows folder:
-   - [PowerShell installer](https://github.com/flashhez777/linux-tools/blob/feature/win10-android-adb-cubot-note9-20261224/flash-win10-android11-cubot-note9.ps1)
-   - [Double-click launcher](https://github.com/flashhez777/linux-tools/blob/feature/win10-android-adb-cubot-note9-20261224/flash-win10-android11-cubot-note9.bat)
-4. Double-click `flash-win10-android11-cubot-note9.bat`. The script downloads Google's official Windows Platform-Tools if ADB is not already installed, verifies the connected model and Android API before changing anything, saves a first-run backup, and applies the supported profile.
+3. Download the [single-file Windows launcher](https://github.com/flashhez777/linux-tools/blob/feature/win10-android-adb-cubot-note9-20261224/flash-win10-android11-cubot-note9.bat).
+4. Double-click it. The launcher downloads its PowerShell installer into `%LOCALAPPDATA%\FLASH\Windows10Android`. The installer then downloads Google's official Windows Platform-Tools if ADB is not already installed, verifies the connected model and Android API before changing anything, saves a first-run backup, and applies the supported profile.
 5. Confirm the wallpaper action on the phone. The script opens the Android wallpaper selection screen after copying a Windows 10-inspired image to Pictures.
 6. The script opens Square Home's Play Store listing. Install Square Home on the phone, return to the Windows terminal, and press Enter. The installer then requests it as the default Home app and verifies the result.
 
