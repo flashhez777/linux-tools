@@ -285,6 +285,38 @@ class ControllerMappingRegressionTests(unittest.TestCase):
         for button in (bridge.BTN_SOUTH, bridge.BTN_EAST, bridge.BTN_TL, bridge.BTN_TR, bridge.BTN_START, bridge.BTN_SELECT, bridge.BTN_THUMBL, bridge.BTN_THUMBR):
             self.assertIn(button, capabilities[bridge.EV_KEY])
 
+
+    def test_linux_gamepad_hat1_pressure_axes_are_normalized_as_analog_triggers(self):
+        device = self.MappedFakeDevice(
+            "Gamepad",
+            {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 3, 4, 18, 19]},
+            {
+                18: self.AbsInfo(0, 0, 255),
+                19: self.AbsInfo(0, 0, 255),
+            },
+        )
+        mapping = bridge.ControllerMapping(device)
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_HAT1Y, 255), (bridge.EV_ABS, bridge.ABS_Z, 255))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_HAT1X, 128), (bridge.EV_ABS, bridge.ABS_RZ, 128))
+
+    def test_separate_brake_and_gas_triggers_survive_a_legacy_z_rz_right_stick(self):
+        device = self.MappedFakeDevice(
+            "Legacy Gamepad",
+            {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 2, 5, 9, 10]},
+            {
+                0: self.AbsInfo(128, 0, 255),
+                1: self.AbsInfo(128, 0, 255),
+                2: self.AbsInfo(128, 0, 255),
+                5: self.AbsInfo(128, 0, 255),
+                9: self.AbsInfo(0, 0, 255),
+                10: self.AbsInfo(0, 0, 255),
+            },
+        )
+        mapping = bridge.ControllerMapping(device)
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_BRAKE, 255), (bridge.EV_ABS, bridge.ABS_Z, 255))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_GAS, 255), (bridge.EV_ABS, bridge.ABS_RZ, 255))
+
+
     def test_bridge_never_forwards_unmapped_motion_or_non_gamepad_event_types(self):
         virtual = FakeVirtualDevice()
         device = self.MappedFakeDevice(
