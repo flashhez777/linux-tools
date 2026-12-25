@@ -323,7 +323,7 @@ The first-run backup is stored at `Documents\FLASH\Android11-Windows10\<serial>\
 
 **Scope:** this applies Android's light-mode preference, disables the three framework animation scales, clears touch/pointer/key-press debug overlays, transfers the Windows 10 wallpaper, and configures a Windows 10 / Metro-style Home launcher. It does not replace Android's protected System UI: the status bar, notification shade/Quick Settings, Settings app, Recents, and lock-screen framework keep their CUBOT/AOSP implementation. Replacing those components requires a different system image/framework-level project; this ADB profile does not root, unlock the bootloader, or flash firmware.
 
-**Troubleshooting:** if ADB reports `unauthorized`, unlock the phone and accept the RSA prompt. If multiple devices are connected, use PowerShell with `-Serial <serial>` (the serial is shown by `adb devices -l`). If Windows blocks the downloaded batch file, use a local PowerShell window to run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\flash-win10-android11-cubot-note9.ps1`.
+**Troubleshooting:** if ADB reports \`unauthorized\`, unlock the phone and accept the RSA prompt. If multiple devices are connected, use PowerShell with \`-Serial <serial>\` (the serial is shown by \`adb devices -l\`). If Windows blocks the downloaded batch file, use a local PowerShell window to run \`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\FLASH\Windows10Android\flash-win10-android11-cubot-note9.ps1"\`.
 
 ### Windows 10-style Android appearance
 
