@@ -39,6 +39,9 @@ jobs:
         with:
           gradle-version: "8.7"
 
+      - name: Run Android launcher contract tests
+        run: python3 -m unittest discover -s tests -p test_win10_android_launcher.py -v
+
       - name: Build and test launcher APK
         run: |
           gradle --no-daemon -p android/win10-launcher clean testDebugUnitTest assembleDebug
