@@ -12,6 +12,8 @@ if [[ -v XDG_STATE_HOME && -n "$XDG_STATE_HOME" ]]; then STATE_BASE="$XDG_STATE_
 APP_DIR="$APP_BASE/flash-kali-system-tuner"
 COMMAND_PATH="$BIN_DIR/flash-kali-system-tuner"
 DESKTOP_COMMAND_PATH="$BIN_DIR/flash-kali-desktop-tuner"
+DISPLAY_DPI_COMMAND_PATH="$BIN_DIR/flash-kali-display-dpi"
+DISPLAY_DPI_COMMAND_MARKER="# FLASH_KALI_DISPLAY_DPI_COMMAND_V1"
 OLED_THEME_COMMAND_PATH="$BIN_DIR/flash-oled-dark-mode-kali.sh"
 WALLPAPER_COMMAND_PATH="$BIN_DIR/flash-kali-animated-wallpaper.sh"
 STATE_DIR="$STATE_BASE/flash-kali-system-tuner"
@@ -361,6 +363,7 @@ install_app() {
     log "Downloading FLASH Kali System Tuner, OLED theme and CPU tuning dependency..."
     fetch_file "flash-kali-system-tuner.py" "$TMP_DIR/flash-kali-system-tuner.py"
     fetch_file "flash-kali-desktop-tuner.py" "$TMP_DIR/flash-kali-desktop-tuner.py"
+    fetch_file "flash-kali-display-dpi.py" "$TMP_DIR/flash-kali-display-dpi.py"
     fetch_file "flash-oled-dark-mode-kali.sh" "$TMP_DIR/flash-oled-dark-mode-kali.sh"
     fetch_file "flash-performance-tuner.py" "$TMP_DIR/flash-performance-tuner.py"
     fetch_file "install-flash-os-hardware-tuner.sh" "$TMP_DIR/install-flash-os-hardware-tuner.sh"
@@ -374,6 +377,8 @@ install_app() {
         fail "System tuner identity check failed."
     grep -Fq 'INSTALL_ID = "FLASH_KALI_DESKTOP_TUNER_V1"' "$TMP_DIR/flash-kali-desktop-tuner.py" ||
         fail "Desktop tuner identity check failed."
+    grep -Fq 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$TMP_DIR/flash-kali-display-dpi.py" ||
+        fail "Display DPI controller identity check failed."
     grep -Fq 'INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"' "$TMP_DIR/flash-performance-tuner.py" ||
         fail "CPU tuner identity check failed."
     grep -Fq '# FLASH_OS_HARDWARE_TUNER_INSTALLER_V1' "$TMP_DIR/install-flash-os-hardware-tuner.sh" ||
@@ -400,10 +405,13 @@ install_app() {
     python3 -m py_compile \
         "$TMP_DIR/flash-kali-system-tuner.py" \
         "$TMP_DIR/flash-kali-desktop-tuner.py" \
+        "$TMP_DIR/flash-kali-display-dpi.py" \
         "$TMP_DIR/flash-performance-tuner.py" ||
         fail "Downloaded Python validation failed."
     python3 "$TMP_DIR/flash-kali-system-tuner.py" --help >/dev/null ||
         fail "System tuner command-line validation failed."
+    python3 "$TMP_DIR/flash-kali-display-dpi.py" --help >/dev/null ||
+        fail "Display DPI controller command-line validation failed."
 
     if (( ! NO_CPU_SERVICE )); then
         fetch_file "flash-performance-tuner-install.sh" "$TMP_DIR/flash-performance-tuner-install.sh"
@@ -424,6 +432,10 @@ install_app() {
     fi
 
     install -d -m 0755 "$APP_DIR" "$BIN_DIR"
+    if [[ -e "$DISPLAY_DPI_COMMAND_PATH" || -L "$DISPLAY_DPI_COMMAND_PATH" ]] &&
+       ! grep -Fq "$DISPLAY_DPI_COMMAND_MARKER" "$DISPLAY_DPI_COMMAND_PATH" 2>/dev/null; then
+        fail "A non-FLASH display DPI command already exists at $DISPLAY_DPI_COMMAND_PATH; preserving it."
+    fi
     if (( ! NO_ANIMATED_WALLPAPER )) &&
        { [[ -e "$WALLPAPER_COMMAND_PATH" || -L "$WALLPAPER_COMMAND_PATH" ]] &&
          ! grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$WALLPAPER_COMMAND_PATH" 2>/dev/null; }; then
@@ -434,7 +446,7 @@ install_app() {
         fail "A non-FLASH renderer exists at $APP_DIR/lowpaper; preserving it."
     fi
     local file
-    for file in flash-kali-system-tuner.py flash-kali-desktop-tuner.py flash-performance-tuner.py; do
+    for file in flash-kali-system-tuner.py flash-kali-desktop-tuner.py flash-kali-display-dpi.py flash-performance-tuner.py; do
         install -m 0644 "$TMP_DIR/$file" "$APP_DIR/$file.new"
         chmod 0755 "$APP_DIR/$file.new"
         mv -f -- "$APP_DIR/$file.new" "$APP_DIR/$file"
@@ -472,8 +484,14 @@ install_app() {
     install -m 0755 "$TMP_DIR/flash-kali-desktop-tuner" "$DESKTOP_COMMAND_PATH.new"
     mv -f -- "$DESKTOP_COMMAND_PATH.new" "$DESKTOP_COMMAND_PATH"
 
+    printf '#!/usr/bin/env bash\\n%s\\nset -Eeuo pipefail\\nexec python3 %q "$@"\\n' \\
+        "$DISPLAY_DPI_COMMAND_MARKER" "$APP_DIR/flash-kali-display-dpi.py" > "$TMP_DIR/flash-kali-display-dpi"
+    install -m 0755 "$TMP_DIR/flash-kali-display-dpi" "$DISPLAY_DPI_COMMAND_PATH.new"
+    mv -f -- "$DISPLAY_DPI_COMMAND_PATH.new" "$DISPLAY_DPI_COMMAND_PATH"
+
     log "Installed CLI: $COMMAND_PATH"
     log "Installed desktop CLI: $DESKTOP_COMMAND_PATH"
+    log "Installed display DPI CLI: $DISPLAY_DPI_COMMAND_PATH"
     if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
         warn "$BIN_DIR is not currently in PATH. Run: export PATH=\"$BIN_DIR:\$PATH\""
     fi
@@ -536,6 +554,12 @@ install_app() {
     else
         warn "Installation completed, but automatic desktop tuning could not be fully applied. Run: flash-kali-desktop-tuner apply"
     fi
+    log "Disabling automatic HiDPI scaling and enforcing a persistent 96-DPI desktop override..."
+    if "$DISPLAY_DPI_COMMAND_PATH" install --dpi 96; then
+        log "Persistent 96-DPI / 100% display override installed and applied."
+    else
+        warn "Display DPI override could not be fully applied. Run: flash-kali-display-dpi install --dpi 96"
+    fi
     if (( ! NO_ANIMATED_WALLPAPER )) && [[ -x "$WALLPAPER_COMMAND_PATH" ]]; then
         "$WALLPAPER_COMMAND_PATH" start || warn "Animated wallpaper did not start; the static OLED wallpaper remains active."
     fi
@@ -588,6 +612,9 @@ uninstall_app() {
     elif [[ -x "$OLED_THEME_COMMAND_PATH" ]]; then
         "$OLED_THEME_COMMAND_PATH" restore || warn "Some FLASH OLED appearance settings could not be restored."
     fi
+    if [[ -x "$DISPLAY_DPI_COMMAND_PATH" ]]; then
+        "$DISPLAY_DPI_COMMAND_PATH" restore || warn "Some FLASH display DPI settings could not be restored."
+    fi
     if [[ -x "$COMMAND_PATH" ]]; then
         "$COMMAND_PATH" restore --hardware || fail "Could not restore the native hardware profile; keeping the FLASH CLI installed."
     fi
@@ -608,6 +635,7 @@ uninstall_app() {
     rm -f -- \
         "$APP_DIR/flash-kali-system-tuner.py" \
         "$APP_DIR/flash-kali-desktop-tuner.py" \
+        "$APP_DIR/flash-kali-display-dpi.py" \
         "$APP_DIR/flash-oled-dark-mode-kali.sh" \
         "$APP_DIR/flash-kali-animated-wallpaper.sh" \
         "$APP_DIR/lowpaper" \
@@ -615,6 +643,8 @@ uninstall_app() {
         "$APP_DIR/flash-performance-tuner.py" \
         "$DESKTOP_COMMAND_PATH" \
         "$DESKTOP_COMMAND_PATH.new" \
+        "$DISPLAY_DPI_COMMAND_PATH" \
+        "$DISPLAY_DPI_COMMAND_PATH.new" \
         "$OLED_THEME_COMMAND_PATH" \
         "$OLED_THEME_COMMAND_PATH.new" \
         "$APP_DIR/flash-performance-tuner-install.sh" \
