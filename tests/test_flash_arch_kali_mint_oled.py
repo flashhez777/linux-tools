@@ -187,6 +187,17 @@ class ArchKaliMintOledTests(unittest.TestCase):
             self.assertIn(token, app)
         for legacy in ("background: #ffffff", "Windows 10 window, compositor", "Apply Windows 10 preset"):
             self.assertNotIn(legacy, app)
+    def test_xfwm_panel_is_installed_as_a_native_kali_app_and_launcher(self):
+        install_body = function_body(self.source, "install_kali_xfwm_control_panel")
+        for token in (
+            "apps/flash_dwm.py",
+            "FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1",
+            "FLASH_ARCH_KALI_MINT_XFWM_LAUNCHER_V1",
+            "write_managed_desktop_entry",
+            "Xfwm4 Compositor Tuning",
+        ):
+            self.assertIn(token, install_body)
+        self.assertIn("install_kali_xfwm_control_panel", function_body(self.source, "apply_arch_kali_mint_desktop"))
 
 
 if __name__ == "__main__":
