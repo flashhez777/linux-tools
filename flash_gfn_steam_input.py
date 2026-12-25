@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# FLASH_GFN_STEAM_INPUT_V1
 """Safe per-user Steam Input integration for FLASH GeForce NOW browser sessions."""
 
 from __future__ import annotations
