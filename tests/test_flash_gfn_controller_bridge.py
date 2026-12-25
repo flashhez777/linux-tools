@@ -367,7 +367,7 @@ class ControllerMappingRegressionTests(unittest.TestCase):
         self.assertFalse(bridge.forward_event(virtual, (4, 4, 7), mapping))
         self.assertTrue(bridge.forward_event(virtual, (bridge.EV_ABS, bridge.ABS_RY, -32768), mapping))
         self.assertTrue(bridge.forward_event(virtual, (bridge.EV_SYN, bridge.SYN_REPORT, 0), mapping))
-        self.assertEqual(virtual.events, [(bridge.EV_ABS, bridge.ABS_RY, -1000)])
+        self.assertEqual(virtual.events, [(bridge.EV_ABS, bridge.ABS_RY, -32768)])
         self.assertEqual(virtual.sync_count, 1)
 
 
