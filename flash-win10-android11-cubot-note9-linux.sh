@@ -221,6 +221,13 @@ install_launcher() {
   adb_cmd install -r "$apk"
   adb_cmd shell pm path "$PACKAGE" | grep -q '^package:' || die "Android Package Manager did not report $PACKAGE installed."
 
+  # Android 11 requires READ_EXTERNAL_STORAGE to read and back up the existing wallpaper.
+  adb_cmd shell pm grant "$PACKAGE" android.permission.READ_EXTERNAL_STORAGE
+  local wallpaper_permission
+  wallpaper_permission="$(adb_cmd shell pm check-permission android.permission.READ_EXTERNAL_STORAGE "$PACKAGE" | tr -d '\r')"
+  [[ "$wallpaper_permission" == "granted" ]] || die "Android did not grant READ_EXTERNAL_STORAGE for wallpaper backup (reported: $wallpaper_permission)."
+  ok "Android 11 wallpaper backup permission granted and verified."
+
   local home_component
   home_component="$(adb_cmd shell cmd package resolve-activity --brief \
     -a android.intent.action.MAIN -c android.intent.category.HOME -p "$PACKAGE" 2>/dev/null \
