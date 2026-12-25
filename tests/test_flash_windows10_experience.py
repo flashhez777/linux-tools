@@ -94,6 +94,12 @@ class Windows10ExperienceTests(unittest.TestCase):
             ),
             ["xfce4-screenshooter", "--fullscreen"],
         )
+        self.assertEqual(
+            snipping.build_capture_command(
+                "/usr/bin/gnome-screenshot", "screen", delay=2, clipboard=True
+            ),
+            ["/usr/bin/gnome-screenshot", "--delay", "2", "--clipboard"],
+        )
 
     def test_snipping_tool_validates_mode_and_delay(self):
         snipping = load_app("flash_windows10_snipping_tool.py")
