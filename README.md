@@ -855,6 +855,7 @@ The Xfce integration adds these familiar Windows-key bindings when the correspon
 | `Win+E` | FLASH File Explorer |
 | `Win+R` | FLASH Run dialog |
 | `Win+I` | FLASH Settings hub |
+| `Win+S` | Xfce Application Finder (when installed) |
 | `Win+Shift+S` | FLASH Snipping Tool |
 | `Win+V` | Xfce Clipman clipboard history (when `xfce4-clipman` is installed) |
 | `Win+L` | Lock the current session through `xflock4` |
@@ -865,7 +866,7 @@ The Xfce integration adds these familiar Windows-key bindings when the correspon
 | `Win+Ctrl+Left/Right` | Move to the previous/next virtual desktop |
 | `Ctrl+Shift+Esc` | FLASH Task Manager |
 
-The Xfce bootstrap installs `xfce4-screenshooter` and `xfce4-clipman` only when missing. Clipman is started through a user-level autostart entry; it does not add a panel item. The appearance installer never resets the current panel layout or reorders its plugins.
+The Xfce bootstrap installs `xfce4-screenshooter` and `xfce4-clipman` only when missing. Debian's Clipman package supplies its own XDG session autostart entry and the `xfce4-clipman-history` executable, so FLASH does not create a duplicate process or add a panel item. Win+S uses `xfce4-appfinder` when present. The appearance installer never resets the current panel layout or reorders its plugins.
 
 Shortcut management is transactional. The first apply stores the original Xfconf values in `~/.local/state/flash-windows10-experience/shortcuts.json`. Existing custom bindings are treated as user-owned and left unchanged. During restore, FLASH only resets or restores a value when it still equals the value FLASH installed. When a user has changed a binding after installation, the recovery utility and its manifest are retained so the remaining shortcut can be restored later.
 
