@@ -215,14 +215,27 @@ static void flash_build_default_axes(struct flash_gfn_state *state)
 		/* Some legacy HID devices report the second stick on Z/RZ. */
 		flash_set_axis(state, ABS_Z, ABS_RX, FLASH_AXIS_STICK);
 		flash_set_axis(state, ABS_RZ, ABS_RY, FLASH_AXIS_STICK);
-	} else {
-		flash_set_axis(state, ABS_Z, ABS_Z, FLASH_AXIS_TRIGGER);
-		flash_set_axis(state, ABS_RZ, ABS_RZ, FLASH_AXIS_TRIGGER);
 	}
 
-	if (!state->axis_kind[ABS_Z] && flash_has_axis(source, ABS_BRAKE))
+	/*
+	 * Detect triggers independently of the right-stick pair. Common xpad
+	 * and PlayStation devices expose RX/RY for the right stick and Z/RZ
+	 * simultaneously for the analog triggers; the two pairs must coexist.
+	 * Only claim Z/RZ as triggers if they were not consumed as a legacy
+	 * centered Z/RZ right-stick pair above.
+	 */
+	if (state->axis_kind[ABS_Z] == FLASH_AXIS_NONE_KIND &&
+	    flash_has_axis(source, ABS_Z))
+		flash_set_axis(state, ABS_Z, ABS_Z, FLASH_AXIS_TRIGGER);
+	if (state->axis_kind[ABS_RZ] == FLASH_AXIS_NONE_KIND &&
+	    flash_has_axis(source, ABS_RZ))
+		flash_set_axis(state, ABS_RZ, ABS_RZ, FLASH_AXIS_TRIGGER);
+
+	if (state->axis_kind[ABS_Z] == FLASH_AXIS_NONE_KIND &&
+	    flash_has_axis(source, ABS_BRAKE))
 		flash_set_axis(state, ABS_BRAKE, ABS_Z, FLASH_AXIS_TRIGGER);
-	if (!state->axis_kind[ABS_RZ] && flash_has_axis(source, ABS_GAS))
+	if (state->axis_kind[ABS_RZ] == FLASH_AXIS_NONE_KIND &&
+	    flash_has_axis(source, ABS_GAS))
 		flash_set_axis(state, ABS_GAS, ABS_RZ, FLASH_AXIS_TRIGGER);
 
 	flash_set_axis(state, ABS_HAT0X, ABS_HAT0X, FLASH_AXIS_HAT);
