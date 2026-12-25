@@ -89,9 +89,9 @@ public final class MainActivity extends Activity {
             Color.rgb(0, 105, 145), Color.rgb(63, 81, 110)
     };
 
-    private enum Page { HOME, APPS, GAMES, PERFORMANCE, SETTINGS }
+    private enum Page { PAGE_HOME, PAGE_APPS, PAGE_GAMES, PAGE_PERFORMANCE, PAGE_SETTINGS }
 
-    private Page currentPage = Page.HOME;
+    private Page currentPage = Page.PAGE_HOME;
     private boolean setupReady = false;
     private String currentQuery = "";
     private LinearLayout listContainer;
@@ -336,11 +336,11 @@ public final class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(dp(5), dp(5), dp(5), dp(5));
         bar.setBackgroundColor(Color.rgb(7, 29, 57));
-        addNavItem(bar, "START", Page.HOME);
-        addNavItem(bar, "APPS", Page.APPS);
-        addNavItem(bar, "GAMES", Page.GAMES);
-        addNavItem(bar, "SYSTEM", Page.PERFORMANCE);
-        addNavItem(bar, "SETUP", Page.SETTINGS);
+        addNavItem(bar, "START", Page.PAGE_HOME);
+        addNavItem(bar, "APPS", Page.PAGE_APPS);
+        addNavItem(bar, "GAMES", Page.PAGE_GAMES);
+        addNavItem(bar, "SYSTEM", Page.PAGE_PERFORMANCE);
+        addNavItem(bar, "SETUP", Page.PAGE_SETTINGS);
         return bar;
     }
 
@@ -388,7 +388,7 @@ public final class MainActivity extends Activity {
         page.addView(spacer(14));
         addActionPanel(page, "GAMING HUB", "Your installed games and session focus controls.",
                 "OPEN GAMES", () -> {
-                    currentPage = Page.GAMES;
+                    currentPage = Page.PAGE_GAMES;
                     renderScreen();
                 });
     }
