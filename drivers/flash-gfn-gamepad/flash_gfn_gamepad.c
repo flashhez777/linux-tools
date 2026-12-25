@@ -11,6 +11,7 @@
 #include <linux/bitops.h>
 #include <linux/errno.h>
 #include <linux/input.h>
+#include <linux/device.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/math64.h>
@@ -51,6 +52,7 @@ struct flash_gfn_pad {
     const char *profile;
     u16 vendor;
     u16 product;
+    bool xpad_compat;
     unsigned int deadzone;
     unsigned int invert_axes;
     u16 button_map[KEY_CNT];
@@ -118,6 +120,21 @@ static bool flash_gfn_is_source_gamepad(struct input_dev *dev)
     return has_face_button && has_stick_pair;
 }
 
+static bool flash_gfn_source_uses_xpad(struct input_dev *source)
+{
+    struct device *device;
+
+    if (flash_gfn_is_xpad(source->id.vendor, source->id.product))
+        return true;
+
+    for (device = source->dev.parent; device; device = device->parent) {
+        if (device->driver && !strcmp(device->driver->name, "xpad"))
+            return true;
+    }
+
+    return source->name && strnstr(source->name, "Xbox 360", 64);
+}
+
 static const char *flash_gfn_detect_profile(struct input_dev *source)
 {
     if (source->id.vendor == 0x054c) {
@@ -134,7 +151,7 @@ static const char *flash_gfn_detect_profile(struct input_dev *source)
         }
     }
 
-    if (flash_gfn_is_xpad(source->id.vendor, source->id.product))
+    if (flash_gfn_source_uses_xpad(source))
         return "xbox360-xpad";
 
     if (strnstr(source->name ? source->name : "", "Xbox", 64) ||
@@ -203,9 +220,14 @@ static unsigned int flash_gfn_map_button(struct flash_gfn_pad *pad,
         return target;
 
     if (source_code == BTN_SOUTH || source_code == BTN_EAST ||
-        source_code == BTN_WEST || source_code == BTN_NORTH)
-        return flash_gfn_map_face_button(pad->vendor, pad->product,
-                                         source_code);
+        source_code == BTN_WEST || source_code == BTN_NORTH) {
+        if (pad->xpad_compat) {
+            if (source_code == BTN_NORTH)
+                return BTN_WEST;
+            if (source_code == BTN_WEST)
+                return BTN_NORTH;
+        }
+    }
 
     return source_code;
 }
@@ -569,6 +591,27 @@ static void flash_gfn_configure_virtual_device(struct flash_gfn_pad *pad,
     input_set_drvdata(virtual_dev, pad);
 }
 
+static void flash_gfn_sync_initial_state(struct flash_gfn_pad *pad)
+{
+    struct input_dev *source = pad->handle.dev;
+    unsigned int code;
+
+    /* Mirror controls that were already held when the kernel handler attached. */
+    for (code = 0; code < KEY_CNT; code++) {
+        if (test_bit(code, source->key)) {
+            if (flash_gfn_is_valid_output_button(code))
+                flash_gfn_handle_key(pad, code, 1);
+        }
+    }
+
+    for (code = 0; code < ABS_CNT; code++) {
+        if (flash_gfn_axis_exists(source, code))
+            flash_gfn_handle_abs(pad, code, source->absinfo[code].value);
+    }
+
+    input_sync(pad->virtual_dev);
+}
+
 static void flash_gfn_cleanup_pad(struct flash_gfn_pad *pad)
 {
     if (!pad)
@@ -624,6 +667,7 @@ static int flash_gfn_connect(struct input_handler *handler,
     pad->vendor = source->id.vendor;
     pad->product = source->id.product;
     pad->profile = flash_gfn_detect_profile(source);
+    pad->xpad_compat = flash_gfn_source_uses_xpad(source);
     pad->deadzone = min(default_deadzone, FLASH_GFN_MAX_DEADZONE);
     pad->z_pair_is_right_stick = flash_gfn_z_pair_is_stick(source);
     for (index = 0; index < KEY_CNT; index++)
@@ -686,6 +730,8 @@ static int flash_gfn_connect(struct input_handler *handler,
         }
         pad->source_grabbed = true;
     }
+
+    flash_gfn_sync_initial_state(pad);
 
     dev_info(&source->dev,
              "FLASH gamepad profile=%s, virtual=%04x:%04x, deadzone=%u, exclusive=%s\n",
