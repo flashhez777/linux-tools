@@ -260,7 +260,7 @@ def _device_pci_address(card: str) -> str:
 
 
 MAX_PERFORMANCE_STATE_PATH = Path("/var/lib/flash-intel-autotune/max-performance-state.json")
-PCI_BDF_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]")
+PCI_BDF_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
 
 
 def _read_max_performance_state() -> dict[str, Any] | None:
