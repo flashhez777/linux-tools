@@ -838,7 +838,13 @@ flash-media-player ~/Videos/example.mp4
 flash-photo-viewer ~/Pictures/example.jpg
 ```
 
-The installer validates each downloaded Python source against its FLASH identity marker and Python syntax before installing it. Reapplying the profile does not require replacing Kali's system File Manager or Task Manager packages. `restore` rolls back the profile-managed app launchers, desktop entries, MIME defaults, Xfce preferred File Manager helper and Xfwm4 theme.
+The installer validates each downloaded Python source against its FLASH identity marker and Python syntax before installing it. Existing app sources are cached between desktop logins; to force-refresh the six app sources after an update, run:
+
+```bash
+FLASH_WINDOWS10_UPDATE_APPS=1 ~/.local/bin/flash-oled-dark-mode-kali.sh apply --desktop xfce
+```
+
+Reapplying the profile does not require replacing Kali's system File Manager or Task Manager packages. `restore` rolls back the profile-managed app launchers, desktop entries, MIME defaults, Xfce preferred File Manager helper and Xfwm4 theme.
 
 ### Desktop coverage
 
