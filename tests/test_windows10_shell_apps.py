@@ -302,6 +302,33 @@ class Windows10ShellAppsTests(unittest.TestCase):
         ):
             self.assertIn(value, self.profile)
 
+    def test_new_shell_app_manifest_markers_are_exact_bash_array_values(self):
+        app_block_start = self.profile.index("local -a app_files=(")
+        app_block_end = self.profile.index("\n  )", app_block_start)
+        app_block = self.profile[app_block_start:app_block_end]
+        for entry in (
+            '"flash_photo_viewer.py|FLASH_WINDOWS10_PHOTO_VIEWER_V1"',
+            '"flash_windows10_settings.py|FLASH_WINDOWS10_SETTINGS_CENTER_V1"',
+            '"flash_windows10_run.py|FLASH_WINDOWS10_RUN_DIALOG_V1"',
+            '"flash_windows10_snipping_tool.py|FLASH_WINDOWS10_SNIPPING_TOOL_V1"',
+        ):
+            self.assertIn(entry, app_block)
+            self.assertNotIn(entry + ",", app_block)
+
+    def test_thunar_sound_source_url_uses_an_actual_commit_not_the_blob_sha(self):
+        self.assertIn(
+            'THUNAR_SOUND_MODULE_SOURCE_COMMIT="ed22f92485ea55af08741a69ec7336c1b38a4572"',
+            self.profile,
+        )
+        self.assertIn(
+            'https://raw.githubusercontent.com/flashhez777/linux-tools/${THUNAR_SOUND_MODULE_SOURCE_COMMIT}/assets/flash_thunar_sound.c',
+            self.profile,
+        )
+        self.assertNotIn(
+            'THUNAR_SOUND_MODULE_SOURCE_COMMIT="a9b66294e352e89a3ba04ee5146e3f4a48d26f81"',
+            self.profile,
+        )
+
     def test_shell_app_installer_expands_download_array_and_uses_a_temporary_directory(self):
         for value in (
             'mktemp -d "${TMPDIR:-/tmp}/flash-windows10-apps.XXXXXX"',

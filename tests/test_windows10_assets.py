@@ -237,7 +237,7 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
         self.assertIn("FLASH_WINDOWS10_GTK_PATH", self.profile)
         self.assertIn("GTK_PATH=", self.profile)
         self.assertIn("flash-thunar-sound", self.profile)
-        self.assertIn('THUNAR_SOUND_MODULE_SOURCE_COMMIT="a9b66294e352e89a3ba04ee5146e3f4a48d26f81"', self.profile)
+        self.assertIn('THUNAR_SOUND_MODULE_SOURCE_COMMIT="ed22f92485ea55af08741a69ec7336c1b38a4572"', self.profile)
         self.assertIn('raw.githubusercontent.com/flashhez777/linux-tools/${THUNAR_SOUND_MODULE_SOURCE_COMMIT}/assets/flash_thunar_sound.c', self.profile)
         self.assertIn("'.local/lib/gtk-3.0/modules/libflash-thunar-sound.so'", self.profile)
         self.assertIn("'.xsessionrc'", self.profile)

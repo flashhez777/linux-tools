@@ -174,7 +174,14 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("data-flash-windows10-light-oled-release", self.source)
         self.assertIn("restore_xfconf", self.source)
 
-    def test_xfce_panel_configuration_is_preserved_and_legacy_restore_remains(self):
+    def test_xfconf_array_restore_uses_supported_force_array_option(self):
+        start = self.source.index("restore_xfconf_arrays() {")
+        end = self.source.index("\n}\n", start)
+        restore_function = self.source[start:end]
+        self.assertIn("--create --force-array", restore_function)
+        self.assertNotIn("--array", restore_function)
+
+    def test_xfce_panel_configuration_is_preserved_and_explicit_restore_remains(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
         end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
@@ -187,6 +194,8 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertIn(value, self.source)
         self.assertIn("XDG_SESSION_DESKTOP", self.source)
         self.assertIn("pgrep -x xfdesktop", self.source)
+        self.assertNotIn("restore_legacy_profile_if_detected", self.source)
+        self.assertIn('info "Existing first-run backup preserved; installation will not restore or reset user settings."', self.source)
 
     def test_windows10_desktop_entries_provide_explorer_task_manager_and_shortcut(self):
         for value in (
@@ -317,7 +326,7 @@ if "-l" in args or "--list" in args:
             print(entry_prop)
 elif "--reset" in args or "-r" in args:
     entries.pop(key, None)
-elif "--array" in args or "-a" in args:
+elif "--force-array" in args or "-a" in args:
     if key not in entries and "--create" not in args and "-n" not in args:
         sys.exit(1)
     values = []
@@ -344,7 +353,7 @@ else:
     else:
         print(value)
 
-if "--reset" in args or "-r" in args or "--set" in args or "-s" in args or "--array" in args or "-a" in args:
+if "--reset" in args or "-r" in args or "--set" in args or "-s" in args or "--force-array" in args or "-a" in args:
     store.write_text("".join(
         f"{c}|{p}|{kind}|{value}\\n"
         for (c, p), (kind, value) in sorted(entries.items())
@@ -382,6 +391,10 @@ markers = {
     "flash_dwm.py": "FLASH_WINDOWS10_DWM_CONTROL_V1",
     "flash_media_player.py": "FLASH_WINDOWS10_MEDIA_PLAYER_V1",
     "flash_photo_viewer.py": "FLASH_WINDOWS10_PHOTO_VIEWER_V1",
+    "flash_windows10_settings.py": "FLASH_WINDOWS10_SETTINGS_CENTER_V1",
+    "flash_windows10_run.py": "FLASH_WINDOWS10_RUN_DIALOG_V1",
+    "flash_windows10_snipping_tool.py": "FLASH_WINDOWS10_SNIPPING_TOOL_V1",
+    "flash_windows10_shortcuts.py": "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1",
 }
 filename = url.split("?", 1)[0].rsplit("/", 1)[-1]
 if filename in markers:
@@ -464,6 +477,19 @@ else:
             installed = subprocess.run([ "bash", str(SCRIPT), "install", "--motion", "full"], env=env,
                                        capture_output=True, text=True)
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+            installed_apps = home / ".local/lib/flash-windows10/apps"
+            installed_launchers = home / ".local/bin"
+            for filename, marker, launcher in (
+                ("flash_photo_viewer.py", "FLASH_WINDOWS10_PHOTO_VIEWER_V1", "flash-photo-viewer"),
+                ("flash_windows10_settings.py", "FLASH_WINDOWS10_SETTINGS_CENTER_V1", "flash-settings"),
+                ("flash_windows10_run.py", "FLASH_WINDOWS10_RUN_DIALOG_V1", "flash-run"),
+                ("flash_windows10_snipping_tool.py", "FLASH_WINDOWS10_SNIPPING_TOOL_V1", "flash-snipping-tool"),
+                ("flash_windows10_shortcuts.py", "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1", "flash-windows10-experience"),
+            ):
+                source_file = installed_apps / filename
+                self.assertTrue(source_file.is_file(), f"missing installed app source: {filename}")
+                self.assertIn(marker, source_file.read_text(encoding="utf-8"))
+                self.assertTrue((installed_launchers / launcher).is_file(), f"missing launcher: {launcher}")
             self.assertIn("#FFFFFF", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
             self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/cinnamon/cinnamon.css").exists())
             gtk3_theme_css = home / ".themes/FLASH-Windows10-Light-OLED/gtk-3.0/gtk.css"
@@ -585,6 +611,20 @@ else:
             self.assertIn("FLASH Windows 10 Light OLED", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
+            reinstalled = subprocess.run(
+                ["bash", str(SCRIPT), "install", "--motion", "full"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(reinstalled.returncode, 0, reinstalled.stdout + reinstalled.stderr)
+            self.assertIn("Existing first-run backup preserved", reinstalled.stdout)
+            self.assertNotIn("Original user settings restored", reinstalled.stdout)
+            self.assertNotIn("restoring the saved first-run settings", reinstalled.stderr)
+            current_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
+            self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN", current_css)
+            current_xfconf = xfconf_store.read_text(encoding="utf-8")
+            self.assertIn("xfce4-panel|/panels|array:int|0", current_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10" + chr(31) + "11", current_xfconf)
+
             repaired = subprocess.run(["bash", str(SCRIPT), "repair"], env=env,
                                       capture_output=True, text=True)
             self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
@@ -596,6 +636,8 @@ else:
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
                                       capture_output=True, text=True)
             self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+            self.assertNotIn("Unknown option --array", restored.stderr)
+            self.assertNotIn("Could not restore Xfconf array", restored.stderr)
             self.assertEqual((home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"), original_css)
             self.assertEqual((home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8"), original_settings)
             self.assertEqual((home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8"), original_terminal)
