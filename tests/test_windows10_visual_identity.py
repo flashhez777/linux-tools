@@ -130,7 +130,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
 
     def test_existing_xfce_panel_and_all_items_are_left_untouched(self):
         start = self.source.index("apply_xfce_windows10_taskbar() {")
-        end = self.source.index("\\n}\\n", start)
+        end = self.source.index("\n}\n", start)
         panel_function = self.source[start:end]
         for operation in (
             "xfconf_set xfce4-panel",
