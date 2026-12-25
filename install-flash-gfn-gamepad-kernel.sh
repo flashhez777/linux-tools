@@ -59,7 +59,7 @@ command -v dkms >/dev/null 2>&1 || {
         log "Installing build dependencies: $MISSING"
         apt-get update || fail "APT update failed."
         DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $MISSING || fail "Could not install DKMS/build dependencies and matching kernel headers."
-    }
+    fi
 }
 
 if [ "$UNINSTALL" -eq 1 ]; then
