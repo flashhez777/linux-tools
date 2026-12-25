@@ -10,7 +10,7 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
-WINDOWS10_THEME_VERSION=3
+WINDOWS10_THEME_VERSION=4
 WINDOWS10_RELEASE="22H2"
 WINDOWS10_DESKTOP_IDENTITY_MARKER="FLASH_WINDOWS10_DESKTOP_IDENTITY_V1"
 WINDOWS10_TASKBAR_SIZE=40
@@ -762,6 +762,9 @@ xfconf_targets() {
     'xfwm4|/general/wrap_workspaces' \
     'xfwm4|/general/scroll_workspaces' \
     'xfwm4|/general/snap_width' \
+    'xfwm4|/general/snap_resist' \
+    'xfwm4|/general/placement_mode' \
+    'xfwm4|/general/placement_ratio' \
     'xfwm4|/general/double_click_time' \
     'xfwm4|/general/double_click_distance' \
     'xfwm4|/general/move_opacity' \
@@ -787,9 +790,10 @@ xfconf_targets() {
     'xfce4-terminal|/font-name' \
     'xfce4-terminal|/font-use-system' \
     'xfce4-terminal|/misc-always-show-tabs' \
-    'xfce4-terminal|/misc-show-menubar' \
-    'xfce4-terminal|/misc-show-toolbar' \
-    'xfce4-terminal|/misc-show-borders' \
+    'xfce4-terminal|/misc-menubar-default' \
+    'xfce4-terminal|/misc-toolbar-default' \
+    'xfce4-terminal|/misc-borders-default' \
+    'xfce4-terminal|/misc-tab-position' \
     'xfce4-terminal|/misc-cursor-blinks' \
     'xfce4-terminal|/misc-cursor-shape' \
     'xfce4-terminal|/misc-mouse-autohide' \
@@ -2639,6 +2643,9 @@ apply_xfce_appearance() {
   xfconf_set xfwm4 /general/wrap_workspaces false bool || warn "Could not wrap across workspaces."
   xfconf_set xfwm4 /general/scroll_workspaces false bool || warn "Could not disable accidental workspace changes while scrolling."
   xfconf_set xfwm4 /general/snap_width 10 int || warn "Could not set window snap distance."
+  xfconf_set xfwm4 /general/snap_resist true bool || warn "Could not enable snap resistance."
+  xfconf_set xfwm4 /general/placement_mode center string || warn "Could not set centered window placement."
+  xfconf_set xfwm4 /general/placement_ratio 50 int || warn "Could not set the window placement ratio."
   xfconf_set xfwm4 /general/double_click_time 250 int || warn "Could not set titlebar double-click timing."
   xfconf_set xfwm4 /general/double_click_distance 5 int || warn "Could not set titlebar double-click distance."
   xfconf_set xfwm4 /general/move_opacity 100 int || warn "Could not set window move opacity."
@@ -2657,9 +2664,10 @@ apply_xfce_appearance() {
   xfconf_set xfce4-terminal /font-name "$MONO_FONT 10" || warn "Could not set Xfce Terminal font."
   xfconf_set xfce4-terminal /font-use-system false bool || warn "Could not set Xfce Terminal font mode."
   xfconf_set xfce4-terminal /misc-always-show-tabs true bool || warn "Could not enable Windows Terminal-style tabs."
-  xfconf_set xfce4-terminal /misc-show-menubar false bool || warn "Could not hide the legacy terminal menubar."
-  xfconf_set xfce4-terminal /misc-show-toolbar false bool || warn "Could not hide the legacy terminal toolbar."
-  xfconf_set xfce4-terminal /misc-show-borders false bool || warn "Could not remove legacy terminal borders."
+  xfconf_set xfce4-terminal /misc-menubar-default false bool || warn "Could not hide the legacy terminal menubar."
+  xfconf_set xfce4-terminal /misc-toolbar-default false bool || warn "Could not hide the legacy terminal toolbar."
+  xfconf_set xfce4-terminal /misc-borders-default false bool || warn "Could not remove legacy terminal borders."
+  xfconf_set xfce4-terminal /misc-tab-position GTK_POS_TOP || warn "Could not set terminal tabs to the top."
   xfconf_set xfce4-terminal /misc-cursor-blinks false bool || warn "Could not set a steady terminal cursor."
   xfconf_set xfce4-terminal /misc-cursor-shape TERMINAL_CURSOR_SHAPE_IBEAM || warn "Could not set the terminal I-beam cursor."
   xfconf_set xfce4-terminal /misc-mouse-autohide true bool || warn "Could not enable terminal mouse auto-hide."
@@ -2669,7 +2677,7 @@ apply_xfce_appearance() {
   xfconf_set xfce4-terminal /scrolling-on-output false bool || warn "Could not auto-scroll on command output."
   xfconf_set xfce4-terminal /scrolling-on-keystroke true bool || warn "Could not enable key-triggered terminal scrolling."
   xfconf_set xfce4-terminal /scrolling-unlimited false bool || warn "Could not set bounded terminal scrollback."
-  xfconf_set xfce4-terminal /tab-position GTK_POS_TOP || warn "Could not set terminal tabs to the top."
+  xfconf_set xfce4-terminal /misc-tab-position GTK_POS_TOP || warn "Could not set terminal tabs to the top."
   xfconf_set xfce4-terminal /title-mode TERMINAL_TITLE_REPLACE || warn "Could not set terminal title mode."
   xfconf_set xfce4-terminal /title-initial "Command Prompt" || warn "Could not set terminal initial title."
   if [[ -z "$xfwm_theme" ]]; then
@@ -4327,9 +4335,10 @@ write_xfce_terminal() {
   ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
   ini_set "$file" Configuration MiscDefaultGeometry '100x30'
   ini_set "$file" Configuration MiscAlwaysShowTabs 'TRUE'
-  ini_set "$file" Configuration MiscShowMenubar 'FALSE'
-  ini_set "$file" Configuration MiscShowToolbar 'FALSE'
-  ini_set "$file" Configuration MiscShowBorders 'FALSE'
+  ini_set "$file" Configuration MiscMenubarDefault 'FALSE'
+  ini_set "$file" Configuration MiscToolbarDefault 'FALSE'
+  ini_set "$file" Configuration MiscBordersDefault 'FALSE'
+  ini_set "$file" Configuration MiscTabPosition 'GTK_POS_TOP'
   ini_set "$file" Configuration MiscCursorBlinks 'FALSE'
   ini_set "$file" Configuration MiscCursorShape 'TERMINAL_CURSOR_SHAPE_IBEAM'
   ini_set "$file" Configuration MiscMouseAutohide 'TRUE'
