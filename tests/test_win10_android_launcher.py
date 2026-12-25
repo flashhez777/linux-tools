@@ -52,6 +52,7 @@ class Win10AndroidLauncherTests(unittest.TestCase):
     def test_limits_scope_to_normal_launcher_and_wallpaper_permissions(self):
         self.assertIn('android.permission.SET_WALLPAPER', self.manifest)
         self.assertIn('android.permission.READ_EXTERNAL_STORAGE', self.manifest)
+        self.assertIn('android.intent.category.LAUNCHER', self.manifest)
         self.assertNotIn('android.permission.MANAGE_EXTERNAL_STORAGE', self.manifest)
         self.assertNotIn('android.permission.WRITE_SETTINGS', self.manifest)
         self.assertNotIn('android.permission.BIND_ACCESSIBILITY_SERVICE', self.manifest)
@@ -60,14 +61,27 @@ class Win10AndroidLauncherTests(unittest.TestCase):
         self.assertIn('targetSdk 30', self.build)
         self.assertIn('minSdk 26', self.build)
         self.assertIn('versionCode 1', self.build)
-        self.assertIn('assembleDebug', self.workflow)
+        self.assertIn('applicationIdSuffix ".termux"', self.build)
+        self.assertIn('assembleHostDebug', self.workflow)
+        self.assertIn('assembleTermuxDebug', self.workflow)
         self.assertIn('apksigner', self.workflow)
         self.assertIn('verify --verbose', self.workflow)
+
+    def test_termux_variant_requests_home_role_and_wallpaper_permission_in_app(self):
+        self.assertIn('RoleManager.ROLE_HOME', self.java)
+        self.assertIn('createRequestRoleIntent', self.java)
+        self.assertIn('REQUEST_HOME_ROLE', self.java)
+        self.assertIn('requestPermissions(', self.java)
+        self.assertIn('REQUEST_WALLPAPER_READ_PERMISSION', self.java)
+        self.assertIn('ORIGINAL_WALLPAPER_BACKUP_SKIPPED_PERMISSION', self.java)
+        self.assertIn('WALLPAPER_READ_PERMISSION_DENIED_BACKUP_WILL_BE_SKIPPED', self.java)
 
     def test_build_workflow_publishes_apk_and_sha256_for_host_installers(self):
         self.assertIn('FLASH-Windows10-AndroidLauncher.apk', self.workflow)
         self.assertIn('sha256sum', self.workflow)
         self.assertIn('win10-android-launcher-v1', self.workflow)
+        self.assertIn('win10-android-termux-v1', self.workflow)
+        self.assertIn('FLASH-Windows10-TermuxLauncher.apk', self.workflow)
         self.assertIn('gh release upload', self.workflow)
         self.assertIn('gh release create', self.workflow)
 
