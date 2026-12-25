@@ -111,7 +111,7 @@ ensure_dependencies() {
     gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
     gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-gtk3 \
     build-essential pkg-config libgtk-3-dev libcanberra-dev libcanberra0 \
-    libcanberra-gtk-module libcanberra-gtk3-module libcanberra-pulse \
+    libcanberra-gtk3-module libcanberra-pulse \
     gnome-session-canberra sound-theme-freedesktop; do
     package_installed "$package" || missing+=("$package")
   done
