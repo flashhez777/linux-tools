@@ -41,11 +41,11 @@ Usage:
 
 Downloads and validates the active profile from linux-tools/main, installs it
 to ~/.local/bin, applies it, and verifies the OLED outputs. For Xfce it installs
-only missing Terminal, Mousepad, Xfconf, GSettings and PyGObject/GTK3 prerequisites.
+only missing curl, Python 3, Terminal, Mousepad, Xfconf, GSettings and PyGObject/GTK3 prerequisites.
 It does not upgrade the OS or run apt upgrade, dist-upgrade or autoremove.
 
 Run as your normal desktop user, never with sudo. Sudo is requested only when
-APT must add missing prerequisites.
+the package manager must add missing prerequisites.
 
 Kali's native panel, menu, icon theme, sound theme, shortcuts and desktop
 environment are preserved. It does not install another desktop environment, replace the native panel with
