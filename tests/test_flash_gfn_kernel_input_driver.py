@@ -242,6 +242,14 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertIn("return source_code", mapping)
         self.assertNotIn("FLASH_PROFILE_XBOX360", mapping)
 
+    def test_virtual_device_state_is_set_before_sysfs_registration_exposes_attributes(self):
+        start = self.source.index("static int flash_gfn_connect")
+        end = self.source.index("static bool flash_gfn_match", start)
+        function = self.source[start:end]
+        self.assertLess(function.index("state->virtual = virtual"),
+                        function.index("input_register_device(virtual)"))
+        self.assertIn("state->virtual = NULL", function)
+
     def test_startup_snapshot_is_reported_before_source_event_lock_is_released(self):
         start = self.source.index("static void flash_prime_virtual_state")
         end = self.source.index("static void flash_gfn_event", start)
