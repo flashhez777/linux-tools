@@ -593,7 +593,7 @@ write_managed_desktop_entry() {
 }
 
 install_kali_xfwm_control_panel() {
-  local source="$FLASH_DWM_SOURCE"
+  local source="$(printenv FLASH_DWM_SOURCE 2>/dev/null || true)"
   local app="$HOME/.local/lib/flash-arch-kali-mint/apps/flash_dwm.py"
   local launcher="$HOME/.local/bin/flash-dwm"
   local desktop="$HOME/.local/share/applications/flash-dwm.desktop"
