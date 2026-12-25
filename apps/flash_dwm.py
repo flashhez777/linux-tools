@@ -97,7 +97,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
     """User-level tuning panel for the active Xfwm4 manager and compositor."""
 
     def __init__(self):
-        super().__init__(title="Desktop Window Manager")
+        super().__init__(title="Xfwm4 Compositor Tuning")
         self.set_default_size(820, 760)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_name("preferences-system")
