@@ -20,6 +20,13 @@ class KernelGamepadInstallerTests(unittest.TestCase):
         self.assertIn("flash_gfn_gamepad.c", self.source)
         self.assertIn("flash_gfn_gamepad_map.h", self.source)
 
+    def test_installer_prefers_local_checkout_sources_for_private_feature_branches(self):
+        self.assertIn('SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"', self.source)
+        self.assertIn('local_source="$SCRIPT_DIR/$relative_path"', self.source)
+        self.assertIn('if [ -f "$local_source" ] && [ ! -L "$local_source" ]; then', self.source)
+        self.assertIn('fetch_repo_file "drivers/flash-gfn-gamepad/$file"', self.source)
+        self.assertIn('fetch_repo_file "flash_gfn_gamepad_profiles.py"', self.source)
+
     def test_installer_uses_dkms_and_matching_running_kernel_headers(self):
         self.assertIn("dkms add -m", self.source)
         self.assertIn("dkms build -m", self.source)
