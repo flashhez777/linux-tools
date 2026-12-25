@@ -53,6 +53,7 @@ struct flash_gfn_pad {
     u16 vendor;
     u16 product;
     bool xpad_compat;
+    u64 profile_id;
     unsigned int deadzone;
     unsigned int invert_axes;
     u16 button_map[KEY_CNT];
@@ -63,7 +64,6 @@ struct flash_gfn_pad {
     bool source_opened;
     bool source_grabbed;
     bool virtual_registered;
-    bool sysfs_registered;
 };
 
 static struct input_handler flash_gfn_handler;
@@ -133,6 +133,38 @@ static bool flash_gfn_source_uses_xpad(struct input_dev *source)
     }
 
     return source->name && strnstr(source->name, "Xbox 360", 64);
+}
+
+static u64 flash_gfn_hash_identity(struct input_dev *source)
+{
+    const u64 offset_basis = 14695981039346656037ULL;
+    const u64 prime = 1099511628211ULL;
+    const char *identity;
+    const u8 *bytes;
+    u64 hash = offset_basis;
+    u16 ids[3] = {
+        source->id.bustype,
+        source->id.vendor,
+        source->id.product,
+    };
+    size_t index;
+
+    /* Hash IDs plus HID unique serial when present; never expose the serial. */
+    bytes = (const u8 *)ids;
+    for (index = 0; index < sizeof(ids); index++) {
+        hash ^= bytes[index];
+        hash *= prime;
+    }
+
+    identity = source->uniq && *source->uniq ? source->uniq :
+               source->phys && *source->phys ? source->phys :
+               source->name ? source->name : "unknown-controller";
+    for (index = 0; identity[index]; index++) {
+        hash ^= (u8)identity[index];
+        hash *= prime;
+    }
+
+    return hash ? hash : 1;
 }
 
 static const char *flash_gfn_detect_profile(struct input_dev *source)
@@ -379,6 +411,19 @@ static ssize_t profile_show(struct device *device,
 }
 static DEVICE_ATTR_RO(profile);
 
+static ssize_t profile_id_show(struct device *device,
+                                struct device_attribute *attribute,
+                                char *buffer)
+{
+    struct input_dev *input = to_input_dev(device);
+    struct flash_gfn_pad *pad = input_get_drvdata(input);
+
+    (void)attribute;
+    return sysfs_emit(buffer, "%016llx\\n",
+                      pad ? (unsigned long long)pad->profile_id : 0ULL);
+}
+static DEVICE_ATTR_RO(profile_id);
+
 static ssize_t deadzone_show(struct device *device,
                              struct device_attribute *attribute, char *buffer)
 {
@@ -538,6 +583,7 @@ static DEVICE_ATTR_RW(button_map);
 
 static struct attribute *flash_gfn_pad_attributes[] = {
     &dev_attr_profile.attr,
+    &dev_attr_profile_id.attr,
     &dev_attr_deadzone.attr,
     &dev_attr_invert_axes.attr,
     &dev_attr_button_map.attr,
@@ -547,6 +593,11 @@ static struct attribute *flash_gfn_pad_attributes[] = {
 static const struct attribute_group flash_gfn_pad_attribute_group = {
     .name = "flash_gfn",
     .attrs = flash_gfn_pad_attributes,
+};
+
+static const struct attribute_group *flash_gfn_pad_groups[] = {
+    &flash_gfn_pad_attribute_group,
+    NULL,
 };
 
 static void flash_gfn_configure_virtual_device(struct flash_gfn_pad *pad,
@@ -561,6 +612,7 @@ static void flash_gfn_configure_virtual_device(struct flash_gfn_pad *pad,
     virtual_dev->id.product = XBOX360_PRODUCT;
     virtual_dev->id.version = 0x0100;
     virtual_dev->dev.parent = &source->dev;
+    virtual_dev->dev.groups = flash_gfn_pad_groups;
 
     input_set_capability(virtual_dev, EV_KEY, BTN_SOUTH);
     input_set_capability(virtual_dev, EV_KEY, BTN_EAST);
@@ -629,11 +681,6 @@ static void flash_gfn_cleanup_pad(struct flash_gfn_pad *pad)
         input_unregister_handle(&pad->handle);
         pad->handle_registered = false;
     }
-    if (pad->sysfs_registered && pad->virtual_dev) {
-        sysfs_remove_group(&pad->virtual_dev->dev.kobj,
-                           &flash_gfn_pad_attribute_group);
-        pad->sysfs_registered = false;
-    }
     if (pad->virtual_registered && pad->virtual_dev) {
         input_unregister_device(pad->virtual_dev);
         pad->virtual_dev = NULL;
@@ -666,6 +713,7 @@ static int flash_gfn_connect(struct input_handler *handler,
 
     pad->vendor = source->id.vendor;
     pad->product = source->id.product;
+    pad->profile_id = flash_gfn_hash_identity(source);
     pad->profile = flash_gfn_detect_profile(source);
     pad->xpad_compat = flash_gfn_source_uses_xpad(source);
     pad->deadzone = min(default_deadzone, FLASH_GFN_MAX_DEADZONE);
@@ -694,14 +742,6 @@ static int flash_gfn_connect(struct input_handler *handler,
         return error;
     }
     pad->virtual_registered = true;
-
-    error = sysfs_create_group(&virtual_dev->dev.kobj,
-                               &flash_gfn_pad_attribute_group);
-    if (error) {
-        flash_gfn_cleanup_pad(pad);
-        return error;
-    }
-    pad->sysfs_registered = true;
 
     pad->handle.dev = source;
     pad->handle.handler = &flash_gfn_handler;
