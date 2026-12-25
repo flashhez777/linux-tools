@@ -11,6 +11,7 @@ APP_FILE="$APP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_FILE="$APP_DIR/install-flash-geforce-now-controller-bridge.sh"
 NATIVE_INTEGRATION_FILE="$APP_DIR/flash_gfn_native_integration.py"
 BRIDGE_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller-bridge.service"
+PROFILE_SERVICE="/etc/systemd/system/flash-gfn-input-profiles.service"
 BRIDGE_SYSTEM_INSTALL_DIR="/usr/local/lib/flash-geforce-now-kali"
 BIN_DIR="$HOME/.local/bin"
 BIN_FILE="$BIN_DIR/flash-geforce-now-kali"
@@ -94,7 +95,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
         log "Restoring the original NVIDIA GeForce NOW application-menu entry."
         python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."
     fi
-    if [ -d /sys/module/flash_gfn_input ] || [ -e /etc/systemd/system/flash-gfn-input-profiles.service ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_input_profiles.py" ] || [ -e "$BRIDGE_SERVICE_FILE" ]; then
+    if [ -d /sys/module/flash_gfn_input ] || [ -e "$PROFILE_SERVICE" ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_input_profiles.py" ] || [ -e "$BRIDGE_SERVICE_FILE" ]; then
         if [ -f "$BRIDGE_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_FILE"; then
             log "Removing the FLASH kernel-native controller mapper and restoring its profile-service state."
             bash "$BRIDGE_INSTALLER_FILE" --uninstall || fail "Could not safely remove the FLASH kernel controller mapper; application files were retained."
