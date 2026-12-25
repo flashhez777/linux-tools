@@ -159,9 +159,9 @@ class ControllerMappingRegressionTests(unittest.TestCase):
             self.resolution = resolution
 
     class MappedFakeDevice:
-        def __init__(self, name, capabilities, ranges=None):
+        def __init__(self, name, capabilities, ranges=None, phys="usb-2/input0"):
             self.name = name
-            self.phys = "usb-2/input0"
+            self.phys = phys
             self._capabilities = capabilities
             self._ranges = ranges or {}
 
@@ -316,6 +316,44 @@ class ControllerMappingRegressionTests(unittest.TestCase):
         self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_BRAKE, 255), (bridge.EV_ABS, bridge.ABS_Z, 255))
         self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_GAS, 255), (bridge.EV_ABS, bridge.ABS_RZ, 255))
 
+
+
+    def test_split_buttons_and_axes_event_nodes_group_into_one_physical_gamepad(self):
+        buttons = self.MappedFakeDevice(
+            "Xbox Wireless Controller",
+            {bridge.EV_KEY: [0x130, 0x131, 0x136, 0x137]},
+            phys="usb-2/input0",
+        )
+        axes = self.MappedFakeDevice(
+            "Xbox Wireless Controller",
+            {bridge.EV_ABS: [0, 1, 3, 4]},
+            {
+                0: self.AbsInfo(512, 0, 1023),
+                1: self.AbsInfo(512, 0, 1023),
+                3: self.AbsInfo(512, 0, 1023),
+                4: self.AbsInfo(512, 0, 1023),
+            },
+            phys="usb-2/input1",
+        )
+        self.assertTrue(bridge.is_gamepad_device(buttons))
+        self.assertTrue(bridge.is_gamepad_device(axes))
+        self.assertEqual(
+            bridge.controller_group_key(buttons, "/dev/input/event7"),
+            bridge.controller_group_key(axes, "/dev/input/event8"),
+        )
+        composite = bridge.CompositeInputDevice([buttons, axes])
+        mapping = bridge.ControllerMapping(composite)
+        self.assertEqual(mapping.map_event(bridge.EV_KEY, 0x130, 1), (bridge.EV_KEY, bridge.BTN_SOUTH, 1))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RX, 1023), (bridge.EV_ABS, bridge.ABS_RX, 32767))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RY, 0), (bridge.EV_ABS, bridge.ABS_RY, -32768))
+
+    def test_devices_without_a_physical_hid_path_are_not_grouped_by_name(self):
+        first = self.MappedFakeDevice("Xbox Wireless Controller", {bridge.EV_KEY: [0x130, 0x131]}, phys="")
+        second = self.MappedFakeDevice("Xbox Wireless Controller", {bridge.EV_KEY: [0x130, 0x131]}, phys="")
+        self.assertNotEqual(
+            bridge.controller_group_key(first, "/dev/input/event7"),
+            bridge.controller_group_key(second, "/dev/input/event8"),
+        )
 
     def test_bridge_never_forwards_unmapped_motion_or_non_gamepad_event_types(self):
         virtual = FakeVirtualDevice()
