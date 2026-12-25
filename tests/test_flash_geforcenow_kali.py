@@ -121,6 +121,37 @@ class SafeTuningTests(unittest.TestCase):
                 privileged.assert_called_once_with(["dev", "wlan0", "set", "power_save", "off"])
                 self.assertIn("increases power use", message)
 
+
+    def test_wifi_tuning_is_idempotent_when_flash_already_disabled_power_save(self):
+        with tempfile.TemporaryDirectory() as temp:
+            backup = Path(temp) / "wifi.json"
+            backup.write_text('{"interface": "wlan0", "original_power_save": "on"}', encoding="utf-8")
+            with patch.object(app, "WIFI_STATE_FILE", backup), \
+                 patch.object(app, "detect_default_interface", return_value={"interface": "wlan0"}), \
+                 patch.object(app, "is_wireless", return_value=True), \
+                 patch.object(app, "current_wifi_power_save", return_value="off"), \
+                 patch.object(app, "_privileged_iw") as privileged:
+                message = app.apply_wifi_low_latency()
+
+            privileged.assert_not_called()
+            self.assertIn("already disabled by FLASH", message)
+            self.assertEqual(__import__("json").loads(backup.read_text())["original_power_save"], "on")
+
+    def test_wifi_tuning_reuses_backup_when_power_save_was_reenabled_manually(self):
+        with tempfile.TemporaryDirectory() as temp:
+            backup = Path(temp) / "wifi.json"
+            backup.write_text('{"interface": "wlan0", "original_power_save": "on"}', encoding="utf-8")
+            with patch.object(app, "WIFI_STATE_FILE", backup), \
+                 patch.object(app, "detect_default_interface", return_value={"interface": "wlan0"}), \
+                 patch.object(app, "is_wireless", return_value=True), \
+                 patch.object(app, "current_wifi_power_save", return_value="on"), \
+                 patch.object(app, "_privileged_iw", return_value=type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()) as privileged:
+                message = app.apply_wifi_low_latency()
+
+            privileged.assert_called_once_with(["dev", "wlan0", "set", "power_save", "off"])
+            self.assertIn("Disabled Wi-Fi power save", message)
+            self.assertEqual(__import__("json").loads(backup.read_text())["original_power_save"], "on")
+
     def test_freedesktop_runtime_metadata_is_parsed_from_nvidia_app_manifest(self):
         metadata = "[Application]\nruntime=org.freedesktop.Platform/x86_64/26.08\n"
         self.assertEqual(
@@ -296,6 +327,7 @@ class NetworkQualityDiagnosticsTests(unittest.TestCase):
         with patch.object(app, "detect_default_interface", return_value={"interface": "wlan0"}), \
              patch.object(app, "is_wireless", return_value=True), \
              patch.object(app, "apply_wifi_low_latency", return_value="Wi-Fi power save disabled; backup saved.") as wifi, \
+             patch.object(app, "qos_scheduler_is_active", return_value=False), \
              patch.object(app, "run_qos_installer", return_value="FLASH CAKE/fq_codel scheduler installed.") as qos:
             report = app.apply_network_optimizations()
         wifi.assert_called_once_with()
@@ -315,6 +347,7 @@ class NetworkQualityDiagnosticsTests(unittest.TestCase):
         with patch.object(app, "detect_default_interface", return_value={"interface": "enp3s0"}), \
              patch.object(app, "is_wireless", return_value=False), \
              patch.object(app, "apply_wifi_low_latency") as wifi, \
+             patch.object(app, "qos_scheduler_is_active", return_value=False), \
              patch.object(app, "run_qos_installer", return_value="QoS installed."):
             report = app.apply_network_optimizations()
         wifi.assert_not_called()
@@ -323,6 +356,7 @@ class NetworkQualityDiagnosticsTests(unittest.TestCase):
     def test_network_optimizer_reports_qos_failure_without_claiming_it_was_installed(self):
         with patch.object(app, "detect_default_interface", return_value={"interface": "eth0"}), \
              patch.object(app, "is_wireless", return_value=False), \
+             patch.object(app, "qos_scheduler_is_active", return_value=False), \
              patch.object(app, "run_qos_installer", side_effect=RuntimeError("policy authorization denied")):
             report = app.apply_network_optimizations()
         self.assertIn("Adaptive QoS was not installed", report)
@@ -331,6 +365,18 @@ class NetworkQualityDiagnosticsTests(unittest.TestCase):
 
 
 
+
+
+    def test_network_optimizer_skips_reinstall_when_adaptive_qos_is_already_active(self):
+        with patch.object(app, "detect_default_interface", return_value={"interface": "eth0"}), \
+             patch.object(app, "is_wireless", return_value=False), \
+             patch.object(app, "qos_scheduler_is_active", return_value=True), \
+             patch.object(app, "run_qos_installer") as qos:
+            report = app.apply_network_optimizations()
+
+        qos.assert_not_called()
+        self.assertIn("already active", report)
+        self.assertIn("skipped a redundant reinstall", report)
 
 
 class GamescopeUpscalingTests(unittest.TestCase):
@@ -409,6 +455,80 @@ class GamescopeUpscalingTests(unittest.TestCase):
         self.assertIn("nis", args)
         self.assertIn(["flatpak", "run", app.APP_ID], [args[i:i+3] for i in range(len(args) - 2)])
         self.assertIn("NIS upscaling", message)
+
+
+class AutomaticNativeLaunchTests(unittest.TestCase):
+    def test_native_auto_launch_optimizes_network_before_fsr_wrapped_client(self):
+        operations = []
+
+        def optimize_network():
+            operations.append("network")
+            return "network optimized"
+
+        def launch_native(upscaler_filter=None):
+            operations.append(("launch", upscaler_filter))
+            return "native client started"
+
+        with patch.object(app, "apply_network_optimizations", side_effect=optimize_network), \
+             patch.object(app, "launch_native", side_effect=launch_native):
+            message = app.launch_native_optimized()
+
+        self.assertEqual(operations, ["network", ("launch", "fsr")])
+        self.assertIn("network optimized", message)
+        self.assertIn("native client started", message)
+
+    def test_native_auto_launch_still_starts_when_network_optimization_fails(self):
+        with patch.object(app, "apply_network_optimizations", side_effect=RuntimeError("PolicyKit unavailable")), \
+             patch.object(app, "launch_native", return_value="native client started") as launch:
+            message = app.launch_native_optimized()
+
+        launch.assert_called_once_with(upscaler_filter="fsr")
+        self.assertIn("PolicyKit unavailable", message)
+        self.assertIn("native client started", message)
+
+    def test_native_auto_launch_falls_back_to_direct_client_when_fsr_is_unavailable(self):
+        calls = []
+
+        def launch_native(upscaler_filter=None):
+            calls.append(upscaler_filter)
+            if upscaler_filter == "fsr":
+                raise RuntimeError("Gamescope is unavailable")
+            return "native client started without Gamescope"
+
+        with patch.object(app, "apply_network_optimizations", return_value="network optimized"), \
+             patch.object(app, "launch_native", side_effect=launch_native):
+            message = app.launch_native_optimized()
+
+        self.assertEqual(calls, ["fsr", None])
+        self.assertIn("Gamescope is unavailable", message)
+        self.assertIn("native client started without Gamescope", message)
+
+    def test_builtin_gui_native_button_runs_the_automatic_pipeline_in_background(self):
+        instance = object.__new__(app.FlashApp)
+        with patch.object(app.FlashApp, "_background") as background:
+            app.FlashApp._launch_native(instance)
+
+        background.assert_called_once_with(
+            app.launch_native_optimized,
+            "GeForce NOW automatic network + FSR",
+        )
+
+    def test_launch_cli_uses_the_same_automatic_native_pipeline(self):
+        with patch.object(app, "launch_native_optimized", return_value="automatic pipeline") as launch, \
+             patch("builtins.print") as output:
+            result = app.main(["--launch"])
+
+        self.assertEqual(result, 0)
+        launch.assert_called_once_with()
+        output.assert_called_once_with("automatic pipeline")
+
+    def test_upscaled_native_cli_uses_automatic_network_pipeline_and_selected_upscaler(self):
+        with patch.object(app, "launch_native_optimized", return_value="automatic pipeline") as launch, \
+             patch("builtins.print"):
+            result = app.main(["--upscaled-native", "--upscaler", "nis"])
+
+        self.assertEqual(result, 0)
+        launch.assert_called_once_with("nis")
 
 
 if __name__ == "__main__":
