@@ -73,7 +73,7 @@ class ArchKaliMintInstallerTests(unittest.TestCase):
         self.assertNotIn("pacman -Syu", self.source)
         package_body = self.source[
             self.source.index("install_missing_packages() {"):
-            self.source.index("\\n}\\n", self.source.index("install_missing_packages() {"))
+            self.source.index("\n}\n", self.source.index("install_missing_packages() {"))
         ]
         pre_distro_check = package_body.split('if [[ -r /etc/debian_version ]]', 1)[0]
         self.assertNotIn("apt-get", pre_distro_check)
