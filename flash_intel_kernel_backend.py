@@ -52,8 +52,8 @@ SYSTEM_INVENTORY_COMMANDS: tuple[tuple[str, tuple[str, ...], int], ...] = (
 def _redact_inventory_output(value: str, limit: int) -> str:
     """Remove common device identifiers from normal and escaped diagnostic text."""
     value = re.sub(
-        r"(?im)((?:^|\n|\r|[\r\n])\s*(?:serial(?: number)?|system uuid|uuid|asset tag|service tag|"
-        r"product serial number|chassis serial number)\s*:\s*)(.*?)(?=\n|\r|[\r\n,}]|$)",
+        r"(?im)((?:^|\\n|\\r|[\r\n])\s*(?:serial(?: number)?|system uuid|uuid|asset tag|service tag|"
+        r"product serial number|chassis serial number)\s*:\s*)(.*?)(?=\\n|\\r|[\r\n,}]|$)",
         r"\1[redacted]",
         value,
     )
@@ -133,7 +133,7 @@ def collect_system_inventory(
             )
             output = (completed.stdout or "")
             if completed.returncode != 0 and completed.stderr:
-                output = (output + "\n" + completed.stderr).strip()
+                output = (output + "\\n" + completed.stderr).strip()
             report["sections"][name] = {
                 "status": "ok" if completed.returncode == 0 else "error",
                 "returncode": int(completed.returncode),
