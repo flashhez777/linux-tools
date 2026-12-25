@@ -10,13 +10,14 @@ BASE_INSTALLER = ROOT / "install-flash-geforce-now-kali.sh"
 
 
 class ControllerBridgeInstallerTests(unittest.TestCase):
-    def test_base_installer_installs_controller_bridge_by_default_with_opt_out(self):
+    def test_base_installer_uses_kernel_driver_by_default_and_removes_legacy_bridge(self):
         source = BASE_INSTALLER.read_text(encoding="utf-8")
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", source)
-        self.assertIn("install-flash-geforce-now-controller-bridge.sh", source)
-        self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', source)
+        self.assertIn("install-flash-gfn-gamepad-kernel.sh", source)
+        self.assertIn('sudo bash "$KERNEL_GAMEPAD_INSTALLER_FILE"', source)
+        self.assertIn("bash \"$BRIDGE_INSTALLER_FILE\" --uninstall", source)
         self.assertIn("--no-controller-bridge", source)
-        self.assertIn("Optional controller compatibility bridge is bundled but not enabled", source)
+        self.assertNotIn('bash "$BRIDGE_INSTALLER_FILE" ||', source)
 
     def test_installer_checks_identity_and_validates_the_downloaded_source(self):
         source = INSTALLER.read_text(encoding="utf-8")
