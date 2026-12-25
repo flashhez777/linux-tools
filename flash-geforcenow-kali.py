@@ -1394,11 +1394,14 @@ class FlashApp:
             self._write(f"[{kind.upper()}] {value}")
         self.root.after(120, self._drain_events)
 
-    def _open_flash_browser(self) -> None:
-        self._background(
-            launch_flash_browser_optimized,
-            "GeForce NOW browser · Auto network + GameMode",
-        )
+    def _open_flash_browser(self, upscaler_filter: str | None = None) -> None:
+        if upscaler_filter:
+            callback = lambda: launch_flash_browser_optimized(upscaler_filter)
+            label = f"GeForce NOW browser · {upscaler_filter.upper()} + Auto network + GameMode"
+        else:
+            callback = launch_flash_browser_optimized
+            label = "GeForce NOW browser · Auto network + GameMode"
+        self._background(callback, label)
 
     def _launch_native(self) -> None:
         self._background(
