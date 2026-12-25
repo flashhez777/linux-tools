@@ -91,6 +91,7 @@ class TaskViewWindow(Gtk.Window):
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_decorated(False)
         self.set_keep_above(True)
+        self.get_style_context().add_class("flash-task-view")
         self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
         install_css()
 
