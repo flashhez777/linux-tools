@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# FLASH_OLED_DARK_MODE_KALI_V2
+# FLASH_ARCH_KALI_MINT_OLED_V1
 # Arch × Kali × Linux Mint palette; Kali desktop identity and layout are preserved.
 set -Eeuo pipefail
 
-readonly PROFILE_MARKER="FLASH_OLED_DARK_MODE_KALI_V2"
-readonly PROFILE_VERSION=2
+readonly PROFILE_MARKER="FLASH_ARCH_KALI_MINT_OLED_V1"
+readonly PROFILE_VERSION=1
 readonly INSTALL_PATH="$HOME/.local/bin/flash-oled-dark-mode-kali.sh"
-readonly STATE_DIR="$HOME/.local/state/flash-oled-dark-mode-kali"
+STATE_HOME="$(printenv XDG_STATE_HOME 2>/dev/null || true)"
+[[ -n "$STATE_HOME" ]] || STATE_HOME="$HOME/.local/state"
+readonly STATE_DIR="$STATE_HOME/flash-oled-dark-mode"
+readonly OLED_MARKER_FILE="$STATE_DIR/arch-kali-mint-oled-v1"
 readonly BACKUP_DIR="$STATE_DIR/original"
-readonly FILE_MANIFEST="$STATE_DIR/files.manifest"
+readonly FILE_MANIFEST="$STATE_DIR/manifest"
 readonly GSETTINGS_MANIFEST="$STATE_DIR/gsettings.manifest"
 readonly XFCONF_MANIFEST="$STATE_DIR/xfconf.manifest"
-readonly WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-kali-oled.svg"
-readonly MOUSEPAD_STYLE_ID="flash-kali-oled"
+readonly WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-arch-kali-mint-oled.svg"
+readonly MOUSEPAD_STYLE_ID="flash-arch-kali-mint-oled"
 
 DESKTOP_OVERRIDE="auto"
 MOTION_PROFILE="balanced"
@@ -95,7 +98,7 @@ read_xfconf() {
   xfconf-query -c "$1" -p "$2" 2>/dev/null || true
 }
 
-choose_visual_assets() {
+choose_arch_kali_mint_assets() {
   local candidate current_icon
   current_icon="$(read_xfconf xsettings /Net/IconThemeName)"
   if [[ "$current_icon" == *Kali* || "$current_icon" == Flat-Remix-Blue-Dark ]]; then
@@ -137,11 +140,11 @@ target_files() {
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
     '.config/kdeglobals' \
-    '.local/share/gtksourceview-3.0/styles/flash-kali-oled.xml' \
-    '.local/share/gtksourceview-4/styles/flash-kali-oled.xml' \
-    '.local/share/gtksourceview-5/styles/flash-kali-oled.xml' \
-    '.local/share/backgrounds/flash-kali-oled.svg' \
-    '.local/share/color-schemes/FLASH-Kali-OLED.colors'
+    '.local/share/gtksourceview-3.0/styles/flash-arch-kali-mint-oled.xml' \
+    '.local/share/gtksourceview-4/styles/flash-arch-kali-mint-oled.xml' \
+    '.local/share/gtksourceview-5/styles/flash-arch-kali-mint-oled.xml' \
+    '.local/share/backgrounds/flash-arch-kali-mint-oled.svg' \
+    '.local/share/color-schemes/FLASH-Arch-Kali-Mint-OLED.colors'
 }
 
 valid_relative_path() {
@@ -373,7 +376,7 @@ SVG
   chmod 0600 "$WALLPAPER_FILE"
 }
 
-write_terminal_profile() {
+write_kali_terminal() {
   local file="$HOME/.config/xfce4/terminal/terminalrc"
   write_ini_value "$file" Configuration ColorForeground '#E6EDF3'
   write_ini_value "$file" Configuration ColorBackground '#000000'
@@ -397,17 +400,17 @@ write_terminal_profile() {
   write_ini_value "$file" Configuration TitleInitial 'Kali Terminal'
 }
 
-write_mousepad_profile() {
+write_arch_kali_mint_mousepad() {
   local directory xml
   for directory in \
     "$HOME/.local/share/gtksourceview-3.0/styles" \
     "$HOME/.local/share/gtksourceview-4/styles" \
     "$HOME/.local/share/gtksourceview-5/styles"; do
     install -d -m 0700 "$directory"
-    xml="$directory/flash-kali-oled.xml"
+    xml="$directory/flash-arch-kali-mint-oled.xml"
     cat > "$xml" <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
-<style-scheme id="flash-kali-oled" name="FLASH Kali OLED" version="2.0">
+<style-scheme id="flash-arch-kali-mint-oled" name="FLASH Arch Kali Mint OLED" version="2.0">
   <author>FLASH Linux Tools</author>
   <_description>Pure black editor canvas with Kali blue, Arch cyan and Mint green syntax accents.</_description>
   <color name="background" value="#000000"/><color name="foreground" value="#E6EDF3"/>
@@ -461,12 +464,12 @@ XML
 }
 
 write_kde_color_scheme() {
-  local file="$HOME/.local/share/color-schemes/FLASH-Kali-OLED.colors" config=""
+  local file="$HOME/.local/share/color-schemes/FLASH-Arch-Kali-Mint-OLED.colors" config=""
   install -d -m 0700 "$(dirname "$file")"
   cat > "$file" <<'COLORS'
 [General]
 Name=FLASH Kali OLED
-ColorScheme=FLASH-Kali-OLED
+ColorScheme=FLASH-Arch-Kali-Mint-OLED
 [Colors:Window]
 BackgroundNormal=0,0,0
 BackgroundAlternate=8,13,19
@@ -536,7 +539,7 @@ apply_gsettings_desktop() {
   fi
 }
 
-apply_xfce_desktop() {
+apply_arch_kali_mint_desktop() {
   local property
   command -v xfconf-query >/dev/null 2>&1 || { warn "Xfconf unavailable; GTK and application styling was still applied."; return 0; }
   set_xfconf xsettings /Net/ThemeName string "$GTK_THEME"
