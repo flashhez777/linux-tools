@@ -151,7 +151,7 @@ class Windows10DesktopShellTests(unittest.TestCase):
             "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1",
         ):
             self.assertIn(value, source)
-        self.assertIn("only when the current value still matches", source.lower() if "only when the current value still matches" in source.lower() else source.lower())
+        self.assertIn("if current != applied:", source)
 
 
 if __name__ == "__main__":
