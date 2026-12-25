@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - 'flash-kali-system-tuner.py'
+      - 'flash_os_hardware_tuner.py'
+      - 'install-flash-os-hardware-tuner.sh'
+      - 'systemd/flash-os-hardware-tuner.service'
+      - 'docs/FLASH-OS-HARDWARE-TUNER.md'
+      - 'tests/test_flash_os_hardware_tuner*.py'
       - 'assets/flash-network-adapter-tuner.tar.xz'
       - 'install-flash-network-tuner.sh'
       - 'flash-performance-tuner.py'
@@ -47,9 +52,10 @@ jobs:
         run: tar -xJf assets/flash-network-adapter-tuner.tar.xz -C .
       - name: Validate installer and Python syntax
         run: |
-          bash -n install-flash-kali-system-tuner.sh flash-performance-tuner-install.sh install-flash-vain-viewer.sh install-flash-network-tuner.sh setup-flash-network-tuner.sh
+          bash -n install-flash-kali-system-tuner.sh flash-performance-tuner-install.sh install-flash-vain-viewer.sh install-flash-network-tuner.sh setup-flash-network-tuner.sh install-flash-os-hardware-tuner.sh
           python3 -m py_compile flash-network-tuner.py
-          python3 -m py_compile flash-kali-system-tuner.py flash-performance-tuner.py flash-audio-latency-tuner.py flash-process-director.py flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py
+          python3 -m py_compile flash-kali-system-tuner.py flash_os_hardware_tuner.py flash-performance-tuner.py flash-audio-latency-tuner.py flash-process-director.py flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py
+          systemd-analyze verify systemd/flash-os-hardware-tuner.service
           sudo install -m 0755 /dev/null /usr/local/sbin/flash-network-tuner
           systemd-analyze verify systemd/flash-network-tuner.service systemd/flash-network-tuner.timer
           sudo rm -f /usr/local/sbin/flash-network-tuner
@@ -74,5 +80,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_flash_network_tuner_install.py -v
       - name: Run system and DWM tuning tests
         run: python3 -m unittest discover -s tests -p test_flash_kali_system_tuner.py -v
+      - name: Run full-OS hardware inventory and profile tests
+        run: python3 -m unittest discover -s tests -p test_flash_os_hardware_tuner*.py -v
       - name: Run automatic installer tests
         run: python3 -m unittest discover -s tests -p test_flash_kali_system_tuner_install.py -v

@@ -1,0 +1,32 @@
+# FLASH_OS_HARDWARE_TUNER_SERVICE_V1
+[Unit]
+Description=FLASH OS Hardware Tuner profile reconciliation
+Documentation=https://github.com/flashhez777/linux-tools
+After=local-fs.target systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 /usr/local/lib/flash-os-hardware-tuner/flash_os_hardware_tuner.py reconcile
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=45
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/sys/block /sys/devices /var/lib/flash-os-hardware-tuner
+
+[Install]
+WantedBy=multi-user.target

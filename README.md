@@ -1949,3 +1949,26 @@ curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-
 ```
 
 The installer downloads its companion Python engine automatically. Commands include hardware detection, boost permission controls, reversible CPU performance profiles, explicit SMT control, CPU placement previews, per-process thread affinity, and restoration. See [the CPU Engine guide](flash-kali-cpu-engine/README.md) and [CPU technology mapping](flash-kali-cpu-engine/docs/CPU-FEATURE-MAPPING.md). The engine uses documented Linux interfaces; PBO, Curve Optimizer, voltage and other firmware-only controls are not faked or blindly written.
+
+
+### FLASH Full-OS Hardware Control Plane
+
+The root-owned FLASH OS Hardware Tuner provides a consolidated inventory of CPU/CPUFreq, RAM and swap pressure, storage, GPU, PCI, networking, thermal/powercap, kernel and cgroup state. It complements rather than replaces the existing CPU Engine, Adaptive Performance Tuner, Hardware Scheduler, Process Director and PCIe/USB/SATA/Ethernet device-power controls.
+
+Install as the normal user:
+
+\`\`\`bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \\
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash
+\`\`\`
+
+Preview and apply the integrated storage profile:
+
+\`\`\`bash
+flash-os-hardware-tuner status
+flash-os-hardware-tuner plan --profile gaming
+flash-kali-system-tuner autotune --hardware-profile gaming
+flash-kali-system-tuner restore --hardware
+\`\`\`
+
+The root service restores the selected storage queue policy at boot. Only kernel-advertised block schedulers and bounded read-ahead values are written by this new component; all changes are journaled and restored only when values still match FLASH's last write. GPU, thermal and firmware interfaces are inventoried but not blindly rewritten. The system does not expose arbitrary MSR/MMIO/physical-memory/port-I/O writes. See [the full guide](docs/FLASH-OS-HARDWARE-TUNER.md).

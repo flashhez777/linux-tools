@@ -20,6 +20,7 @@ SYSTEM_SERVICE="flash-performance-tuner.service"
 USER_UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 DWM_USER_SERVICE="$USER_UNIT_DIR/flash-kali-dwm-tuner.service"
 DWM_USER_SERVICE_MARKER="# FLASH_KALI_DWM_TUNER_SERVICE_V1"
+OS_HARDWARE_INSTALLER="$APP_DIR/install-flash-os-hardware-tuner.sh"
 
 NO_CPU_SERVICE=0
 NO_PICOM=0
@@ -42,7 +43,7 @@ Options:
   --no-cpu-service  Install the CLI but do not install/enable the CPU tuning service.
   --no-picom        Do not install Picom utilities or start the DWM Picom profile.
   --no-animated-wallpaper  Keep the static wallpaper and skip video/rendering dependencies.
-  --uninstall       Remove the FLASH CLI and only a CPU service installed by this installer.
+  --uninstall       Restore and remove FLASH-owned desktop, CPU and full-OS hardware tuning.
   --help            Show this help.
 
 For an unpublished branch, set FLASH_RAW_BASE to that branch's URL under
@@ -362,6 +363,7 @@ install_app() {
     fetch_file "flash-kali-desktop-tuner.py" "$TMP_DIR/flash-kali-desktop-tuner.py"
     fetch_file "flash-oled-dark-mode-kali.sh" "$TMP_DIR/flash-oled-dark-mode-kali.sh"
     fetch_file "flash-performance-tuner.py" "$TMP_DIR/flash-performance-tuner.py"
+    fetch_file "install-flash-os-hardware-tuner.sh" "$TMP_DIR/install-flash-os-hardware-tuner.sh"
     if (( ! NO_ANIMATED_WALLPAPER )); then
         fetch_file "flash-kali-animated-wallpaper.sh" "$TMP_DIR/flash-kali-animated-wallpaper.sh"
         fetch_file "third_party/lowpaper/lowpaper" "$TMP_DIR/lowpaper"
@@ -374,6 +376,10 @@ install_app() {
         fail "Desktop tuner identity check failed."
     grep -Fq 'INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"' "$TMP_DIR/flash-performance-tuner.py" ||
         fail "CPU tuner identity check failed."
+    grep -Fq '# FLASH_OS_HARDWARE_TUNER_INSTALLER_V1' "$TMP_DIR/install-flash-os-hardware-tuner.sh" ||
+        fail "Full-OS hardware tuner installer identity check failed."
+    bash -n "$TMP_DIR/install-flash-os-hardware-tuner.sh" ||
+        fail "Full-OS hardware tuner installer Bash syntax check failed."
     grep -Fq '# FLASH_OLED_DARK_MODE_KALI_V1' "$TMP_DIR/flash-oled-dark-mode-kali.sh" ||
         fail "OLED appearance engine identity check failed."
     bash -n "$TMP_DIR/flash-oled-dark-mode-kali.sh" ||
@@ -453,6 +459,8 @@ install_app() {
         install -m 0644 "$TMP_DIR/flash-performance-tuner-install.sh" "$APP_DIR/flash-performance-tuner-install.sh.new"
         mv -f -- "$APP_DIR/flash-performance-tuner-install.sh.new" "$APP_DIR/flash-performance-tuner-install.sh"
     fi
+    install -m 0755 "$TMP_DIR/install-flash-os-hardware-tuner.sh" "$OS_HARDWARE_INSTALLER.new"
+    mv -f -- "$OS_HARDWARE_INSTALLER.new" "$OS_HARDWARE_INSTALLER"
 
     printf '#!/usr/bin/env bash\nset -Eeuo pipefail\nexec python3 %q "$@"\n' \
         "$APP_DIR/flash-kali-system-tuner.py" > "$TMP_DIR/flash-kali-system-tuner"
@@ -503,6 +511,10 @@ install_app() {
         chmod 0600 "$CPU_SERVICE_MARKER"
     fi
 
+    log "Installing the root-owned full-OS hardware control plane..."
+    FLASH_RAW_BASE="$RAW_BASE" bash "$OS_HARDWARE_INSTALLER" ||
+        fail "Full-OS hardware tuner installation failed; existing FLASH tools were retained."
+
     install_dwm_dependencies
     install_animated_wallpaper_dependencies
     disable_animated_wallpaper_if_requested
@@ -541,6 +553,9 @@ install_app() {
     printf '  flash-kali-system-tuner hardware status\n'
     printf '  flash-kali-system-tuner hardware plan --profile gaming\n'
     printf '  flash-kali-system-tuner hardware apply --profile gaming\n'
+    printf '  flash-os-hardware-tuner status\n'
+    printf '  flash-os-hardware-tuner plan --profile gaming\n'
+    printf '  flash-os-hardware-tuner apply --profile gaming\n'
 printf '  flash-kali-system-tuner autotune\n'
 printf '  flash-kali-system-tuner windows11 status\n'
 printf '  flash-kali-system-tuner windows11 plan --role game\n'
@@ -564,6 +579,10 @@ uninstall_app() {
         return 0
     }
     disable_dwm_user_service
+    if [[ -f "$OS_HARDWARE_INSTALLER" ]]; then
+        FLASH_RAW_BASE="$RAW_BASE" bash "$OS_HARDWARE_INSTALLER" --uninstall ||
+            fail "Full-OS hardware rollback/removal failed; preserving the remaining FLASH installation."
+    fi
     if [[ -x "$DESKTOP_COMMAND_PATH" ]]; then
         "$DESKTOP_COMMAND_PATH" restore || warn "Some FLASH desktop settings could not be restored."
     elif [[ -x "$OLED_THEME_COMMAND_PATH" ]]; then
@@ -599,6 +618,8 @@ uninstall_app() {
         "$OLED_THEME_COMMAND_PATH" \
         "$OLED_THEME_COMMAND_PATH.new" \
         "$APP_DIR/flash-performance-tuner-install.sh" \
+        "$OS_HARDWARE_INSTALLER" \
+        "$OS_HARDWARE_INSTALLER.new" \
         "$COMMAND_PATH" \
         "$COMMAND_PATH.new"
     rmdir "$APP_DIR/third_party/lowpaper" "$APP_DIR/third_party" 2>/dev/null || true

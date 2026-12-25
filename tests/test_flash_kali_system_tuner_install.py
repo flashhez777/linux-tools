@@ -85,6 +85,8 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn('fetch_file "flash-kali-system-tuner.py"', self.source)
         self.assertIn('fetch_file "flash-kali-desktop-tuner.py"', self.source)
         self.assertIn('fetch_file "flash-performance-tuner.py"', self.source)
+        self.assertIn('fetch_file "install-flash-os-hardware-tuner.sh"', self.source)
+        self.assertIn("FLASH_OS_HARDWARE_TUNER_INSTALLER_V1", self.source)
         self.assertIn('FLASH_KALI_DESKTOP_TUNER_V1', self.source)
         self.assertIn("--proto '=https'", self.source)
         self.assertIn("--tlsv1.2", self.source)
@@ -112,6 +114,18 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn("for package in picom mesa-utils wmctrl procps; do", self.source)
         self.assertIn("apt-get install -y --no-install-recommends", self.source)
         self.assertIn("if (( NO_PICOM )); then", self.source)
+
+
+    def test_installs_full_os_root_hardware_controller_and_reuses_branch_raw_base(self):
+        self.assertIn('FLASH_RAW_BASE="$RAW_BASE" bash "$OS_HARDWARE_INSTALLER"', self.source)
+        self.assertIn("Installing the root-owned full-OS hardware control plane", self.source)
+        self.assertIn("flash-os-hardware-tuner apply --profile gaming", self.source)
+
+    def test_uninstalls_full_os_hardware_controller_before_removing_user_cli(self):
+        uninstall = self.source.index('"$OS_HARDWARE_INSTALLER" --uninstall')
+        binary_removal = self.source.index('rm -f -- \\')
+        self.assertLess(uninstall, binary_removal)
+        self.assertIn('"$OS_HARDWARE_INSTALLER"', self.source)
 
     def test_uninstaller_removes_cpu_service_only_with_ownership_marker(self):
         self.assertIn("if [[ -f \"$CPU_SERVICE_MARKER\" ]]", self.source)

@@ -498,5 +498,58 @@ class GameThreadAnalysisTests(unittest.TestCase):
 
 
 
+
+class FullOsHardwareIntegrationTests(unittest.TestCase):
+    def test_root_owned_os_hardware_command_uses_fixed_argument_vector(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "flash-os-hardware-tuner"
+            binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            binary.chmod(0o755)
+            with patch.object(MODULE, "OS_HARDWARE_TUNER", binary), \
+                 patch.object(MODULE.shutil, "which", return_value=None), \
+                 patch.object(MODULE, "run", return_value=SimpleNamespace(returncode=0, stdout='{"applied":[]}', stderr="")) as run:
+                result = MODULE.run_os_hardware_tool(["apply", "--profile", "gaming"])
+        self.assertEqual(result, 0)
+        self.assertEqual(run.call_args.args[0], [str(binary), "apply", "--profile", "gaming"])
+
+    def test_os_hardware_tool_failure_is_reported(self):
+        with patch.object(MODULE.shutil, "which", return_value=None), \
+             patch.object(MODULE, "OS_HARDWARE_TUNER", Path("/missing/flash-os-hardware-tuner")), \
+             patch.object(Path, "home", return_value=Path("/nonexistent")):
+            result = MODULE.run_os_hardware_tool(["restore"])
+        self.assertEqual(result, 127)
+
+    def test_unified_apply_delegates_storage_profile_after_device_power_profile(self):
+        from types import SimpleNamespace
+        args = SimpleNamespace(
+            skip_cpu=True, backend="auto", start_picom=False,
+            hardware_profile="gaming", enable_trim=False,
+        )
+        with patch.object(MODULE.os, "geteuid", return_value=1000), \
+             patch.object(MODULE, "delegate_cpu_apply", return_value="CPU unchanged"), \
+             patch.object(MODULE, "system_status", return_value={"window_manager": "xfwm4"}), \
+             patch.object(MODULE, "request_hardware_apply", return_value="device hardware applied") as device, \
+             patch.object(MODULE, "run_os_hardware_tool", return_value=0) as storage:
+            result = MODULE.apply(args)
+        self.assertEqual(result, 0)
+        device.assert_called_once_with("gaming")
+        storage.assert_called_once_with(["apply", "--profile", "gaming"])
+
+    def test_hardware_restore_restores_device_and_block_io_subsystems(self):
+        from types import SimpleNamespace
+        args = SimpleNamespace(hardware=True, cpu=False)
+        with patch.object(MODULE.os, "geteuid", return_value=1000), \
+             patch.object(MODULE, "stop_our_picom", return_value="stopped"), \
+             patch.object(MODULE, "remove_dwm_profile", return_value=True), \
+             patch.object(MODULE, "restore_trim", return_value="trim restored"), \
+             patch.object(MODULE, "_run_hardware_root_helper", return_value=0) as device, \
+             patch.object(MODULE, "run_os_hardware_tool", return_value=0) as storage:
+            result = MODULE.restore(args)
+        self.assertEqual(result, 0)
+        device.assert_called_once_with("restore")
+        storage.assert_called_once_with(["restore"])
+
+
 if __name__ == "__main__":
     unittest.main()
