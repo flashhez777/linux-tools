@@ -1834,7 +1834,6 @@ The Windows 10 Light OLED wallpaper is a local 4K SVG. Supported non-Xfce X11/Wa
 
 The profile does not edit DWM source or config.h, change panel geometry/plugin layout, replace a user's icon/cursor theme, install a GNOME Shell extension, start Picom outside DWM, alter kernel/boot settings, change GPU clocks, or modify firmware. VBlank is a visual-stability tradeoff, not a guarantee of minimum input latency. The DWM color fragment remains a manual compile-time integration.
 
-
 ## FLASH Kali Display DPI Override
 
 The Kali System Tuner installer automatically installs <code>flash-kali-display-dpi</code> and applies **96 DPI / 100% scaling**. It disables supported desktop/toolkit HiDPI scaling while leaving the monitor's native resolution, refresh rate, and pixel output unchanged. An XDG autostart entry reapplies the override after graphical login; no root daemon is created.
@@ -1850,7 +1849,7 @@ flash-kali-display-dpi install --dpi 96
 flash-kali-display-dpi restore
 ~~~~
 
-The controller manages Xfce Xft/GDK scale, available GNOME/Cinnamon/MATE GSettings keys, KDE KConfig values, X11 <code>xrandr</code>/Xresources DPI, and GTK/Qt environment defaults where supported. Wayland sessions skip XRandR and use their supported native settings. Existing unmanaged startup/configuration files are preserved, and restore changes only values that still match FLASH's applied value. Toolkit environment changes may require a full logout/login.
+The controller manages Xfce Xft/GDK scale, available GNOME/Cinnamon/MATE GSettings keys, KDE KConfig values and per-output KScreen scale through <code>kscreen-doctor</code>, X11 <code>xrandr</code>/Xresources DPI, and GTK/Qt environment defaults where supported. Wayland sessions skip XRandR and use their supported native settings. Existing unmanaged startup/configuration files are preserved, and restore changes only values that still match FLASH's applied value. Toolkit environment changes may require a full logout/login.
 
 ---
 
@@ -1993,15 +1992,25 @@ flash-kali-system-tuner restore --hardware
 The root service restores the selected storage queue policy at boot. Only kernel-advertised block schedulers and bounded read-ahead values are written by this new component; all changes are journaled and restored only when values still match FLASH's last write. GPU, thermal and firmware interfaces are inventoried but not blindly rewritten. The system does not expose arbitrary MSR/MMIO/physical-memory/port-I/O writes. See [the full guide](docs/FLASH-OS-HARDWARE-TUNER.md).
 
 
-## FLASH Root Terminal Profile for Kali XFCE
+## FLASH Universal Root Terminal Default
 
-Configure new XFCE Terminal windows and tabs to start a root login shell:
+Set the selected account's **default login shell** to a FLASH adapter. All terminal emulators that use the account's default shell can then start an interactive session as root, including XFCE Terminal, GNOME Terminal, Konsole, XTerm, Kitty and Alacritty:
 
 ```bash
 curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
   https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-root-terminal-kali.sh | bash
 ```
 
-The profile launches `sudo -i`, so each new terminal requests the normal sudo authentication and receives a root login environment. Check the profile with `flash-root-terminal status`; restore the previous terminal preferences with `flash-root-terminal uninstall`. Close and reopen existing terminal windows after installation.
+After installation, **log out of the desktop and log back in** so terminal launchers receive the updated account shell. An existing FLASH V1 user-local CLI is changed to a forwarding shim; unrelated commands are preserved. Every new interactive shell session for that account then invokes `sudo -i` and uses normal sudo authentication. Non-interactive commands such as `bash -c '...'` continue through the user's original shell.
 
-**Permission boundary:** this changes only the current user's `~/.config/xfce4/terminal/terminalrc` preferences. It does not change `/etc/sudoers`, grant passwordless sudo, modify user/group membership, or recursively alter system ownership or permissions. The CLI keeps a small state backup and preserves unrelated terminal preferences.
+Commands:
+
+```bash
+flash-root-terminal status
+flash-root-terminal user-shell
+flash-root-terminal uninstall
+```
+
+`user-shell` opens a normal-user shell inside the current root terminal. `uninstall` restores the saved original login shell and, where present, reverses the earlier FLASH XFCE-only terminal profile. The manager remains available after uninstall.
+
+**Scope:** this changes only the selected account's login-shell field and adds a managed entry to `/etc/shells`; it does not change other accounts, edit `/etc/sudoers`, enable passwordless sudo, or recursively alter ownership or permissions. Because this is an account login-shell change, interactive SSH and local text-console logins for that same account also elevate. Terminal profiles configured with their own explicit custom command may bypass the account's default shell.
