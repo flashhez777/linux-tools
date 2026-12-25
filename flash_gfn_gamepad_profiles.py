@@ -147,10 +147,13 @@ def apply_device_profile(
         return False
 
     profile_group = device_dir / "flash_gfn"
+    # Validate/apply the button map first: the kernel checks source codes
+    # against this physical pad's capabilities. If a map targets a button that
+    # the device does not expose, no other setting from the profile is changed.
     writes = (
+        ("button_map", format_button_map(profile.get("button_map", {}))),
         ("deadzone", str(profile.get("deadzone", 1966))),
         ("invert_axes", str(profile.get("invert_axes", 0))),
-        ("button_map", format_button_map(profile.get("button_map", {}))),
     )
     for name, value in writes:
         target = profile_group / name
