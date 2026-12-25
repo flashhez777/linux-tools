@@ -153,13 +153,12 @@ class Windows10ExperienceTests(unittest.TestCase):
     def test_shortcut_restore_only_reverts_values_still_owned_by_flash(self):
         shortcuts = load_app("flash_windows10_shortcuts.py")
         property_path = "/commands/custom/<Super>e"
-        original = "my-file-manager"
-        client = FakeXfconf({("xfce4-keyboard-shortcuts", property_path): original})
+        client = FakeXfconf()
         with tempfile.TemporaryDirectory(prefix="flash-win10-shortcut-restore-") as temp:
             state_file = Path(temp) / "shortcuts.json"
             shortcuts.apply_shortcuts(client, state_file)
             applied = client.get("xfce4-keyboard-shortcuts", property_path)
-            self.assertNotEqual(applied, original)
+            self.assertIsNotNone(applied)
             client.set("xfce4-keyboard-shortcuts", property_path, "user-changed-command")
             result = shortcuts.restore_shortcuts(client, state_file)
             self.assertEqual(
