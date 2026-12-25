@@ -155,6 +155,31 @@ sudo systemctl restart flash-geforce-now-controller-bridge.service
 
 The profile config is root-managed because the bridge service runs as root. Do not edit the file while the service is running; restart the service after changes. Invalid profile JSON or unsupported mappings are rejected instead of partially applied. Removing the bridge leaves this profile file in place for a later reinstall.
 
+#### Steam Input for GeForce NOW in Chromium
+
+FLASH can also hand the whole browser session to Valve Steam Input. This is a separate, optional path from the direct evdev/uinput bridge:
+
+1. Steam must be installed and you must have signed into it at least once.
+2. Close Steam completely before adding/removing a Steam Library shortcut. Steam can rewrite `shortcuts.vdf` while it exits.
+3. Run `flash-geforce-now-kali --steam-input-install` once. The installer also attempts this automatically if Steam is detected and its user profile is ready.
+4. Reopen Steam. Find **FLASH GeForce NOW (Steam Input)** in the Library and launch it from Steam. Do not start the browser from the normal desktop shortcut when you need the Steam per-game layout.
+5. In Steam > Settings > Controller, enable support for the connected Xbox or PlayStation controller type. In the FLASH shortcut's Properties > Controller, select **Enable Steam Input** (or the equivalent current Steam client option) and use the standard **Gamepad** template. Steam then owns the per-controller mapping and the Steam Overlay controller configurator can customize the shortcut's layout.
+
+Commands:
+
+~~~~bash
+flash-geforce-now-kali --steam-input-install
+flash-geforce-now-kali --steam-input-status
+flash-geforce-now-kali --steam-input-launch
+flash-geforce-now-kali --steam-input-remove
+~~~~
+
+Steam Input uses the actual Steam client and its own per-device/per-game configuration system; FLASH does not edit Steam's global controller settings or overwrite existing Steam profiles. When launched as the Steam Library shortcut, Steam's Linux input driver supplies its virtual Xbox-style gamepad (`28de:11ff`) to Chromium. The Steam Input layout is the source of the button remaps in this mode, so configure keybinds in the Steam controller configurator rather than duplicating them in FLASH's JSON override.
+
+**No double-bridging:** while the FLASH bridge detects a Valve `28de:11ff` virtual gamepad, it passes that device through and stops grabbing the underlying physical controllers. This prevents Steam Input and the FLASH bridge from competing for the same buttons or emitting duplicate gamepads. When the Steam virtual pad disappears, the bridge resumes its direct Xbox/PlayStation profile mode automatically. Steam Input support is not emulated by FLASH; the Steam client must be installed, running, and launching the browser shortcut.
+
+Valve documents that Linux Steam Input gamepad emulation is provided by a driver and exposes an emulated Xbox-style controller to games. [Steam Input Gamepad Emulation](https://partner.steamgames.com/doc/features/steam_controller/steam_input_gamepad_emulation_bestpractices). Valve's Proton controller guide also describes how Steam's SDL mapping and virtual controller feed the game-facing input stack: [Proton controller architecture](https://github.com/ValveSoftware/Proton/blob/proton_11.0/docs/CONTROLLERS.md).
+
 #### Browser / GeForce NOW verification
 
 Open **Controller profiles / browser input test** from FLASH, or run:
@@ -169,7 +194,7 @@ The bridge does not turn controller buttons into keyboard presses. GeForce NOW's
 
 Vendor-specific force feedback/rumble, gyro, touch-surface gestures, adaptive triggers and proprietary calibration telemetry are not represented as browser Gamepad API controls. The bridge maps the standard buttons, sticks, triggers and D-pad; it does not claim support for every auxiliary feature or every third-party clone without a hardware test.
 
-**Input ownership:** while the bridge is active, it takes an exclusive grab on each selected physical event node and forwards its gamepad controls to the virtual Xbox-compatible device. This avoids duplicate physical/virtual input reaching a game, but other local applications will see the virtual device instead of that grabbed physical node. Stop and remove the bridge with:
+**Input ownership:** in direct bridge mode, FLASH takes an exclusive grab on each selected physical event node and forwards its gamepad controls to the virtual Xbox-compatible device. This avoids duplicate physical/virtual input reaching a game, but other local applications see the virtual device instead of that grabbed physical node. In Steam Input mode, FLASH detects Valve's virtual `28de:11ff` gamepad, releases any direct-input workers, and leaves Steam in control of the physical devices. Stop and remove the bridge with:
 
 ~~~~bash
 flash-geforce-now-kali --remove-controller-bridge
