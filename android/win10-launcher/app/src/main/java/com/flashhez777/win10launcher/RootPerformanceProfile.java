@@ -53,6 +53,7 @@ public final class RootPerformanceProfile {
             }
             backup.putString("before_" + key, value);
         }
+        backup.putBoolean("has_backup", true);
         if (!backup.commit()) {
             return false;
         }
@@ -77,7 +78,7 @@ public final class RootPerformanceProfile {
     public static boolean restore(Context context) {
         SharedPreferences preferences =
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        if (!preferences.getBoolean(ACTIVE, false)) {
+        if (!preferences.getBoolean("has_backup", false)) {
             return true;
         }
         StringBuilder command = new StringBuilder();
@@ -104,7 +105,8 @@ public final class RootPerformanceProfile {
         if (result == null || !result.contains("FLASH_GAMING_PROFILE_RESTORED")) {
             return false;
         }
-        return preferences.edit().putBoolean(ACTIVE, false).commit();
+        return preferences.edit().putBoolean(ACTIVE, false)
+                .putBoolean("has_backup", false).commit();
     }
 
     private static String runRoot(String command) {
