@@ -2,7 +2,7 @@
 setlocal
 set "FLASH_ROOT=%LOCALAPPDATA%\FLASH\Windows10Android"
 set "FLASH_PS1=%FLASH_ROOT%\flash-win10-android11-cubot-note9.ps1"
-set "FLASH_URL=https://raw.githubusercontent.com/flashhez777/linux-tools/feature/win10-android-adb-cubot-note9-20261224/flash-win10-android11-cubot-note9.ps1"
+set "FLASH_URL=https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-win10-android11-cubot-note9.ps1"
 
 if not exist "%FLASH_PS1%" (
     if not exist "%FLASH_ROOT%" mkdir "%FLASH_ROOT%"
