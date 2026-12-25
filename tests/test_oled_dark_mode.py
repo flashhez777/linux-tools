@@ -606,7 +606,7 @@ else:
 
     def test_installer_profile_skips_copy_when_source_is_already_install_path(self):
         start = self.source.index("install_self() {")
-        end = self.source.index("\\n}\\n", start)
+        end = self.source.index(chr(10) + "}" + chr(10), start)
         function = self.source[start:end]
         self.assertIn('source_real="$(readlink -f "$source")"', function)
         self.assertIn('install_real="$(readlink -m "$INSTALL_PATH")"', function)
