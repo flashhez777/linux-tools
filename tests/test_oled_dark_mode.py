@@ -372,8 +372,9 @@ from pathlib import Path
 args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
-target = Path(args[args.index("-o") + 1])
-url = args[-1]
+output_index = args.index("-o")
+target = Path(args[output_index + 1])
+url = args[output_index - 1]
 markers = {
     "flash_explorer.py": "FLASH_WINDOWS10_EXPLORER_V1",
     "flash_task_manager.py": "FLASH_WINDOWS10_TASK_MANAGER_V1",
