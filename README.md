@@ -785,7 +785,7 @@ The former Tkinter graphics control center is no longer installed or launched by
 
 ### Native Kali design is preserved
 
-On Kali/Xfce the profile keeps Kali's **native Xfce panel, panel plug-in order, Kali application menu, Whisker/Applications menu, keyboard shortcuts, desktop icons, file associations, installed Kali icon theme and active sound theme**. The CSS recolors the existing panel; it does not replace it with Tint2, install a Windows-style Start menu, hide Kali Undercover, or rename the desktop.
+On Kali/Xfce the profile keeps Kali's **native panel and existing Xfce panel plug-in order, Kali application menu, Whisker/Applications menu, keyboard shortcuts, desktop icons, file associations, installed Kali icon theme and active sound theme**. The CSS recolors the existing panel; it does not replace it with Tint2, install a Windows-style Start menu, hide Kali Undercover, or rename the desktop.
 
 The appearance layer covers GTK 2/3/4, Xfce Terminal and Mousepad. It selects a Kali, Mint, Arc or Adwaita dark GTK theme only when that theme is already installed. Icon and cursor themes are similarly chosen from installed options; FLASH does not install a competing icon pack or replace Kali's icon identity. KDE Plasma receives a matching color scheme, and GNOME/Cinnamon/MATE dark preferences are applied only when their native settings schemas are available.
 
