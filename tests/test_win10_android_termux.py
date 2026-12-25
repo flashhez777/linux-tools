@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 import pathlib
 import struct
@@ -26,7 +28,7 @@ class Win10AndroidTermuxTests(unittest.TestCase):
             path.write_text('#!/bin/bash\n' + body + '\n')
             path.chmod(0o755)
 
-        stub('getprop', 'case "$1" in ro.build.version.release) echo 16 ;; ro.build.version.sdk) echo 36 ;; ro.product.model) echo TestDevice ;; *) echo test ;; esac')
+        stub('getprop', 'case "$1" in ro.build.version.release) echo 16 ;; ro.build.version.sdk) echo 36 ;; ro.product.model) echo TestDevice ;; ro.build.display.id) echo TEST_BUILD ;; ro.build.fingerprint) echo test/fingerprint ;; ro.boot.flash.locked) echo 1 ;; ro.boot.vbmeta.device_state) echo locked ;; ro.boot.verifiedbootstate) echo green ;; ro.oem_unlock_supported) echo 1 ;; sys.oem_unlock_allowed) echo 1 ;; *) echo test ;; esac')
         stub('id', 'if [[ "$1" == "-u" ]]; then echo 10000; else /usr/bin/id "$@"; fi')
         if root_access:
             stub('su', 'if [[ "$1" == "-c" && "$2" == "id -u" ]]; then echo 0; exit 0; fi; if [[ "$1" == "-c" ]]; then shift; exec /bin/bash -c "$1"; fi; exit 1')
@@ -60,6 +62,32 @@ esac
 ''')
         stub('wm', 'echo "Physical size: 360x800"')
         stub('termux-open-url', 'echo "open-url $*" >> "$FLASH_COMMAND_LOG"')
+        stub('termux-open', 'echo "termux-open $*" >> "$FLASH_COMMAND_LOG"; exit 0')
+        stub('pm', 'case "$1" in path) exit 1 ;; *) exit 0 ;; esac')
+        stub('curl', r'''
+out=""; url=""
+args=("$@")
+for ((i=0; i<${#args[@]}; i++)); do
+  if [[ "${args[$i]}" == "-o" && $((i+1)) -lt ${#args[@]} ]]; then out="${args[$((i+1))]}"; fi
+  if [[ "${args[$i]}" == http://* || "${args[$i]}" == https://* ]]; then url="${args[$i]}"; fi
+done
+case "$url" in
+  https://api.github.com/repos/topjohnwu/Magisk/releases/latest)
+    [[ -n "$out" ]] || exit 2
+    printf '%s' "$FLASH_MAGISK_RELEASE_JSON" > "$out"
+    ;;
+  https://github.com/topjohnwu/Magisk/releases/download/*/Magisk-v*.apk)
+    [[ -n "$out" ]] || exit 2
+    printf '%s' "$FLASH_MAGISK_APK_PAYLOAD" > "$out"
+    ;;
+  http://127.0.0.1:*)
+    exec /usr/bin/curl "$@"
+    ;;
+  *)
+    exec /usr/bin/curl "$@"
+    ;;
+esac
+''')
         stub('termux-wallpaper', r'''
 lock=0; url=""
 while (($#)); do
@@ -85,6 +113,8 @@ echo 'Wallpaper set successfully!'
             'FLASH_SETTINGS_STATE': str(settings_state),
             'FLASH_WALLPAPER_HOME': str(wallpaper_home),
             'FLASH_WALLPAPER_LOCK': str(wallpaper_lock),
+            'FLASH_MAGISK_RELEASE_JSON': '',
+            'FLASH_MAGISK_APK_PAYLOAD': '',
         })
         return temp, env, log, settings_state, wallpaper_home, wallpaper_lock, home
 
@@ -179,6 +209,64 @@ echo 'Wallpaper set successfully!'
         values = { (a, b): c for a, b, c in (line.split('\t') for line in state.read_text().splitlines()) }
         self.assertEqual(values[('global', 'window_animation_scale')], '0')
         self.assertEqual(values[('global', 'development_settings_enabled')], '1')
+
+
+    def test_magisk_prepare_downloads_official_apk_verifies_digest_and_opens_android_installer(self):
+        payload = 'test-official-magisk-apk-payload'
+        digest = hashlib.sha256(payload.encode()).hexdigest()
+        release = {
+            'tag_name': 'v31.1',
+            'assets': [{
+                'name': 'Magisk-v31.1.apk',
+                'browser_download_url': 'https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk',
+                'digest': 'sha256:' + digest,
+                'size': len(payload),
+            }],
+        }
+        temp, env, log, _state, _home_png, _lock_png, home = self.make_fake_termux(root_access=False)
+        self.addCleanup(temp.cleanup)
+        env['FLASH_MAGISK_RELEASE_JSON'] = json.dumps(release)
+        env['FLASH_MAGISK_APK_PAYLOAD'] = payload
+
+        result = self.run_script(env, '--magisk-prepare')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        apk = home / '.cache/flash-win10-android/Magisk-v31.1.apk'
+        self.assertEqual(apk.read_bytes(), payload.encode())
+        self.assertIn('termux-open ' + str(apk), log.read_text())
+        self.assertIn('Bootloader locked property: 1', result.stdout)
+        self.assertIn('does NOT install root', result.stdout)
+        self.assertNotIn('su_probe', log.read_text(), 'Magisk APK preparation must not request root')
+
+    def test_magisk_prepare_rejects_apk_digest_mismatch_and_never_opens_it(self):
+        payload = 'tampered-magisk-apk-payload'
+        release = {
+            'tag_name': 'v31.1',
+            'assets': [{
+                'name': 'Magisk-v31.1.apk',
+                'browser_download_url': 'https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk',
+                'digest': 'sha256:' + ('0' * 64),
+                'size': len(payload),
+            }],
+        }
+        temp, env, log, _state, _home_png, _lock_png, home = self.make_fake_termux(root_access=False)
+        self.addCleanup(temp.cleanup)
+        env['FLASH_MAGISK_RELEASE_JSON'] = json.dumps(release)
+        env['FLASH_MAGISK_APK_PAYLOAD'] = payload
+
+        result = self.run_script(env, '--magisk-prepare')
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('SHA-256 mismatch', result.stdout)
+        self.assertNotIn('termux-open ', log.read_text() if log.exists() else '')
+        self.assertFalse((home / '.cache/flash-win10-android/Magisk-v31.1.apk').exists())
+
+    def test_reboot_action_refuses_to_reboot_without_verified_root(self):
+        temp, env, log, _state, _home_png, _lock_png, _home = self.make_fake_termux(root_access=False)
+        self.addCleanup(temp.cleanup)
+        result = self.run_script(env, '--reboot')
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('verified UID-0 root shell is required', result.stdout)
+        self.assertNotIn('reboot', log.read_text() if log.exists() else '')
+
 
 
 if __name__ == '__main__':
