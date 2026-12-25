@@ -240,7 +240,7 @@ migrate_legacy_windows_profile() {
   bash "$LEGACY_DOWNLOAD" restore ||
     fail "Legacy profile restore did not finish cleanly; the new profile has not been applied."
   [[ ! -f "$LEGACY_STATE" ]] ||
-    fail "Legacy profile restore did not finish cleanly; the original backup state remains at $LEGACY_STATE."
+    fail "Legacy backup state remains at $LEGACY_STATE; restore must finish before applying the new profile."
   log "Legacy Windows shell stopped and original Kali desktop settings restored."
 }
 install_profile() {
@@ -277,7 +277,6 @@ verify_profile() {
     grep -Fqx 'ColorBackground=#000000' "$terminal" || fail "Xfce Terminal background is not true black."
     [[ -s "$mousepad" ]] || fail "Mousepad OLED scheme is missing."
     grep -Fq 'id="flash-arch-kali-mint-oled"' "$mousepad" || fail "Mousepad color-scheme identity mismatch."
-    [[ -x "$HOME/.local/bin/flash-dwm" ]] || fail "The Xfwm4 OLED control-panel launcher is missing."
     [[ -s "$HOME/.local/lib/flash-arch-kali-mint/apps/flash_dwm.py" ]] || fail "The Xfwm4 OLED control-panel source is missing."
     grep -Fqx '# FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1' "$HOME/.local/lib/flash-arch-kali-mint/apps/flash_dwm.py" || fail "The Xfwm4 control-panel identity check failed."
     [[ -x "$HOME/.local/bin/flash-dwm" ]] || fail "The Xfwm4 OLED control-panel launcher is missing."
