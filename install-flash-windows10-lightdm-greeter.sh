@@ -17,7 +17,7 @@ CURSOR_REL="usr/local/share/icons/FLASH-Windows10-Cursors"
 WALLPAPER_JPG_REL="usr/local/share/backgrounds/flash-windows10-greeter.jpg"
 WALLPAPER_SVG_REL="usr/local/share/backgrounds/flash-windows10-greeter.svg"
 INSTALL_IN_PROGRESS=0
-SOURCE_HOME=""
+SOURCE_HOME="${FLASH_SOURCE_HOME:-}"
 
 info() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
