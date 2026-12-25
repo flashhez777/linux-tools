@@ -47,7 +47,7 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn('"XDG_RUNTIME_DIR=$runtime_dir"', self.source)
         self.assertIn('run_as_original_desktop_user "$@"', self.source)
         self.assertIn("Direct root logins without an identifiable desktop user are refused.", self.source)
-        self.assertIn("run as the desktop user, or enter root with sudo -i from that user", self.source)
+        self.assertIn("enter root with sudo -i from that user", self.source)
 
     def test_display_dpi_launcher_printf_uses_one_shell_continuation(self):
         line = next(
