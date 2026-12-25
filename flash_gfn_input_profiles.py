@@ -72,6 +72,13 @@ def profile_digest(profile: dict[str, Any] | None) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def read_attribute(device_dir: Path, name: str) -> str:
+    attribute = device_dir / name
+    if not attribute.is_file() or attribute.is_symlink():
+        raise OSError(f"Kernel input attribute is unavailable or unsafe: {attribute}")
+    return attribute.read_text(encoding="ascii").strip()
+
+
 def write_attribute(device_dir: Path, name: str, value: str) -> None:
     attribute = device_dir / name
     if not attribute.is_file() or attribute.is_symlink():
@@ -112,16 +119,19 @@ def apply_profiles(
     cache = applied if applied is not None else {}
     messages: list[str] = []
     controllers = config["controllers"]
-    for device in list_kernel_gamepads(root):
+    devices = list_kernel_gamepads(root)
+    live_paths = {str(Path(device["sysfs"])) for device in devices}
+    for stale_path in set(cache) - live_paths:
+        cache.pop(stale_path, None)
+
+    names = ("flash_deadzone", "flash_button_map", "flash_axis_map", "flash_invert_axes")
+    for device in devices:
         directory = Path(device["sysfs"])
         profile_id = device["profile_id"]
         profile = controllers.get(profile_id)
         digest = profile_digest(profile)
-        cache_key = str(directory)
-        if cache.get(cache_key) == digest:
-            continue
         if profile is None:
-            # Reset a previously applied override to the automatic family defaults.
+            # Reset a removed override to the automatic family default.
             default_deadzone = 3 if device["profile"] in {
                 "xbox360", "dualshock4", "dualsense", "dualsense-edge"
             } else 4
@@ -131,21 +141,44 @@ def apply_profiles(
                 "deadzone": default_deadzone,
                 "invert_axes": [],
             }
-        button_map = ",".join(
-            f"{source}:{target}" for source, target in sorted(profile["button_map"].items(), key=lambda item: int(item[0]))
-        )
-        axis_map = ",".join(
-            f"{source}:{target}" for source, target in sorted(profile["axis_map"].items(), key=lambda item: int(item[0]))
-        )
-        invert_axes = ",".join(str(code) for code in profile["invert_axes"])
+
+        expected = {
+            "flash_deadzone": str(profile["deadzone"]),
+            "flash_button_map": ",".join(
+                f"{source}:{target}" for source, target in sorted(profile["button_map"].items(), key=lambda item: int(item[0]))
+            ),
+            "flash_axis_map": ",".join(
+                f"{source}:{target}" for source, target in sorted(profile["axis_map"].items(), key=lambda item: int(item[0]))
+            ),
+            "flash_invert_axes": ",".join(str(code) for code in profile["invert_axes"]),
+        }
+        cache_key = str(directory)
         try:
-            write_attribute(directory, "flash_deadzone", str(profile["deadzone"]))
-            write_attribute(directory, "flash_button_map", button_map)
-            write_attribute(directory, "flash_axis_map", axis_map)
-            write_attribute(directory, "flash_invert_axes", invert_axes)
+            actual = {name: read_attribute(directory, name) for name in names}
+            if cache.get(cache_key) == digest and actual == expected:
+                continue
+
+            # Pre-read the complete current state so a rejected sysfs write can
+            # roll back every attribute already written in this transaction.
+            written: list[str] = []
+            for name in names:
+                if actual[name] == expected[name]:
+                    continue
+                try:
+                    write_attribute(directory, name, expected[name])
+                except OSError:
+                    for old_name in reversed(written):
+                        try:
+                            write_attribute(directory, old_name, actual[old_name])
+                        except OSError:
+                            pass
+                    raise
+                written.append(name)
         except OSError as exc:
-            messages.append(f"{profile_id}: profile not applied: {exc}")
+            messages.append(f"{profile_id}: profile not applied atomically: {exc}")
+            cache.pop(cache_key, None)
             continue
+
         cache[cache_key] = digest
         messages.append(f"{profile_id}: applied saved {device['profile']} controller keybind/calibration profile.")
     return messages
