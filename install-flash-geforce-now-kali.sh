@@ -206,7 +206,10 @@ log "Desktop shortcut launches the dedicated FLASH Chromium app profile, not the
 if [ "$INSTALL_CONTROLLER_BRIDGE" -eq 1 ]; then
     command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the FLASH kernel gamepad driver."
     sudo -v || fail "Administrator authorization was not granted for the kernel gamepad driver."
-    if systemctl is-active --quiet flash-geforce-now-controller-bridge.service 2>/dev/null; then
+    if systemctl is-active --quiet flash-geforce-now-controller-bridge.service 2>/dev/null \
+       || systemctl is-enabled --quiet flash-geforce-now-controller-bridge.service 2>/dev/null \
+       || [ -e "$BRIDGE_SERVICE_FILE" ] \
+       || [ -e "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]; then
         log "Stopping the legacy userspace controller bridge before enabling the kernel input driver."
         bash "$BRIDGE_INSTALLER_FILE" --uninstall || fail "Legacy controller bridge could not be removed; refusing to run two competing input owners."
     fi
