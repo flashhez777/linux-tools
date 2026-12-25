@@ -218,8 +218,6 @@ download_profile() {
   grep -Fq 'apply_xfce_windows10_taskbar() {' "$downloaded" ||
     fail "Downloaded profile is missing Xfce shell integration."
   grep -Fq 'write_windows10_tint2_taskbar() {' "$downloaded" ||
-    fail "Downloaded profile is missing the dedicated Windows 10 taskbar."
-  grep -Fq 'write_windows10_tint2_taskbar() {' "$downloaded" ||
     fail "Downloaded profile is missing the dedicated Windows 10 Tint2 taskbar."
   grep -Fq 'panel_position = bottom center horizontal' "$downloaded" ||
     fail "Downloaded profile is missing the bottom taskbar position."
@@ -227,10 +225,10 @@ download_profile() {
     fail "Downloaded profile is missing the full-width 40px taskbar."
   grep -Fq 'Exec=flash-start-menu' "$downloaded" ||
     fail "Downloaded profile is missing the custom FLASH Start launcher."
+  grep -Fq 'Exec=flash-start-menu --search' "$downloaded" ||
+    fail "Downloaded profile is missing the custom Start search action."
   grep -Fq 'write_windows10_desktop_identity() {' "$downloaded" ||
     fail "Downloaded profile is missing the Windows desktop identity shortcuts."
-  grep -Fq 'Exec=flash-start-menu' "$downloaded" ||
-    fail "Downloaded profile is missing the FLASH Start menu launcher."
   bash -n "$downloaded" || fail "Downloaded profile failed Bash syntax validation."
 }
 
