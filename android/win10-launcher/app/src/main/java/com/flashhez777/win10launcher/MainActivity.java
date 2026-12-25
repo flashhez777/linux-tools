@@ -290,11 +290,11 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         switch (currentPage) {
-            case HOME: renderHome(page); break;
-            case APPS: renderApps(page); break;
-            case GAMES: renderGames(page); break;
-            case PERFORMANCE: renderPerformance(page); break;
-            case SETTINGS: renderSettings(page); break;
+            case PAGE_HOME: renderHome(page); break;
+            case PAGE_APPS: renderApps(page); break;
+            case PAGE_GAMES: renderGames(page); break;
+            case PAGE_PERFORMANCE: renderPerformance(page); break;
+            case PAGE_SETTINGS: renderSettings(page); break;
         }
         shell.addView(makeNavigation(), new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(62)));
