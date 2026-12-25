@@ -61,11 +61,10 @@ Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
   Explorer navigation, a Windows 10 icon theme, Windows-style 24px cursor and desktop icons,
   plus the Windows 10 4K Hero wallpaper (3840x2160). GTK 2/3/4 and Qt receive supported light surfaces.
-  On Xfce, the installer creates the Windows 10 taskbar
-  and Start menu as a bottom panel with pinned File Explorer, Task Manager and Terminal launchers,
-  grouped window buttons, a system tray, clock and show-desktop control. Xfwm4 remains the
-  Linux-native window manager and Thunar remains the file manager. Panel arrays, plugin
-  settings and shortcuts are backed up for rollback. Other desktops keep their native shell
+  On Xfce, the installer preserves the current panel exactly: it does not change panel position,
+  size, launchers, plugins, ordering, widgets or any panel settings. Xfwm4 remains the Linux-native
+  window manager and Thunar remains the file manager. Panel snapshots remain available only for
+  rollback compatibility with earlier FLASH versions. Other desktops keep their native shell
   structure and receive the supported light styling; no Windows binaries are installed.
 
 Responsive performance profile (opt-in):
@@ -81,7 +80,7 @@ Desktop selection:
   --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
   --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
   --desktop gnome      GNOME light preference and blue accent when supported.
-  --desktop xfce       Kali/Xfce with a Windows 10-style Start menu and bottom taskbar.
+  --desktop xfce       Kali/Xfce desktop styling; the existing panel and every item stay untouched.
   --desktop mate       MATE appearance profile.
   --motion full        Enable GTK/shell animations and cursor blink (default).
   --motion balanced    Keep native animations with shorter UI transitions.
@@ -102,7 +101,7 @@ Commands:
   performance enable      Install or update the adaptive performance service.
   performance status      Show service and hardware-tuner status.
   performance restore     Stop the service and restore its managed system settings.
-  restore                 Restore the original theme, panel layout and shortcut backup.
+  restore                 Restore the original theme and prior FLASH-managed appearance settings.
   repair                  Restore the saved pre-FLASH UI, then re-apply Windows 10 Light OLED.
   uninstall               Restore the theme and remove its CLI/autostart entry.
   status                  Show theme and performance service status.
