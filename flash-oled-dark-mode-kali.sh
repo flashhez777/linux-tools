@@ -5754,7 +5754,9 @@ install_kali_xfwm_control_panel() {
     warn "Preserving an existing non-FLASH Xfwm4 application: $app"
     return 0
   fi
-  if [[ -e "$launcher" ]] && ! grep -Fq "FLASH_ARCH_KALI_MINT_XFWM_LAUNCHER_V1" "$launcher" 2>/dev/null; then
+  if [[ -e "$launcher" ]] &&
+     ! grep -Fq "FLASH_ARCH_KALI_MINT_XFWM_LAUNCHER_V1" "$launcher" 2>/dev/null &&
+     ! grep -Fq "FLASH_WINDOWS10_APP_LAUNCHER_V1" "$launcher" 2>/dev/null; then
     warn "Preserving an existing non-FLASH launcher: $launcher"
     return 0
   fi
