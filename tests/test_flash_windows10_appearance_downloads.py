@@ -8,8 +8,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = ROOT / "flash-oled-dark-mode-kali.sh"
-XFCE_INSTALLER = ROOT / "install-flash-windows10-xfce.sh"
+CORE = ROOT / "flash-windows10-light-oled-legacy.sh"
+XFCE_INSTALLER = ROOT / "install-flash-windows10-xfce-legacy.sh"
 
 
 class Windows10AppearanceDownloadTests(unittest.TestCase):
