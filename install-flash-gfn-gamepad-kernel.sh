@@ -99,20 +99,26 @@ if [ "$legacy_services_changed" -eq 1 ]; then
     systemctl daemon-reload || fail "Could not reload systemd after disabling legacy controller services."
 fi
 
-command -v dkms >/dev/null 2>&1 || {
-    if [ "$UNINSTALL" -eq 1 ]; then
-        warn "DKMS is not installed; continuing with safe file cleanup."
-    else
-        MISSING="dkms build-essential"
-        if ! [ -e "/lib/modules/$(uname -r)/build" ]; then
-            MISSING="$MISSING linux-headers-$(uname -r)"
-        fi
-        command -v apt-get >/dev/null 2>&1 || fail "DKMS/kernel headers are missing and apt-get is unavailable."
-        log "Installing build dependencies: $MISSING"
-        apt-get update || fail "APT update failed."
-        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $MISSING || fail "Could not install DKMS/build dependencies and matching kernel headers."
+if [ "$UNINSTALL" -eq 0 ]; then
+    MISSING_PACKAGES=()
+
+    command -v dkms >/dev/null 2>&1 || MISSING_PACKAGES+=(dkms)
+    if ! command -v make >/dev/null 2>&1 || ! command -v gcc >/dev/null 2>&1; then
+        MISSING_PACKAGES+=(build-essential)
     fi
-}
+    if ! [ -e "/lib/modules/$(uname -r)/build" ]; then
+        MISSING_PACKAGES+=("linux-headers-$(uname -r)")
+    fi
+    command -v modprobe >/dev/null 2>&1 || MISSING_PACKAGES+=(kmod)
+
+    if [ "${#MISSING_PACKAGES[@]}" -gt 0 ]; then
+        command -v apt-get >/dev/null 2>&1 || fail "DKMS, build tools or matching kernel headers are missing and apt-get is unavailable."
+        log "Installing missing build dependencies: ${MISSING_PACKAGES[*]}"
+        apt-get update || fail "APT update failed."
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${MISSING_PACKAGES[@]}" \
+            || fail "Could not install DKMS/build dependencies and matching kernel headers."
+    fi
+fi
 
 if [ "$UNINSTALL" -eq 1 ]; then
     [ ! -L "$SOURCE_DIR" ] || fail "DKMS source directory is a symbolic link; refusing removal."
