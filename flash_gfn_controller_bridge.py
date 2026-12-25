@@ -761,31 +761,50 @@ class DeviceEventForwarder:
         return False
 
 
-def list_gamepads() -> list[dict[str, Any]]:
-    """Read-only inventory of gamepad-class event devices."""
+def list_gamepads(config_path: str | Path = PROFILE_CONFIG_PATH) -> list[dict[str, Any]]:
+    """Read-only inventory grouped by physical controller with resolved profile IDs."""
     try:
         from evdev import InputDevice, list_devices as evdev_list_devices
     except ImportError as exc:
         raise RuntimeError("python3-evdev is not installed. Install it with: sudo apt install python3-evdev") from exc
-    found: list[dict[str, Any]] = []
-    for path in evdev_list_devices():
-        try:
-            device = InputDevice(path)
+
+    profile_config = load_profile_config(config_path)
+    grouped: dict[str, list[Any]] = {}
+    open_devices: list[Any] = []
+    try:
+        for path in evdev_list_devices():
             try:
+                device = InputDevice(path)
                 if is_gamepad_device(device) and not is_bridge_device(device):
-                    mapping = ControllerMapping(device)
-                    found.append({
-                        "path": str(path),
-                        "name": str(device.name),
-                        "vendor": f"{int(device.info.vendor):04x}",
-                        "product": f"{int(device.info.product):04x}",
-                        "mapping": mapping.summary(),
-                    })
-            finally:
+                    open_devices.append(device)
+                    key = controller_group_key(device, str(path))
+                    grouped.setdefault(key, []).append(device)
+                else:
+                    device.close()
+            except (OSError, AttributeError, TypeError, ValueError):
+                continue
+
+        found: list[dict[str, Any]] = []
+        for paths in grouped.values():
+            composite = CompositeInputDevice(paths)
+            mapping = ControllerMapping(composite, profile_config=profile_config)
+            info = getattr(composite, "info", None)
+            found.append({
+                "path": ",".join(str(getattr(device, "path", "")) for device in paths),
+                "name": composite.name,
+                "vendor": f"{int(getattr(info, 'vendor', 0) or 0):04x}",
+                "product": f"{int(getattr(info, 'product', 0) or 0):04x}",
+                "profile": mapping.profile.family,
+                "profile_id": mapping.profile_id,
+                "mapping": mapping.summary(),
+            })
+        return found
+    finally:
+        for device in open_devices:
+            try:
                 device.close()
-        except (OSError, AttributeError, TypeError, ValueError):
-            continue
-    return found
+            except OSError:
+                pass
 
 
 def _make_virtual_device(source: Any, path: str, mapping: ControllerMapping) -> Any:
@@ -963,7 +982,7 @@ def main(argv: list[str] | None = None) -> int:
             for item in devices:
                 print(
                     f"{item['path']}: {item['name']} (VID:PID {item['vendor']}:{item['product']}) "
-                    f"— {item['mapping']}"
+                    f"[{item['profile']} / profile {item['profile_id']}] — {item['mapping']}"
                 )
             return 0
         if args.service:
