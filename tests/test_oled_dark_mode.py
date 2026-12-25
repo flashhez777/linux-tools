@@ -166,18 +166,21 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("data-flash-windows10-light-oled-release", self.source)
         self.assertIn("restore_xfconf", self.source)
 
-    def test_xfce_taskbar_layout_is_managed_and_reversible(self):
-        for value in (
-            "/panels/panel-1/position", "/panels/panel-1/size",
-            "/panels/panel-1/plugin-ids", "xfconf_array_set",
-            "save_xfconf_array_backup", "restore_xfconf_arrays",
-            "xfce4-panel --restart",
-        ):
+    def test_xfce_panel_configuration_is_preserved_and_legacy_restore_remains(self):
+        start = self.source.index("apply_xfce_windows10_taskbar() {")
+        end = self.source.index("\\n}\\n", start)
+        panel_function = self.source[start:end]
+        for operation in ("xfconf_set xfce4-panel", "xfconf_array_set xfce4-panel",
+                          "restart_xfce_panel", "write_windows10_xfce_launchers"):
+            self.assertNotIn(operation, panel_function)
+        self.assertIn("Preserving the existing Xfce panel", panel_function)
+        for value in ("save_xfconf_array_backup", "restore_xfconf_arrays",
+                      "xfce4-panel|/panels", "xfce4-panel|/panels/panel-1/plugin-ids"):
             self.assertIn(value, self.source)
         self.assertIn("XDG_SESSION_DESKTOP", self.source)
         self.assertIn("pgrep -x xfdesktop", self.source)
 
-    def test_windows10_shell_pins_explorer_task_manager_and_shortcut(self):
+    def test_windows10_desktop_entries_provide_explorer_task_manager_and_shortcut(self):
         for value in (
             "apply_xfce_windows10_taskbar",
             "Name=File Explorer", "Name=Task Manager",
@@ -185,7 +188,7 @@ class OledDarkModeTests(unittest.TestCase):
             "commands/custom/<Primary><Shift>Escape",
             "flash-windows10-file-manager.desktop",
             "flash-windows10-task-manager.desktop",
-            "/plugins/plugin-5/grouping", "/plugins/plugin-9",
+            "Icon=system-file-manager", "Icon=utilities-system-monitor",
         ):
             self.assertIn(value, self.source)
 
@@ -496,8 +499,10 @@ else:
             self.assertIn("Name=Task Manager", task_manager_launcher.read_text(encoding="utf-8"))
             self.assertIn("xfce4-taskmanager", task_manager_launcher.read_text(encoding="utf-8"))
             xfconf_after_install = xfconf_store.read_text(encoding="utf-8")
-            self.assertIn("xfce4-panel|/panels|array:int|1", xfconf_after_install)
-            self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|1", xfconf_after_install)
+            # All Xfce panel configuration and every existing item remain unchanged.
+            self.assertIn("xfce4-panel|/panels|array:int|0", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10\\x1f11", xfconf_after_install)
+            self.assertIn("old-launcher.desktop", xfconf_after_install)
             # This Kali/Linux appearance profile must not modify PowerShell files.
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             autostart = home / ".config/autostart/flash-oled-dark-mode.desktop"
