@@ -677,7 +677,7 @@ else:
             self.assertIn("panel_size = 100% 40", tint2_text)
             self.assertIn("launcher_item_app =", tint2_text)
             self.assertIn("Exec=flash-start-menu", start_launcher.read_text(encoding="utf-8"))
-            self.assertIn("Exec=xfce4-appfinder --collapsed", search_launcher.read_text(encoding="utf-8"))
+            self.assertIn("Exec=flash-start-menu --search", search_launcher.read_text(encoding="utf-8"))
             self.assertIn("flash-task-view", task_view_launcher.read_text(encoding="utf-8"))
             self.assertIn("tint2 -c", tint2_wrapper.read_text(encoding="utf-8"))
             self.assertIn("FLASH Windows 10 Light OLED", autostart.read_text(encoding="utf-8"))
