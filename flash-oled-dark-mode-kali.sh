@@ -158,6 +158,7 @@ target_files() {
     '.config/dolphinrc' \
     '.config/kwinrc' \
     '.config/kdeglobals' \
+    '.config/kcminputrc' \
     '.config/plasma-org.kde.plasma.desktop-appletsrc' \
     '.config/gtk-3.0/gtk.css' \
     '.config/gtk-3.0/settings.ini' \
@@ -960,6 +961,7 @@ apply_xfce_appearance() {
   xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK animations through Xfconf."
   xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
   xfconf_set xsettings /Gtk/CursorThemeSize "$WINDOWS10_CURSOR_SIZE" int || warn "Could not set the Windows 10 pointer size."
+  apply_xfce_desktop_icons
   [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set light GTK theme $gtk_theme."
   [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set light icon theme $icon_theme."
   [[ -z "$cursor_theme" ]] || xfconf_set xsettings /Gtk/CursorThemeName "$cursor_theme" || warn "Could not set cursor theme $cursor_theme."
@@ -2255,12 +2257,12 @@ apply_xfce_wallpaper() {
      [[ "$DESKTOP_OVERRIDE" != "xfce" ]]; then
     return 0
   fi
-  [[ -s "$WALLPAPER_FILE" ]] || return 0
+  [[ -n "$WINDOWS10_ACTIVE_WALLPAPER" && -s "$WINDOWS10_ACTIVE_WALLPAPER" ]] || return 0
   command -v xfconf-query >/dev/null 2>&1 || return 0
   while IFS= read -r property; do
     case "$property" in
       */last-image)
-        xfconf_set xfce4-desktop "$property" "$WALLPAPER_FILE" string &&
+        xfconf_set xfce4-desktop "$property" "$WINDOWS10_ACTIVE_WALLPAPER" string &&
           applied=1 || warn "Could not set Xfce wallpaper property $property."
         ;;
       */image-style)
@@ -2411,6 +2413,16 @@ apply_plasma_appearance() {
       warn "Could not set the Windows 10 Light OLED Plasma color scheme."
     "$kwrite" --file kdeglobals --group General --key AccentColor "0,120,215" ||
       warn "Could not set the Windows 10 blue accent."
+    # Windows 10 icon theme and pointer settings use KDE native config files.
+    if command -v kwriteconfig6 >/dev/null 2>&1; then
+      kwriteconfig6 --file kdeglobals --group Icons --key Theme "$WINDOWS10_ICON_THEME" || warn "Could not set the Windows 10 Plasma icon theme."
+      kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme "$WINDOWS10_CURSOR_THEME" || warn "Could not set the Windows-style Plasma pointer theme."
+      kwriteconfig6 --file kcminputrc --group Mouse --key cursorSize 24 || warn "Could not set the Windows-style Plasma pointer size."
+    elif command -v kwriteconfig5 >/dev/null 2>&1; then
+      kwriteconfig5 --file kdeglobals --group Icons --key Theme "$WINDOWS10_ICON_THEME" || warn "Could not set the Windows 10 Plasma icon theme."
+      kwriteconfig5 --file kcminputrc --group Mouse --key cursorTheme "$WINDOWS10_CURSOR_THEME" || warn "Could not set the Windows-style Plasma pointer theme."
+      kwriteconfig5 --file kcminputrc --group Mouse --key cursorSize 24 || warn "Could not set the Windows-style Plasma pointer size."
+    fi
     "$kwrite" --file kdeglobals --group KDE --key AnimationDurationFactor "$animation_factor" ||
       warn "Could not set the Plasma animation duration."
   else
@@ -2429,8 +2441,8 @@ apply_plasma_appearance() {
   elif command -v kwriteconfig5 >/dev/null 2>&1; then
     kwriteconfig5 --file kwinrc --group Plugins --key blurEnabled true || warn "Could not enable KWin blur for transient flyouts."
   fi
-  if [[ -s "$WALLPAPER_FILE" ]] && command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
-    plasma-apply-wallpaperimage "$WALLPAPER_FILE" ||
+  if [[ -n "$WINDOWS10_ACTIVE_WALLPAPER" && -s "$WINDOWS10_ACTIVE_WALLPAPER" ]] && command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+    plasma-apply-wallpaperimage "$WINDOWS10_ACTIVE_WALLPAPER" ||
       warn "Plasma wallpaper could not be changed; the existing wallpaper was left in place."
   fi
   info "KDE Plasma configured with Windows 10 Light OLED Qt surfaces, classic blue accent and native KWin composition."
@@ -2536,9 +2548,12 @@ apply_cinnamon_appearance() {
   gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
-  if [[ -s "$WALLPAPER_FILE" ]]; then
+  gsettings_set_if_available org.cinnamon.desktop.interface icon-theme "'$WINDOWS10_ICON_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface cursor-theme "'$WINDOWS10_CURSOR_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface cursor-size "$WINDOWS10_CURSOR_SIZE"
+  if [[ -n "$WINDOWS10_ACTIVE_WALLPAPER" && -s "$WINDOWS10_ACTIVE_WALLPAPER" ]]; then
     local escaped uri
-    escaped="${WALLPAPER_FILE//%/%25}"
+    escaped="${WINDOWS10_ACTIVE_WALLPAPER//%/%25}"
     escaped="${escaped// /%20}"
     escaped="${escaped//#/%23}"
     uri="file://$escaped"
@@ -2557,13 +2572,22 @@ apply_gsettings_appearance() {
   # application surfaces in per-user GTK CSS and only adjusts typography.
   gsettings_set_if_available org.gnome.desktop.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.gnome.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.gnome.desktop.interface icon-theme "'$WINDOWS10_ICON_THEME'"
+  gsettings_set_if_available org.gnome.desktop.interface cursor-theme "'$WINDOWS10_CURSOR_THEME'"
+  gsettings_set_if_available org.gnome.desktop.interface cursor-size "$WINDOWS10_CURSOR_SIZE"
   gsettings_set_if_available org.mate.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.mate.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.mate.interface icon-theme "'$WINDOWS10_ICON_THEME'"
+  gsettings_set_if_available org.mate.interface cursor-theme "'$WINDOWS10_CURSOR_THEME'"
+  gsettings_set_if_available org.mate.interface cursor-size "$WINDOWS10_CURSOR_SIZE"
   gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.cinnamon.desktop.interface icon-theme "'$WINDOWS10_ICON_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface cursor-theme "'$WINDOWS10_CURSOR_THEME'"
+  gsettings_set_if_available org.cinnamon.desktop.interface cursor-size "$WINDOWS10_CURSOR_SIZE"
 
-  [[ -s "$WALLPAPER_FILE" ]] || return 0
-  escaped="${WALLPAPER_FILE//%/%25}"
+  [[ -n "$WINDOWS10_ACTIVE_WALLPAPER" && -s "$WINDOWS10_ACTIVE_WALLPAPER" ]] || return 0
+  escaped="${WINDOWS10_ACTIVE_WALLPAPER//%/%25}"
   escaped="${escaped// /%20}"
   escaped="${escaped//#/%23}"
   uri="file://$escaped"
@@ -2581,7 +2605,7 @@ apply_gsettings_appearance() {
   gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#FFFFFF'"
   gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
 
-  gsettings_set_if_available org.mate.background picture-filename "'$WALLPAPER_FILE'"
+  gsettings_set_if_available org.mate.background picture-filename "'$WINDOWS10_ACTIVE_WALLPAPER'"
   gsettings_set_if_available org.mate.background picture-options "'zoom'"
   gsettings_set_if_available org.mate.background primary-color "'#FFFFFF'"
   gsettings_set_if_available org.mate.background secondary-color "'#FFFFFF'"
@@ -2809,6 +2833,8 @@ apply_theme() {
   restore_legacy_profile_if_detected
   create_backup
   choose_fonts
+  write_windows10_icon_theme
+  write_windows10_cursor_theme
   write_gtk3_css
   write_gtk4_css
   write_gtk2_theme
@@ -2819,7 +2845,7 @@ apply_theme() {
   write_windows10_light_oled_shell
   apply_motion_profile
 
-  info "FLASH Windows 10 Light OLED applied: white canvas, light-neutral surfaces, dark text, square-corner controls, classic blue accents and $MOTION_PROFILE motion."
+  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, square-corner controls and classic blue accents."
   info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK/Qt light styling, native window manager, Explorer-equivalent file manager and supported taskbar settings, terminal/editor colors and $MOTION_PROFILE motion."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
@@ -2958,7 +2984,10 @@ status() {
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
     printf '  GTK4 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] && echo present || echo missing )"
-    printf '  Windows 10 wallpaper: %s\n' "$( [[ -s "$WALLPAPER_FILE" ]] && echo present || echo missing )"
+    printf '  Windows 10 wallpaper: %s\n' "$( [[ -n "$WINDOWS10_ACTIVE_WALLPAPER" && -s "$WINDOWS10_ACTIVE_WALLPAPER" ]] && echo present || echo missing )"
+    printf '  Windows 10 4K Hero JPEG: %s\n' "$( jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE" && echo verified || echo fallback-or-missing )"
+    printf '  Windows 10 icon theme: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/index.theme" ]] && echo present || echo missing )"
+    printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
     if [[ "$(detect_desktop)" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
       printf '  Windows 10 taskbar: %s\n' "$( xfconf-query -c xfce4-panel -p /panels/panel-1/size >/dev/null 2>&1 && echo configured || echo unavailable )"
     fi
