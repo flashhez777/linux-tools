@@ -716,16 +716,23 @@ class FileExplorerWindow(Gtk.Window):
              ".opus", ".wma", ".aiff", ".ape"},
         )
 
-    def _open_terminal_here(self) -> None:
+    def _open_terminal_here(self, path: str | None = None) -> None:
         terminal = shutil.which("xfce4-terminal") or shutil.which("x-terminal-emulator")
         if not terminal:
             self._show_error("Terminal unavailable", "No Xfce Terminal or x-terminal-emulator was found.")
             return
+        working_directory = os.path.realpath(path or self.current_path)
+        if not os.path.isdir(working_directory):
+            self._show_error("Folder unavailable", f"Cannot open Terminal in {working_directory}")
+            return
         try:
             if Path(terminal).name == "xfce4-terminal":
-                subprocess.Popen([terminal, "--working-directory", self.current_path], close_fds=True)
+                subprocess.Popen(
+                    [terminal, "--working-directory", working_directory],
+                    close_fds=True,
+                )
             else:
-                subprocess.Popen([terminal], cwd=self.current_path, close_fds=True)
+                subprocess.Popen([terminal], cwd=working_directory, close_fds=True)
         except OSError as error:
             self._show_error("Cannot open Terminal", str(error))
 
@@ -790,7 +797,7 @@ class FileExplorerWindow(Gtk.Window):
             )
         if has_images:
             self._menu_item(submenu, "Photos", self._open_with_photos)
-        self._menu_item(submenu, "Default application", self._open_current_selection)
+        self._menu_item(submenu, "Default application", self._open_context_selection)
         return submenu
 
     def _build_new_submenu(self) -> Gtk.Menu:
@@ -819,7 +826,11 @@ class FileExplorerWindow(Gtk.Window):
                     is_directory,
                 )
                 if is_directory:
-                    self._menu_item(menu, "Open in Terminal", self._open_terminal_here)
+                    self._menu_item(
+                        menu,
+                        "Open in Terminal",
+                        lambda selected_path=selected: self._open_terminal_here(selected_path),
+                    )
             open_with = Gtk.MenuItem.new_with_label("Open with")
             open_with.set_submenu(self._build_open_with_submenu(paths))
             menu.append(open_with)
