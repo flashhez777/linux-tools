@@ -30,10 +30,10 @@ def binding_specs(home: Path | None = None, which=shutil.which) -> list[tuple[st
         (CHANNEL, "/commands/custom/<Super>i", str(local_bin / "flash-settings"), "Settings"),
         (CHANNEL, "/commands/custom/<Super><Shift>s", str(local_bin / "flash-snipping-tool"), "Snipping Tool"),
         (CHANNEL, "/commands/custom/<Super_L>", str(local_bin / "flash-start-menu"), "Start menu"),
+        (CHANNEL, "/commands/custom/<Super>s", f"{local_bin / 'flash-start-menu'} --search", "Search"),
         (CHANNEL, "/commands/custom/<Super>Tab", str(local_bin / "flash-task-view"), "Task View"),
     ]
     optional = [
-        ("/commands/custom/<Super>s", "xfce4-appfinder", "Search"),
         ("/commands/custom/<Super>v", "xfce4-clipman-history", "Clipboard history"),
         ("/commands/custom/<Super>l", "xflock4", "Lock screen"),
     ]
