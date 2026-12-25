@@ -126,6 +126,32 @@ class Windows10XfceInstallerTests(unittest.TestCase):
         self.assertIn("gh auth login", self.source)
 
 
+    def test_installer_requires_the_latest_terminal_mousepad_and_dwm_profile(self):
+        for marker in (
+            "WINDOWS10_THEME_VERSION=4",
+            "write_xfce_terminal() {",
+            "write_mousepad_colorscheme() {",
+            "flash_dwm.py|FLASH_WINDOWS10_DWM_CONTROL_V1",
+        ):
+            self.assertIn(marker, self.source)
+        self.assertIn('"$PROFILE_PATH" install --desktop xfce --motion balanced', self.source)
+
+    def test_installer_verifies_terminal_mousepad_and_dwm_outputs(self):
+        for marker in (
+            "verify_desktop_extras()",
+            "ColorBackground=#FFFFFF",
+            "MiscCursorShape=TERMINAL_CURSOR_SHAPE_IBEAM",
+            "flash-windows10-light-oled.xml",
+            "FLASH_WINDOWS10_DWM_CONTROL_V1",
+            'dwm_launcher="$HOME/.local/bin/flash-dwm"',
+            "Windows 10 Terminal, Mousepad and Xfwm4 controls verified",
+        ):
+            self.assertIn(marker, self.source)
+
+    def test_installer_ensures_terminal_and_mousepad_applications_exist(self):
+        self.assertIn("xfce4-terminal mousepad", self.source)
+        self.assertIn("command_name in xfconf-query xfce4-panel xfce4-terminal mousepad", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()
