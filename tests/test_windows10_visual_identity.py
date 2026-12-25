@@ -297,7 +297,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         self.assertIn("save_xfconf_backup", self.source)
 
 
-    def test_start_logo_is_original_windows_10_transparent_white_mark(self):
+    def test_start_logo_is_original_windows_10_transparent_dark_mark(self):
         start = self.source.index('    start)')
         end = self.source.index('    ;;', start)
         artwork = self.source[start:end]
