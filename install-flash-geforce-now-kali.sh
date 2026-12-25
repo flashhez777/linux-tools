@@ -43,18 +43,19 @@ Install as your normal desktop user (not with sudo):
 Options:
   --no-native       Install FLASH only; skip NVIDIA's native Flatpak.
   --no-controller-bridge  Skip automatic kernel gamepad driver/DKMS installation.
-  --uninstall       Remove the FLASH app, controller bridge service, command and shortcuts.
+  --uninstall       Remove the FLASH app, kernel gamepad DKMS module, legacy controller service, command and shortcuts.
   --remove-native   With --uninstall, also remove NVIDIA's user Flatpak and app data.
   --help            Show help.
 
-The installer creates a desktop shortcut, installs the controller bridge and
-its dependencies by default, and installs NVIDIA's native Flatpak only when its
+The installer creates a desktop shortcut, installs the FLASH kernel gamepad
+driver through DKMS by default, and installs NVIDIA's native Flatpak only when its
 published Freedesktop runtime is still supported. If the native app is present,
 its own desktop-menu entry is routed through FLASH's reversible network tuning
 and Gamescope FSR pipeline. The original NVIDIA export is preserved; uninstall
 restores any prior user override. EOL runtimes are skipped.
-The bridge runs as a narrowly scoped system service and exclusively grabs
-joystick-class controllers while active. Use --no-controller-bridge to skip it.
+The kernel input driver normalizes each supported physical gamepad into a
+browser-facing Xbox-compatible device and grabs the source input by default.
+Use --no-controller-bridge to skip DKMS driver installation.
 The installer does not spoof location, rewrite DNS, or change routes.
 HELP
 }
@@ -226,7 +227,7 @@ if [ "$NO_NATIVE" -eq 0 ]; then
     if NATIVE_INSTALL_OUTPUT="$(python3 "$APP_FILE" --install-native 2>&1)"; then
         printf '%s\n' "$NATIVE_INSTALL_OUTPUT"
         if [[ "$NATIVE_INSTALL_OUTPUT" == *"Native NVIDIA Flatpak skipped:"* ]]; then
-            warn "NVIDIA's native client was not installed or updated because its declared runtime is end-of-life; the FLASH browser and controller bridge remain available."
+            warn "NVIDIA's native client was not installed or updated because its declared runtime is end-of-life; the FLASH browser and kernel gamepad driver remain available."
         else
             log "NVIDIA's official GeForce NOW Flatpak installation completed."
         fi
