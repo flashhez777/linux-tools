@@ -105,6 +105,47 @@ H: Handlers=event9 js1
         self.assertIn("Right stick Y", html)
 
 
+class SteamInputLaunchTests(unittest.TestCase):
+    def test_steam_browser_mode_keeps_chromium_foreground_for_steam_session(self):
+        with patch.object(app, "launch_flash_browser", return_value="Steam browser closed") as launch, \\
+             patch("builtins.print"):
+            result = app.main(["--steam-browser"])
+
+        self.assertEqual(result, 0)
+        launch.assert_called_once_with(app.WEB_CLIENT_URL, wait_for_exit=True)
+
+    def test_steam_input_install_cli_registers_flash_launcher(self):
+        with patch.object(app.shutil, "which", return_value="/home/user/.local/bin/flash-geforce-now-kali"), \\
+             patch.object(app, "install_steam_input_shortcut", return_value="installed") as install, \\
+             patch("builtins.print"):
+            result = app.main(["--steam-input-install"])
+
+        self.assertEqual(result, 0)
+        install.assert_called_once_with("/home/user/.local/bin/flash-geforce-now-kali")
+
+    def test_steam_input_launch_cli_uses_managed_shortcut_app_id(self):
+        with patch.object(app, "steam_input_shortcut_app_id", return_value=0x81234567), \\
+             patch.object(app, "launch_steam_input_shortcut", return_value="launched") as launch, \\
+             patch("builtins.print"):
+            result = app.main(["--steam-input-launch"])
+
+        self.assertEqual(result, 0)
+        launch.assert_called_once_with(0x81234567)
+
+    def test_gamepad_browser_runner_waits_instead_of_detaching(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp) / "profile"
+            with patch.object(app, "find_chromium_executable", return_value="/usr/bin/chromium"), \\
+                 patch.object(app, "BROWSER_PROFILE_DIR", profile), \\
+                 patch.object(app.subprocess, "run", return_value=type("R", (), {"returncode": 0})()) as run, \\
+                 patch.object(app.subprocess, "Popen") as popen:
+                message = app.launch_flash_browser(wait_for_exit=True)
+
+        run.assert_called_once()
+        popen.assert_not_called()
+        self.assertIn("Steam Input session exited normally", message)
+
+
 class SafeTuningTests(unittest.TestCase):
     def test_wifi_tuning_refuses_ethernet_without_privileged_write(self):
         with patch.object(app, "detect_default_interface", return_value={"interface": "enp1s0"}), \
