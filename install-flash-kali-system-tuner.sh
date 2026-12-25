@@ -126,7 +126,7 @@ fetch_file() {
 run_as_original_desktop_user() {
     (( EUID == 0 )) || return 0
 
-    local target_uid="${SUDO_UID:-}" target_record target_user target_gid target_home
+    local target_uid="${SUDO_UID:-}" target_record target_user target_gid target_home resolved_uid
     local runtime_dir candidate display_value result=0
     [[ "$target_uid" =~ ^[1-9][0-9]*$ ]] ||
         fail "Root terminal detected without a non-root SUDO_UID. Run this installer as the desktop user, or enter root with sudo -i from that user."
