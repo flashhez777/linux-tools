@@ -371,5 +371,183 @@ class ControllerMappingRegressionTests(unittest.TestCase):
 
 
 
+class ControllerProfileAndRecoveryTests(unittest.TestCase):
+    class Info:
+        def __init__(self, vendor=0, product=0, bustype=3, version=1):
+            self.vendor = vendor
+            self.product = product
+            self.bustype = bustype
+            self.version = version
+
+    class StatefulDevice(ControllerMappingRegressionTests.MappedFakeDevice):
+        def __init__(self, name, capabilities, ranges=None, *, vendor=0, product=0,
+                     bustype=3, uniq="", phys="usb-4/input0", path="/dev/input/event9",
+                     driver_name=""):
+            super().__init__(name, capabilities, ranges, phys)
+            self.info = ControllerProfileAndRecoveryTests.Info(vendor, product, bustype)
+            self.uniq = uniq
+            self.path = path
+            self.driver_name = driver_name
+            self.pressed = set()
+
+        def active_keys(self):
+            return sorted(self.pressed)
+
+    def test_xbox_360_kernel_aliases_are_converted_to_canonical_spatial_face_buttons(self):
+        device = self.StatefulDevice(
+            "Microsoft X-Box 360 pad",
+            {bridge.EV_KEY: [bridge.BTN_SOUTH, bridge.BTN_EAST, bridge.BTN_NORTH, bridge.BTN_WEST],
+             bridge.EV_ABS: [bridge.ABS_X, bridge.ABS_Y, bridge.ABS_RX, bridge.ABS_RY,
+                             bridge.ABS_Z, bridge.ABS_RZ]},
+            {code: ControllerMappingRegressionTests.AbsInfo(0, 0, 255)
+             for code in (bridge.ABS_Z, bridge.ABS_RZ)},
+            vendor=0x045E, product=0x028E, driver_name="xpad",
+        )
+
+        profile = bridge.detect_controller_profile(device)
+        mapping = bridge.ControllerMapping(device, profile=profile)
+
+        self.assertEqual(profile.family, "xbox360")
+        self.assertEqual(mapping.map_event(bridge.EV_KEY, bridge.BTN_SOUTH, 1),
+                         (bridge.EV_KEY, bridge.BTN_SOUTH, 1))
+        self.assertEqual(mapping.map_event(bridge.EV_KEY, bridge.BTN_EAST, 1),
+                         (bridge.EV_KEY, bridge.BTN_EAST, 1))
+        self.assertEqual(mapping.map_event(bridge.EV_KEY, bridge.BTN_NORTH, 1),
+                         (bridge.EV_KEY, bridge.BTN_WEST, 1))
+        self.assertEqual(mapping.map_event(bridge.EV_KEY, bridge.BTN_WEST, 1),
+                         (bridge.EV_KEY, bridge.BTN_NORTH, 1))
+
+    def test_dualshock_4_and_dualsense_keep_linux_playstation_face_positions(self):
+        capabilities = {
+            bridge.EV_KEY: [bridge.BTN_SOUTH, bridge.BTN_EAST, bridge.BTN_WEST,
+                            bridge.BTN_NORTH, bridge.BTN_TL2, bridge.BTN_TR2],
+            bridge.EV_ABS: [bridge.ABS_X, bridge.ABS_Y, bridge.ABS_RX, bridge.ABS_RY,
+                            bridge.ABS_Z, bridge.ABS_RZ, bridge.ABS_HAT0X, bridge.ABS_HAT0Y],
+        }
+        for product, expected in ((0x05C4, "dualshock4"), (0x0CE6, "dualsense")):
+            with self.subTest(product=hex(product)):
+                device = self.StatefulDevice(
+                    "Sony Interactive Entertainment Wireless Controller",
+                    capabilities,
+                    {bridge.ABS_Z: ControllerMappingRegressionTests.AbsInfo(0, 0, 255),
+                     bridge.ABS_RZ: ControllerMappingRegressionTests.AbsInfo(0, 0, 255)},
+                    vendor=0x054C, product=product, driver_name="hid-playstation",
+                )
+                profile = bridge.detect_controller_profile(device)
+                mapping = bridge.ControllerMapping(device, profile=profile)
+                self.assertEqual(profile.family, expected)
+                for code in (bridge.BTN_SOUTH, bridge.BTN_EAST, bridge.BTN_WEST, bridge.BTN_NORTH):
+                    self.assertEqual(mapping.map_event(bridge.EV_KEY, code, 1),
+                                     (bridge.EV_KEY, code, 1))
+                self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_Z, 255),
+                                 (bridge.EV_ABS, bridge.ABS_Z, 255))
+                self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RZ, 255),
+                                 (bridge.EV_ABS, bridge.ABS_RZ, 255))
+
+    def test_controller_fingerprint_is_stable_across_event_nodes_and_hides_serial(self):
+        first = self.StatefulDevice("DualSense", {bridge.EV_KEY: [bridge.BTN_SOUTH]},
+                                    vendor=0x054C, product=0x0CE6,
+                                    uniq="AA:BB:CC:DD:EE:FF", path="/dev/input/event4")
+        second = self.StatefulDevice("DualSense", {bridge.EV_ABS: [bridge.ABS_X, bridge.ABS_Y]},
+                                     vendor=0x054C, product=0x0CE6,
+                                     uniq="AA:BB:CC:DD:EE:FF", path="/dev/input/event8")
+        fingerprint = bridge.controller_fingerprint(first)
+        self.assertEqual(fingerprint, bridge.controller_fingerprint(second))
+        self.assertRegex(fingerprint, r"^[a-f0-9]{16}$")
+        self.assertNotIn("AA:BB:CC:DD:EE:FF", fingerprint)
+
+    def test_per_controller_profile_override_can_remap_buttons_and_set_deadzone(self):
+        device = self.StatefulDevice(
+            "DualSense", {bridge.EV_KEY: [bridge.BTN_SOUTH, bridge.BTN_EAST],
+                          bridge.EV_ABS: [bridge.ABS_X, bridge.ABS_Y]},
+            vendor=0x054C, product=0x0CE6, uniq="SERIAL-DS5",
+        )
+        fingerprint = bridge.controller_fingerprint(device)
+        config = {
+            "version": 1,
+            "controllers": {
+                fingerprint: {
+                    "button_map": {str(bridge.BTN_SOUTH): bridge.BTN_EAST},
+                    "deadzone": 0.12,
+                    "invert_axes": [bridge.ABS_Y],
+                }
+            },
+        }
+
+        mapping = bridge.ControllerMapping(device, profile_config=config)
+
+        self.assertEqual(mapping.map_event(bridge.EV_KEY, bridge.BTN_SOUTH, 1),
+                         (bridge.EV_KEY, bridge.BTN_EAST, 1))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_Y, 32767),
+                         (bridge.EV_ABS, bridge.ABS_Y, -32768))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_X, 1000),
+                         (bridge.EV_ABS, bridge.ABS_X, 0))
+        self.assertEqual(mapping.profile_overrides["deadzone"], 0.12)
+
+    def test_invalid_profile_config_is_rejected_instead_of_partially_applying_controls(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "profiles.json"
+            path.write_text('{"version": 2, "controllers": {}}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "version"):
+                bridge.load_profile_config(path)
+
+    def test_virtual_gamepad_is_primed_with_current_pressed_buttons_and_axis_positions(self):
+        device = self.StatefulDevice(
+            "DualSense", {bridge.EV_KEY: [bridge.BTN_SOUTH],
+                          bridge.EV_ABS: [bridge.ABS_X, bridge.ABS_Y, bridge.ABS_Z, bridge.ABS_RZ]},
+            {bridge.ABS_X: ControllerMappingRegressionTests.AbsInfo(32767, -32768, 32767),
+             bridge.ABS_Y: ControllerMappingRegressionTests.AbsInfo(-32768, -32768, 32767),
+             bridge.ABS_Z: ControllerMappingRegressionTests.AbsInfo(128, 0, 255),
+             bridge.ABS_RZ: ControllerMappingRegressionTests.AbsInfo(0, 0, 255)},
+            vendor=0x054C, product=0x0CE6,
+        )
+        device.pressed.add(bridge.BTN_SOUTH)
+        virtual = FakeVirtualDevice()
+        mapping = bridge.ControllerMapping(device)
+        forwarder = bridge.DeviceEventForwarder(device, virtual, mapping)
+
+        forwarder.prime()
+
+        self.assertIn((bridge.EV_KEY, bridge.BTN_SOUTH, 1), virtual.events)
+        self.assertIn((bridge.EV_ABS, bridge.ABS_X, 32767), virtual.events)
+        self.assertIn((bridge.EV_ABS, bridge.ABS_Y, -32768), virtual.events)
+        self.assertIn((bridge.EV_ABS, bridge.ABS_Z, 128), virtual.events)
+        self.assertEqual(virtual.sync_count, 1)
+
+    def test_syn_dropped_resynchronizes_released_buttons_and_current_axis_values(self):
+        device = self.StatefulDevice(
+            "Xbox 360 Controller", {bridge.EV_KEY: [bridge.BTN_SOUTH],
+                                    bridge.EV_ABS: [bridge.ABS_X, bridge.ABS_Y]},
+            {bridge.ABS_X: ControllerMappingRegressionTests.AbsInfo(32767, -32768, 32767),
+             bridge.ABS_Y: ControllerMappingRegressionTests.AbsInfo(0, -32768, 32767)},
+            vendor=0x045E, product=0x028E, driver_name="xpad",
+        )
+        device.pressed.add(bridge.BTN_SOUTH)
+        virtual = FakeVirtualDevice()
+        mapping = bridge.ControllerMapping(device)
+        forwarder = bridge.DeviceEventForwarder(device, virtual, mapping)
+        forwarder.prime()
+        device.pressed.clear()
+        device._ranges[bridge.ABS_X] = ControllerMappingRegressionTests.AbsInfo(-32768, -32768, 32767)
+
+        forwarder.process((bridge.EV_SYN, bridge.SYN_DROPPED, 0))
+        forwarder.process((bridge.EV_KEY, bridge.BTN_SOUTH, 1))
+        forwarder.process((bridge.EV_SYN, bridge.SYN_REPORT, 0))
+
+        self.assertIn((bridge.EV_KEY, bridge.BTN_SOUTH, 0), virtual.events)
+        self.assertEqual(virtual.events[-1], (bridge.EV_ABS, bridge.ABS_X, -32768))
+        self.assertEqual(virtual.sync_count, 2)
+
+    def test_auxiliary_sensor_event_node_is_not_accepted_as_a_gamepad(self):
+        sensor = self.StatefulDevice(
+            "Sony DualSense Motion Sensors",
+            {bridge.EV_ABS: [bridge.ABS_X, bridge.ABS_Y, bridge.ABS_RX, bridge.ABS_RY]},
+            vendor=0x054C, product=0x0CE6,
+        )
+        self.assertFalse(bridge.is_gamepad_device(sensor))
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
