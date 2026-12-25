@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# FLASH_GFN_GAMEPAD_KERNEL_INSTALLER_V1
+set -Eeuo pipefail
+
+RAW_BRANCH="${FLASH_GFN_GAMEPAD_REF:-main}"
+RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/${RAW_BRANCH}"
+MODULE_NAME="flash_gfn_gamepad"
+PACKAGE_NAME="flash-gfn-gamepad"
+PACKAGE_VERSION="1.0.0"
+SOURCE_DIR="/usr/src/${PACKAGE_NAME}-${PACKAGE_VERSION}"
+MODULES_LOAD_FILE="/etc/modules-load.d/flash-gfn-gamepad.conf"
+UDEV_RULE_FILE="/etc/udev/rules.d/72-flash-gfn-gamepad.rules"
+TEMP_DIR=""
+
+log() { printf '[FLASH][GAMEPAD-KERNEL][INFO] %s\n' "$*"; }
+warn() { printf '[FLASH][GAMEPAD-KERNEL][WARN] %s\n' "$*" >&2; }
+fail() { printf '[FLASH][GAMEPAD-KERNEL][ERROR] %s\n' "$*" >&2; exit 1; }
+cleanup() { if [ -n "$TEMP_DIR" ] && [ -d "$TEMP_DIR" ]; then rm -rf -- "$TEMP_DIR"; fi; }
+trap cleanup EXIT
+
+usage() {
+    cat <<'EOF'
+FLASH GeForce NOW kernel gamepad driver
+
+Usage:
+  sudo bash install-flash-gfn-gamepad-kernel.sh
+  sudo bash install-flash-gfn-gamepad-kernel.sh --uninstall
+
+Options:
+  --uninstall  Unload and remove the DKMS module and FLASH-owned udev/module-load rules.
+  --help       Show this help.
+
+The driver normalizes Xbox 360/xpad, DualShock 4 and DualSense input devices into
+a browser-facing Xbox 360-compatible virtual gamepad. It does not install Steam
+or modify Steam's userspace controller configuration.
+EOF
+}
+
+UNINSTALL=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --uninstall) UNINSTALL=1 ;;
+        --help|-h) usage; exit 0 ;;
+        *) fail "Unknown option: $1" ;;
+    esac
+    shift
+done
+
+[ "${EUID}" -eq 0 ] || fail "Run as root: sudo bash install-flash-gfn-gamepad-kernel.sh"
+command -v dkms >/dev/null 2>&1 || {
+    if [ "$UNINSTALL" -eq 1 ]; then
+        warn "DKMS is not installed; continuing with safe file cleanup."
+    else
+        MISSING="dkms build-essential"
+        if ! [ -e "/lib/modules/$(uname -r)/build" ]; then
+            MISSING="$MISSING linux-headers-$(uname -r)"
+        fi
+        command -v apt-get >/dev/null 2>&1 || fail "DKMS/kernel headers are missing and apt-get is unavailable."
+        log "Installing build dependencies: $MISSING"
+        apt-get update || fail "APT update failed."
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $MISSING || fail "Could not install DKMS/build dependencies and matching kernel headers."
+    }
+}
+
+if [ "$UNINSTALL" -eq 1 ]; then
+    [ ! -L "$SOURCE_DIR" ] || fail "DKMS source directory is a symbolic link; refusing removal."
+    if lsmod | awk '{print $1}' | grep -Fxq "$MODULE_NAME"; then
+        log "Unloading the FLASH gamepad module."
+        modprobe -r "$MODULE_NAME" || fail "Module is busy; close games/browser sessions using the virtual controller, then retry."
+    fi
+    if command -v dkms >/dev/null 2>&1 && dkms status 2>/dev/null | grep -Fq "$PACKAGE_NAME/$PACKAGE_VERSION"; then
+        dkms remove -m "$PACKAGE_NAME" -v "$PACKAGE_VERSION" --all || fail "DKMS could not remove the FLASH gamepad module."
+    fi
+    if [ -f "$UDEV_RULE_FILE" ] && grep -Fq '# FLASH_GFN_GAMEPAD_UDEV_V1' "$UDEV_RULE_FILE"; then
+        rm -f -- "$UDEV_RULE_FILE"
+    fi
+    if [ -f "$MODULES_LOAD_FILE" ] && grep -Fq '# FLASH_GFN_GAMEPAD_MODULES_V1' "$MODULES_LOAD_FILE"; then
+        rm -f -- "$MODULES_LOAD_FILE"
+    fi
+    if [ -d "$SOURCE_DIR" ]; then
+        [ -f "$SOURCE_DIR/flash_gfn_gamepad.c" ] && grep -Fq 'FLASH_GFN_VERSION' "$SOURCE_DIR/flash_gfn_gamepad.c" || fail "DKMS source path does not contain FLASH's ownership marker; refusing to remove it."
+        rm -rf -- "$SOURCE_DIR"
+    fi
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload-rules || warn "Could not reload udev rules."
+        udevadm trigger --subsystem-match=input >/dev/null 2>&1 || true
+    fi
+    depmod -a "$(uname -r)" 2>/dev/null || true
+    log "FLASH kernel gamepad module removed. Shared DKMS, kernel headers and other input drivers were left installed."
+    exit 0
+fi
+
+command -v dkms >/dev/null 2>&1 || fail "DKMS is required."
+command -v make >/dev/null 2>&1 || fail "make is required."
+command -v gcc >/dev/null 2>&1 || fail "gcc is required."
+command -v modprobe >/dev/null 2>&1 || fail "kmod/modprobe is required."
+[ -e "/lib/modules/$(uname -r)/build" ] || fail "Matching kernel headers are missing for $(uname -r). Install linux-headers-$(uname -r) and retry."
+command -v udevadm >/dev/null 2>&1 || fail "udevadm is required to set virtual gamepad access permissions."
+
+if lsmod | awk '{print $1}' | grep -Fxq "$MODULE_NAME"; then
+    log "Reloading the existing FLASH gamepad module before upgrading."
+    modprobe -r "$MODULE_NAME" || fail "Close games/browser sessions using the virtual controller before upgrading."
+fi
+
+TEMP_DIR="$(mktemp -d)"
+for file in flash_gfn_gamepad.c flash_gfn_gamepad_map.h Makefile dkms.conf; do
+    curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
+        --proto '=https' --tlsv1.2 "$RAW_BASE/drivers/flash-gfn-gamepad/$file" \
+        -o "$TEMP_DIR/$file" || fail "Could not download $file from ref $RAW_BRANCH."
+    [ -s "$TEMP_DIR/$file" ] || fail "Downloaded $file is empty."
+done
+
+grep -Fq '#define FLASH_GFN_VERSION' "$TEMP_DIR/flash_gfn_gamepad.c" || fail "Kernel module identity marker missing."
+grep -Fq 'flash_gfn_normalize_axis' "$TEMP_DIR/flash_gfn_gamepad_map.h" || fail "Controller mapping implementation marker missing."
+grep -Fq 'obj-m += flash_gfn_gamepad.o' "$TEMP_DIR/Makefile" || fail "Kernel module Makefile marker missing."
+grep -Fq 'PACKAGE_NAME="flash-gfn-gamepad"' "$TEMP_DIR/dkms.conf" || fail "DKMS package marker missing."
+
+install -d -m 0755 "$SOURCE_DIR"
+[ ! -L "$SOURCE_DIR" ] || fail "DKMS source directory is a symbolic link; refusing to write through it."
+install -m 0644 "$TEMP_DIR/flash_gfn_gamepad.c" "$SOURCE_DIR/flash_gfn_gamepad.c"
+install -m 0644 "$TEMP_DIR/flash_gfn_gamepad_map.h" "$SOURCE_DIR/flash_gfn_gamepad_map.h"
+install -m 0644 "$TEMP_DIR/Makefile" "$SOURCE_DIR/Makefile"
+install -m 0644 "$TEMP_DIR/dkms.conf" "$SOURCE_DIR/dkms.conf"
+
+if dkms status 2>/dev/null | grep -Fq "$PACKAGE_NAME/$PACKAGE_VERSION"; then
+    log "Removing the previously registered FLASH DKMS build before rebuilding this source revision."
+    dkms remove -m "$PACKAGE_NAME" -v "$PACKAGE_VERSION" --all || fail "Could not replace the previous DKMS registration."
+fi
+
+dkms add -m "$PACKAGE_NAME" -v "$PACKAGE_VERSION" || fail "DKMS could not register the FLASH gamepad source."
+dkms build -m "$PACKAGE_NAME" -v "$PACKAGE_VERSION" -k "$(uname -r)" || fail "Kernel module build failed for $(uname -r)."
+dkms install -m "$PACKAGE_NAME" -v "$PACKAGE_VERSION" -k "$(uname -r)" || fail "DKMS could not install the FLASH gamepad module."
+depmod -a "$(uname -r)" || fail "depmod failed."
+
+cat > "$MODULES_LOAD_FILE" <<'EOF'
+# FLASH_GFN_GAMEPAD_MODULES_V1
+flash_gfn_gamepad
+EOF
+
+cat > "$UDEV_RULE_FILE" <<'EOF'
+# FLASH_GFN_GAMEPAD_UDEV_V1
+# Grant the active desktop seat access only to FLASH's synthetic gamepad.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="FLASH Steam Input Compatible Xbox 360 Gamepad", TAG+="uaccess"
+EOF
+
+udevadm control --reload-rules || fail "Could not reload udev rules."
+udevadm trigger --subsystem-match=input >/dev/null 2>&1 || warn "udevadm trigger failed; new virtual devices will receive the ACL when created."
+
+modprobe "$MODULE_NAME" || {
+    if command -v mokutil >/dev/null 2>&1 && mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'; then
+        fail "Secure Boot rejected the unsigned external module. Enroll a signing key and sign the DKMS module; FLASH will not disable Secure Boot."
+    fi
+    fail "Could not load $MODULE_NAME. Check dmesg and DKMS build logs."
+}
+
+log "FLASH kernel gamepad driver is installed and loaded."
+log "Detected Xbox/PlayStation controllers are exposed as a single normalized Xbox 360-compatible input device per physical controller."
+log "Per-device sysfs controls: /sys/class/input/inputN/device/flash_gfn/{profile,deadzone,invert_axes,button_map}"
+log "Exclusive input grabbing is enabled to prevent duplicate physical and virtual events."
+log "Steam client and Steam library shortcuts are not required."
+log "Reboot persistence is enabled with $MODULES_LOAD_FILE."
