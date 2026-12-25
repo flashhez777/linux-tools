@@ -53,6 +53,7 @@ jobs:
           python3 -m py_compile flash-windows-gaming-kali.py flash-windows-gaming-kali-ui.py
           python3 -m py_compile flash_audio_control_center.py
           python3 -m py_compile flash-geforcenow-kali.py
+          python3 -m py_compile flash_gfn_controller_bridge.py flash_gfn_native_integration.py flash_gfn_steam_input.py
           python3 -m py_compile flash_gfn_native_integration.py
           python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash_vain_hardware_access.py flash_vain_safe_controls.py flash_intel_kernel_backend.py flash_intel_autotune.py flash_intel_autotune_service.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_gpu_color_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
@@ -203,6 +204,7 @@ jobs:
       - name: Run FLASH GeForce NOW controller, installer and Ultimate tests
         run: |
           python3 -m unittest discover -s tests -p test_flash_gfn_controller_bridge.py -v
+          python3 -m unittest discover -s tests -p test_flash_gfn_steam_input.py -v
           python3 -m unittest discover -s tests -p test_flash_gfn_controller_bridge_install.py -v
           python3 -m unittest discover -s tests -p test_flash_geforcenow_kali.py -v
           python3 -m unittest discover -s tests -p test_flash_geforcenow_kali_install.py -v
