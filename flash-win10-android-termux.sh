@@ -702,15 +702,17 @@ magisk_app_installed() {
   if command -v pm >/dev/null 2>&1; then
     package_path="$(pm path com.topjohnwu.magisk 2>/dev/null || true)"
   fi
-  if printf '%s\\n' "$package_path" | grep -q '^package:'; then
-    return 0
-  fi
+  case "$package_path" in
+    package:*) return 0 ;;
+  esac
   if command -v cmd >/dev/null 2>&1; then
     package_path="$(cmd package path com.topjohnwu.magisk 2>/dev/null || true)"
   fi
-  printf '%s\\n' "$package_path" | grep -q '^package:'
+  case "$package_path" in
+    package:*) return 0 ;;
+    *) return 1 ;;
+  esac
 }
-
 wait_for_magisk_installation() {
   local timeout="${FLASH_MAGISK_INSTALL_TIMEOUT:-120}" elapsed=0
   if ! [[ "$timeout" =~ ^[0-9]+$ ]]; then
@@ -790,7 +792,7 @@ prepare_magisk_app() {
 
   ok 'Android Package Installer opened for the verified Magisk APK.'
   info 'Approve Install in Android. The installer may first ask you to allow Termux to install unknown apps.'
-  info 'Waiting up to ${FLASH_MAGISK_INSTALL_TIMEOUT:-120} seconds for Android to report the installed package...'
+  info "Waiting up to ${FLASH_MAGISK_INSTALL_TIMEOUT:-120} seconds for Android to report the installed package..."
 
   if wait_for_magisk_installation; then
     ok 'Magisk app installation was detected by Android Package Manager.'
@@ -808,7 +810,7 @@ prepare_magisk_app() {
   say 'Initial root still requires an unlocked bootloader, the exact matching stock firmware image, Magisk image patching, and a device-specific flash procedure.'
   say 'The script will not silently grant unknown-app permission, unlock the bootloader, erase user data, guess a partition, flash an image, or reboot.'
   say 'After a matching image is safely patched and flashed by the documented device-specific method, reopen Magisk and complete its requested environment setup.'
-  warn 'Only after root is installed and verified should you run: bash --reboot (from this script directory use bash "$0" --reboot).'
+  warn "Only after root is installed and verified should you run: bash \"$0\" --reboot."
   return 0
 }
 
