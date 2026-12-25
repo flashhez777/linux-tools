@@ -60,7 +60,7 @@ class Windows10LightOLEDPerformanceTests(unittest.TestCase):
         self.assertIn("@define-color flash_cyan #38BDF8;", gtk3_css)
         self.assertIn("@define-color flash_mint #87CF3E;", gtk3_css)
 
-        apply_body = source[source.index("apply_theme() {"):source.index("\\n}\\n", source.index("apply_theme() {"))]
+        apply_body = source[source.index("apply_theme() {"):source.index("\n}\n", source.index("apply_theme() {"))]
         self.assertNotIn("write_windows10_icon_theme", apply_body)
         self.assertNotIn("apply_xfce_windows10_taskbar", apply_body)
         self.assertNotIn("choose_visual_assets", apply_body)
