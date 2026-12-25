@@ -823,6 +823,57 @@ write_windows10_svg_icon() {
     document)
       artwork='<path d="M15 4h25l12 12v44H15z" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/><path d="M40 4v13h12" fill="#D9F0FF"/><path d="M22 30h23M22 38h23M22 46h19" stroke="#0078D7" stroke-width="3"/>'
       ;;
+    browser)
+      artwork='<rect x="4" y="6" width="56" height="52" rx="8" fill="#E8F4FB" stroke="#0078D7" stroke-width="3"/><path d="M5 18h54" stroke="#0078D7" stroke-width="3"/><circle cx="13" cy="12" r="2" fill="#C50F1F"/><circle cx="20" cy="12" r="2" fill="#F4B400"/><circle cx="27" cy="12" r="2" fill="#16A34A"/><path d="M20 39c0-11 13-17 23-10-10-1-16 7-13 13 3 6 11 5 15 0-3 13-25 16-25-3z" fill="#0078D7"/><path d="M31 49c-6-5-4-15 5-19 7-3 13 1 14 8-3-5-11-6-15 0-3 4-2 8 1 11z" fill="#16A5A5"/>'
+      ;;
+    calculator)
+      artwork='<rect x="10" y="4" width="44" height="56" rx="6" fill="#F3F4F6" stroke="#64748B" stroke-width="2"/><rect x="16" y="10" width="32" height="12" rx="2" fill="#D9F0FF" stroke="#0078D7" stroke-width="2"/><g fill="#0078D7"><rect x="16" y="28" width="7" height="7" rx="1"/><rect x="28" y="28" width="7" height="7" rx="1"/><rect x="40" y="28" width="7" height="7" rx="1"/><rect x="16" y="40" width="7" height="7" rx="1"/><rect x="28" y="40" width="7" height="7" rx="1"/><rect x="40" y="40" width="7" height="7" rx="1"/></g><rect x="16" y="51" width="31" height="4" rx="2" fill="#60A5FA"/>'
+      ;;
+    mail)
+      artwork='<rect x="5" y="12" width="54" height="40" rx="5" fill="#D9F0FF" stroke="#0078D7" stroke-width="3"/><path d="m8 17 24 19 24-19" fill="none" stroke="#0078D7" stroke-width="4"/><path d="m8 47 17-15M56 47 39 32" stroke="#60A5FA" stroke-width="3"/>'
+      ;;
+    office)
+      artwork='<path d="M15 4h25l12 12v44H15z" fill="#FFFFFF" stroke="#0078D7" stroke-width="3"/><path d="M40 4v13h12" fill="#D9F0FF"/><rect x="23" y="26" width="25" height="24" rx="3" fill="#0078D7"/><path d="m28 32 6 13 4-9 4 9 4-13" fill="none" stroke="#FFFFFF" stroke-width="3"/>'
+      ;;
+    store)
+      artwork='<path d="M10 24h44l-4 32H14z" fill="#0078D7"/><path d="M22 25v-7a10 10 0 0 1 20 0v7" fill="none" stroke="#60A5FA" stroke-width="5"/><path d="M21 34h22" stroke="#FFFFFF" stroke-width="3"/><path d="M26 41h12" stroke="#D9F0FF" stroke-width="3"/>'
+      ;;
+    bluetooth)
+      artwork='<circle cx="32" cy="32" r="27" fill="#0078D7"/><path d="M31 8v48l17-14-17-10 17-10zM15 20l34 25M15 44l34-25" stroke="#FFFFFF" stroke-width="4" fill="none" stroke-linejoin="round"/>'
+      ;;
+    keyboard)
+      artwork='<rect x="4" y="16" width="56" height="34" rx="5" fill="#AAB6C2" stroke="#526273" stroke-width="2"/><g fill="#FFFFFF"><rect x="9" y="21" width="6" height="5" rx="1"/><rect x="18" y="21" width="6" height="5" rx="1"/><rect x="27" y="21" width="6" height="5" rx="1"/><rect x="36" y="21" width="6" height="5" rx="1"/><rect x="45" y="21" width="9" height="5" rx="1"/><rect x="9" y="30" width="6" height="5" rx="1"/><rect x="18" y="30" width="6" height="5" rx="1"/><rect x="27" y="30" width="6" height="5" rx="1"/><rect x="36" y="30" width="6" height="5" rx="1"/><rect x="45" y="30" width="9" height="5" rx="1"/><rect x="9" y="39" width="10" height="5" rx="1"/><rect x="22" y="39" width="25" height="5" rx="1"/><rect x="50" y="39" width="5" height="5" rx="1"/></g>'
+      ;;
+    mouse)
+      artwork='<path d="M32 5a18 18 0 0 0-18 18v18a18 18 0 0 0 36 0V23A18 18 0 0 0 32 5z" fill="#E8F4FB" stroke="#64748B" stroke-width="3"/><path d="M32 6v17M15 24h34" stroke="#0078D7" stroke-width="3"/><rect x="29" y="11" width="6" height="9" rx="3" fill="#0078D7"/>'
+      ;;
+    printer)
+      artwork='<path d="M17 8h30v17H17z" fill="#D9F0FF" stroke="#64748B" stroke-width="2"/><rect x="6" y="23" width="52" height="24" rx="5" fill="#AAB6C2" stroke="#526273" stroke-width="2"/><path d="M17 38h30v20H17z" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/><circle cx="48" cy="30" r="2" fill="#16A34A"/><path d="M22 44h20M22 50h20" stroke="#0078D7" stroke-width="2"/>'
+      ;;
+    camera)
+      artwork='<rect x="5" y="17" width="54" height="38" rx="6" fill="#64748B"/><path d="M18 17 23 9h17l6 8" fill="#AAB6C2"/><circle cx="32" cy="36" r="14" fill="#D9F0FF" stroke="#1F2937" stroke-width="3"/><circle cx="32" cy="36" r="8" fill="#0078D7"/><circle cx="48" cy="24" r="3" fill="#60A5FA"/>'
+      ;;
+    battery)
+      artwork='<rect x="9" y="17" width="45" height="31" rx="4" fill="#E8F4FB" stroke="#64748B" stroke-width="3"/><path d="M54 26h5v13h-5" fill="#64748B"/><rect x="14" y="22" width="29" height="21" rx="2" fill="#16A34A"/><path d="M30 23 23 34h7l-2 8 9-13h-7z" fill="#FFFFFF"/>'
+      ;;
+    wifi)
+      artwork='<path d="M5 24a41 41 0 0 1 54 0M14 34a28 28 0 0 1 36 0M23 44a14 14 0 0 1 18 0" fill="none" stroke="#0078D7" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="54" r="5" fill="#0078D7"/>'
+      ;;
+    security)
+      artwork='<path d="M32 5 55 14v16c0 14-9 23-23 29C18 53 9 44 9 30V14z" fill="#0078D7"/><path d="m19 32 9 9 18-21" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
+      ;;
+    update)
+      artwork='<path d="M52 22A23 23 0 0 0 12 17l-5 7M7 12v12h12M12 42a23 23 0 0 0 40 5l5-7m0 12V40H45" fill="none" stroke="#0078D7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M25 25h14M25 33h14" stroke="#60A5FA" stroke-width="3"/>'
+      ;;
+    user)
+      artwork='<circle cx="32" cy="21" r="13" fill="#60A5FA"/><path d="M8 58a24 24 0 0 1 48 0z" fill="#0078D7"/>'
+      ;;
+    warning)
+      artwork='<path d="M32 5 61 56H3z" fill="#F4B400" stroke="#B7791F" stroke-width="2"/><path d="M32 21v17" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="46" r="3" fill="#FFFFFF"/>'
+      ;;
+    power)
+      artwork='<path d="M32 6v26" stroke="#0078D7" stroke-width="7" stroke-linecap="round"/><path d="M18 15a23 23 0 1 0 28 0" fill="none" stroke="#0078D7" stroke-width="6" stroke-linecap="round"/>'
+      ;;
     *)
       artwork='<circle cx="32" cy="32" r="25" fill="#0078D7"/><path d="M32 17v30M17 32h30" stroke="#FFFFFF" stroke-width="5"/>'
       ;;
