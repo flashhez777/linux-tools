@@ -216,6 +216,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             "launcher-show-tooltip",
             "recent-items-max",
             "favorites-in-recent",
+            "default-category",
             "display-recent-default",
             "menu-width",
             "menu-height",
@@ -263,6 +264,20 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         self.assertIn("whiskermenu-[0-9]*.rc", target_files)
         self.assertIn('[[ -f "$legacy_whisker_file" && ! -L "$legacy_whisker_file" ]]', target_files)
         self.assertNotIn("xfce_menu_plugins", target_files)
+
+
+    def test_modern_whisker_uses_favorites_enum_and_legacy_rc_uses_boolean(self):
+        menu_start = self.source.index("apply_windows10_whiskermenu_xfconf() {")
+        menu_end = self.source.index("\n}\n", menu_start)
+        modern = self.source[menu_start:menu_end]
+        self.assertIn('"$root/default-category" 0 int', modern)
+        self.assertNotIn('"$root/display-recent-default"', modern)
+
+        legacy_start = self.source.index("WHISKERSETTINGS")
+        legacy_end = self.source.index("WHISKERSETTINGS", legacy_start + 1)
+        legacy = self.source[legacy_start:legacy_end]
+        self.assertIn("default-category|0", legacy)
+        self.assertIn("display-recent-default|false", legacy)
 
 
 if __name__ == "__main__":
