@@ -59,8 +59,9 @@ Usage:
 
 Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
-  Explorer navigation and a locally generated 4K wallpaper. GTK 2, GTK 3 and GTK 4 applications
-  plus Qt apps receive supported light surfaces. On Xfce, the installer creates the Windows 10 taskbar
+  Explorer navigation, a Windows 10 icon theme, Windows-style 24px cursor and desktop icons,
+  plus the Windows 10 4K Hero wallpaper (3840x2160). GTK 2/3/4 and Qt receive supported light surfaces.
+  On Xfce, the installer creates the Windows 10 taskbar
   and Start menu as a bottom panel with pinned File Explorer, Task Manager and Terminal launchers,
   grouped window buttons, a system tray, clock and show-desktop control. Xfwm4 remains the
   Linux-native window manager and Thunar remains the file manager. Panel arrays, plugin
@@ -87,6 +88,9 @@ Desktop selection:
   --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
+  Windows 10 icons: the original FLASH Metro-style SVG theme. Windows-style cursor: 24px.
+  Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
+  Desktop icons: Home, This PC, Recycle Bin and attached drives on supported Xfce sessions.
   Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
   dark text (#1F1F1F), classic blue (#0078D7), pale-blue selection (#CDE8FF) and square controls.
 
@@ -887,6 +891,12 @@ XCURSOR_THEME=$WINDOWS10_CURSOR_THEME
 XCURSOR_SIZE=$WINDOWS10_CURSOR_SIZE
 EOF
   chmod 0644 "$env_file"
+  if [[ -L "$HOME/.Xresources" ]]; then
+    warn "The existing .Xresources is a symbolic link; cursor settings remain in environment.d and Xfconf."
+    export XCURSOR_THEME="$WINDOWS10_CURSOR_THEME"
+    export XCURSOR_SIZE="$WINDOWS10_CURSOR_SIZE"
+    return 0
+  fi
   xrdb_tmp="$(mktemp "$HOME/.Xresources.flash-XXXXXX")" || die "Could not create Xresources cursor settings."
   cat > "$xrdb_tmp" <<EOF
 Xcursor.theme: $WINDOWS10_CURSOR_THEME
@@ -1571,6 +1581,7 @@ apply_xfce_windows10_taskbar() {
   xfconf_set xfce4-panel /plugins/plugin-1 "$menu_plugin" string ||
     warn "Could not create the Start menu button."
   xfconf_set xfce4-panel /plugins/plugin-1/button-title Start string || true
+  # Icon=start-here resolves to the custom Windows logo in the FLASH icon theme.
   xfconf_set xfce4-panel /plugins/plugin-1/button-icon start-here string || true
   xfconf_set xfce4-panel /plugins/plugin-1/show-button-title false bool || true
   xfconf_set xfce4-panel /plugins/plugin-1/show-menu-icons true bool || true
@@ -2973,6 +2984,12 @@ performance_status() {
 }
 
 status() {
+  local current_wallpaper=""
+  if jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE"; then
+    current_wallpaper="$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+  elif [[ -s "$WALLPAPER_FILE" ]]; then
+    current_wallpaper="$WALLPAPER_FILE"
+  fi
   printf 'FLASH Windows 10 Light OLED (release %s)\n' "$WINDOWS10_RELEASE"
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
@@ -2984,7 +3001,7 @@ status() {
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
     printf '  GTK4 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] && echo present || echo missing )"
-    printf '  Windows 10 wallpaper: %s\n' "$( [[ -n "$WINDOWS10_ACTIVE_WALLPAPER" && -s "$WINDOWS10_ACTIVE_WALLPAPER" ]] && echo present || echo missing )"
+    printf '  Windows 10 wallpaper: %s\n' "$( [[ -n "$current_wallpaper" ]] && echo present || echo missing )"
     printf '  Windows 10 4K Hero JPEG: %s\n' "$( jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE" && echo verified || echo fallback-or-missing )"
     printf '  Windows 10 icon theme: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/index.theme" ]] && echo present || echo missing )"
     printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
