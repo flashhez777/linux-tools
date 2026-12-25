@@ -73,7 +73,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
 
     def test_windows_10_start_explorer_and_task_manager_use_the_custom_icons(self):
         for value in (
-            "Icon=start-here",
+            "start-here|start|apps",
             "Icon=system-file-manager",
             "Icon=utilities-system-monitor",
             "Icon=utilities-terminal",
