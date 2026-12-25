@@ -464,6 +464,31 @@ def remove_steam_input_shortcut(
     return f"Removed {removed} FLASH Steam Input shortcut entry/entries; all unrelated Steam shortcuts were preserved."
 
 
+def steam_input_shortcut_app_id(
+    *,
+    home: str | Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    steam_roots: Iterable[str | Path] | None = None,
+) -> int:
+    """Return the Steam shortcut AppID used by the managed GeForce NOW entry."""
+    home_path = Path(home) if home is not None else Path.home()
+    environment = dict(os.environ if environ is None else environ)
+    roots = (
+        [Path(item).resolve() for item in steam_roots]
+        if steam_roots is not None
+        else _steam_roots(home_path, environment)
+    )
+    for config_dir in _account_configs(roots):
+        path = config_dir / "shortcuts.vdf"
+        if not path.exists():
+            continue
+        root = _load_shortcuts(path)
+        entry = find_managed_shortcut(root.get("shortcuts", {}))
+        if entry:
+            return int(entry.get("appid", 0)) & 0xFFFFFFFF
+    raise RuntimeError("FLASH GeForce NOW Steam Input shortcut is not installed. Run --steam-input-install first.")
+
+
 def steam_input_shortcut_status(
     *,
     home: str | Path | None = None,
