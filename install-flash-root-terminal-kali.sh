@@ -109,7 +109,11 @@ fetch_component() {
 }
 
 run_manager() {
-    sudo python3 "$CLI_PATH" "$1" --uid "$TARGET_UID"
+    if [[ $EUID -eq 0 ]]; then
+        python3 "$CLI_PATH" "$1" --uid "$TARGET_UID"
+    else
+        sudo python3 "$CLI_PATH" "$1" --uid "$TARGET_UID"
+    fi
 }
 
 main() {
