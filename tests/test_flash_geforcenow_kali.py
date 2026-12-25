@@ -64,7 +64,7 @@ class ControllerBridgeInfoTests(unittest.TestCase):
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
              patch.object(app.Path, "is_dir", return_value=True), \
              patch.object(app, "run_command", return_value=type("R", (), {
-                 "returncode": 0, "stdout": "active\\n", "stderr": ""
+                 "returncode": 0, "stdout": "active", "stderr": ""
              })()) as run:
             message = app.controller_bridge_startup_message()
 
