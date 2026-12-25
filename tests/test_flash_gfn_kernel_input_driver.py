@@ -240,18 +240,21 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertIn("flash_set_axis(state, ABS_RZ, ABS_RZ, FLASH_AXIS_TRIGGER)", mapping)
         self.assertIn("independently of the right-stick pair", mapping)
 
-    def test_face_button_mapping_keeps_xpad_and_normalizes_only_sony_layout(self):
+    def test_face_button_mapping_swaps_legacy_xpad_aliases_and_preserves_sony_layout(self):
         start = self.source.index("static unsigned int flash_default_button_target")
         end = self.source.index("static void flash_report_button", start)
         mapping = self.source[start:end]
-        self.assertIn("FLASH_PROFILE_DUALSHOCK4", mapping)
-        self.assertIn("FLASH_PROFILE_DUALSENSE", mapping)
+        self.assertIn("FLASH_PROFILE_XBOX360", mapping)
+        self.assertIn("BTN_X/BTN_Y", mapping)
+        self.assertIn("BTN_X to BTN_NORTH", mapping)
+        self.assertIn("BTN_Y to BTN_WEST", mapping)
         self.assertIn("source_code == BTN_NORTH", mapping)
         self.assertIn("return BTN_WEST", mapping)
         self.assertIn("source_code == BTN_WEST", mapping)
         self.assertIn("return BTN_NORTH", mapping)
+        self.assertIn("hid-playstation already reports Square as BTN_WEST", mapping)
         self.assertIn("return source_code", mapping)
-        self.assertNotIn("FLASH_PROFILE_XBOX360", mapping)
+        self.assertNotIn("FLASH_PROFILE_DUALSHOCK4", mapping)
 
     def test_live_profile_writes_clear_and_replay_held_virtual_input_state(self):
         self.assertIn("static void __flash_resync_virtual_state_locked", self.source)
