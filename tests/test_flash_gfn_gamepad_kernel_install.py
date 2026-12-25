@@ -29,7 +29,8 @@ class KernelGamepadInstallerTests(unittest.TestCase):
 
     def test_installer_disables_legacy_userspace_bridge_before_loading_kernel_module(self):
         self.assertIn('LEGACY_BRIDGE_SERVICE="flash-geforce-now-controller-bridge.service"', self.source)
-        self.assertIn('systemctl disable --now "$LEGACY_BRIDGE_SERVICE"', self.source)
+        self.assertIn('LEGACY_UHID_SERVICE="flash-geforce-now-controller.service"', self.source)
+        self.assertIn('systemctl disable --now "$LEGACY_BRIDGE_SERVICE" "$LEGACY_UHID_SERVICE"', self.source)
         self.assertIn("two competing input owners", self.source)
         self.assertLess(
             self.source.index('systemctl disable --now "$LEGACY_BRIDGE_SERVICE"'),
