@@ -88,7 +88,7 @@ def _parse_hex_bitmap(value: str) -> int:
     if not words or any(re.fullmatch(r"[0-9a-fA-F]+", word) is None for word in words):
         return 0
     try:
-        return int("".join(reversed(words)), 16)
+        return int("".join(words), 16)
     except ValueError:
         return 0
 
