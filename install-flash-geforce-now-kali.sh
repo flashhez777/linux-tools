@@ -79,7 +79,7 @@ cat <<'HELP'
 FLASH // GeForce NOW for Kali Linux
 
 Install as your normal desktop user (not with sudo):
-  curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-kali.sh | bash
+  curl -fL --retry 3 --progress-bar https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-kali.sh | bash
 
 Options:
   --no-native       Install FLASH only; skip NVIDIA's native Flatpak.
