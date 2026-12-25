@@ -233,7 +233,7 @@ HDMI-2 disconnected (normal left inverted right x axis y axis)
         with (
             patch.dict(MODULE.os.environ, {"DISPLAY": ":0"}, clear=True),
             patch.object(MODULE.shutil, "which", side_effect=lambda name: "/usr/bin/xrandr" if name == "xrandr" else None),
-            patch.object(MODULE, "run", side_effect=[prop_result, applied_result, applied_result]) as run_mock,
+            patch.object(MODULE, "run", side_effect=[prop_result, applied_result, applied_result, applied_result]) as run_mock,
         ):
             messages = MODULE.apply_x11(96, state)
         self.assertEqual(state["x11"]["output_scaling"]["DP-1"], {
