@@ -49,13 +49,7 @@ def make_controller(family: str = "xbox"):
 
 def unpack_report(report: bytes):
     assert report[0] == 1
-    _buttons, _dpad, hat, lx, ly, lt, rx, ry, rt = struct.unpack("<HBBhhBhhB", report[1:])
-    return _buttons, hat, lx, ly, lt, rx, ry, rt
-
-
-def unpack_dpad_buttons(report: bytes) -> int:
-    assert report[0] == 1
-    return report[3]
+    return struct.unpack("<HBhhBhhB", report[1:])
 
 
 class UnifiedHidDescriptorTests(unittest.TestCase):
@@ -77,7 +71,8 @@ class UnifiedHidDescriptorTests(unittest.TestCase):
         for forbidden_usage in (3, 6, 9, 10, 16):
             self.assertNotIn(bytes((0x09, forbidden_usage)), button_page)
         self.assertNotIn(0x132, hid.HID_BUTTON_CODES)  # BTN_C must not shift joydev indices.
-        self.assertTrue(all(bytes((0x09, usage)) in descriptor for usage in (0x90, 0x91, 0x92, 0x93)))
+        self.assertIn(bytes((0x09, 0x39)), descriptor)  # Standard Generic Desktop Hat Switch.
+        self.assertNotIn(bytes((0x09, 0x90)), descriptor)  # D-pad usages are hat axes, not key buttons.
 
     def test_create2_event_contains_virtual_bus_identity_and_descriptor(self):
         writes = []
@@ -95,7 +90,7 @@ class UnifiedHidDescriptorTests(unittest.TestCase):
         self.assertEqual(event[280:280 + rd_size], hid.HID_REPORT_DESCRIPTOR)
 
     def test_input2_event_is_framed_with_exact_report_length(self):
-        report = b"\x01" + struct.pack("<HBBhhBhhB", 0x1234, 0, 8, 0, 0, 0, 0, 0, 0)
+        report = b"\x01" + struct.pack("<HBhhBhhB", 0x1234, 8, 0, 0, 0, 0, 0, 0)
         writes = []
         with patch.object(hid.os, "write", side_effect=lambda _fd, data: writes.append(data) or len(data)):
             hid._uhid_input(7, report)
@@ -273,18 +268,16 @@ class StandardGamepadMappingTests(unittest.TestCase):
         controller.keys = {hid.BTN_DPAD_UP, hid.BTN_DPAD_RIGHT}
         self.assertEqual(unpack_report(controller.report_bytes())[1], 1)
 
-    def test_dpad_is_also_exposed_as_four_standard_gamepad_buttons(self):
+    def test_digital_dpad_diagonal_is_encoded_as_a_standard_hat_switch(self):
         controller = make_controller()
         controller.keys = {hid.BTN_DPAD_UP, hid.BTN_DPAD_LEFT}
-        self.assertEqual(unpack_dpad_buttons(controller.report_bytes()), 0b1001)
+        self.assertEqual(unpack_report(controller.report_bytes())[1], 7)
 
-    def test_dpad_hat_axes_are_forwarded_as_standard_buttons_too(self):
+    def test_hat_axes_are_encoded_as_a_standard_hat_switch(self):
         controller = make_controller()
         controller.axes[hid.ABS_HAT0X] = 1
         controller.axes[hid.ABS_HAT0Y] = -1
-        report = controller.report_bytes()
-        self.assertEqual(unpack_report(report)[1], 1)
-        self.assertEqual(unpack_dpad_buttons(report), 0b0101)
+        self.assertEqual(unpack_report(controller.report_bytes())[1], 1)
 
 
     def test_unusual_button_codes_are_auto_assigned_to_unused_gamepad_slots(self):
