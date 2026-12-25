@@ -203,7 +203,9 @@ class CacheCleanerCoreTests(unittest.TestCase):
             nested = cache / "nested"
             nested.mkdir()
             (nested / "data.bin").write_bytes(b"more cache")
-            result = core.clean_target("thumbnails", home=home)
+            # Simulate a successful process inventory with no open cache handles.
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("thumbnails", home=home)
             self.assertEqual(result["status"], "cleaned")
             self.assertTrue(cache.is_dir())
             self.assertEqual(list(cache.iterdir()), [])
@@ -231,7 +233,9 @@ class CacheCleanerCoreTests(unittest.TestCase):
             protected = outside / "important.txt"
             protected.write_text("preserved", encoding="utf-8")
             (home / ".cache" / "thumbnails" / "linked").symlink_to(outside, target_is_directory=True)
-            result = core.clean_target("thumbnails", home=home)
+            # Simulate a successful process inventory with no open cache handles.
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("thumbnails", home=home)
             self.assertEqual(result["status"], "cleaned")
             self.assertEqual(protected.read_text(encoding="utf-8"), "preserved")
 
