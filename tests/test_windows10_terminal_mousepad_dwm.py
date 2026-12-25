@@ -44,8 +44,10 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             "ColorCursor '#0078D7'",
             "ColorSelection '#CDE8FF'",
             "MiscAlwaysShowTabs 'TRUE'",
-            "MiscShowMenubar 'FALSE'",
-            "MiscShowToolbar 'FALSE'",
+            "MiscMenubarDefault 'FALSE'",
+            "MiscToolbarDefault 'FALSE'",
+            "MiscBordersDefault 'FALSE'",
+            "MiscTabPosition 'GTK_POS_TOP'",
             "MiscCursorBlinks 'FALSE'",
             "MiscMouseAutohide 'TRUE'",
             "MiscConfirmClose 'TRUE'",
@@ -56,6 +58,23 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             "TitleInitial 'Command Prompt'",
         ):
             self.assertIn(value, terminal)
+
+    def test_xfce_terminal_uses_documented_xfconf_property_names(self):
+        targets = self.function_body("xfconf_targets")
+        for key in (
+            "misc-always-show-tabs",
+            "misc-menubar-default",
+            "misc-toolbar-default",
+            "misc-borders-default",
+            "misc-tab-position",
+            "misc-cursor-shape",
+            "scrolling-lines",
+            "title-mode",
+            "title-initial",
+        ):
+            self.assertIn(f"xfce4-terminal|/{key}", targets)
+        for invalid in ("misc-show-menubar", "misc-show-toolbar", "misc-show-borders", "/tab-position"):
+            self.assertNotIn(f"xfce4-terminal|/{invalid}", targets)
 
     def test_mousepad_uses_windows_editor_font_tabs_status_and_editing_preferences(self):
         mousepad = self.function_body("write_mousepad_colorscheme")
@@ -91,12 +110,18 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             "/general/vblank_mode",
             "/general/unredirect_overlays",
             "/general/mousewheel_rollup",
-            "/general/focus_mode",
+            "/general/click_to_focus",
+            "/general/focus_new",
+            "/general/focus_hint",
+            "/general/prevent_focus_stealing",
             "/general/focus_delay",
             "/general/cycle_draw_frame",
             "/general/cycle_hidden",
-            "/general/cycle_minimum",
+            "/general/cycle_minimized",
             "/general/cycle_workspaces",
+            "/general/snap_resist",
+            "/general/placement_mode",
+            "/general/placement_ratio",
         ):
             self.assertIn(f"xfwm4|{path}", targets)
 
@@ -106,11 +131,17 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             "/general/vblank_mode auto",
             "/general/unredirect_overlays true",
             "/general/mousewheel_rollup false",
-            "/general/focus_mode click",
+            "/general/click_to_focus true",
+            "/general/focus_new true",
+            "/general/focus_hint true",
+            "/general/prevent_focus_stealing true",
             "/general/focus_delay 250",
             "/general/cycle_draw_frame true",
             "/general/cycle_hidden false",
-            "/general/cycle_minimum false",
+            "/general/cycle_minimized true",
+            "/general/snap_resist true",
+            "/general/placement_mode center",
+            "/general/placement_ratio 50",
         ):
             self.assertIn(value, appearance)
 
@@ -121,7 +152,10 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
             "inactive_opacity",
             "frame_opacity",
             "shadow_opacity",
-            "focus_mode",
+            "click_to_focus",
+            "cycle_minimized",
+            "placement_mode",
+            "placement_ratio",
             "focus_delay",
             "mousewheel_rollup",
             "snap_to_border",
