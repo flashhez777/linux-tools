@@ -720,8 +720,14 @@ static int flash_gfn_connect(struct input_handler *handler,
     pad->xpad_compat = flash_gfn_source_uses_xpad(source);
     pad->deadzone = min(default_deadzone, FLASH_GFN_MAX_DEADZONE);
     pad->z_pair_is_right_stick = flash_gfn_z_pair_is_stick(source);
+    pad->profile_id = flash_gfn_hash_identity(source);
     for (index = 0; index < KEY_CNT; index++)
         pad->button_map[index] = FLASH_GFN_MAP_NONE;
+
+    pad->handle.dev = source;
+    pad->handle.handler = &flash_gfn_handler;
+    pad->handle.name = "flash-gfn-gamepad";
+    pad->handle.private = pad;
 
     snprintf(pad->phys, sizeof(pad->phys), "%s/%s",
              FLASH_GFN_GAMEPAD_PHYS,
@@ -744,11 +750,6 @@ static int flash_gfn_connect(struct input_handler *handler,
         return error;
     }
     pad->virtual_registered = true;
-
-    pad->handle.dev = source;
-    pad->handle.handler = &flash_gfn_handler;
-    pad->handle.name = "flash-gfn-gamepad";
-    pad->handle.private = pad;
 
     error = input_register_handle(&pad->handle);
     if (error) {
