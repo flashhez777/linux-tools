@@ -17,7 +17,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 VERSION = 1
 INTEL_VENDOR_ID = "0x8086"
-PROFILES = ("auto", "balanced", "performance", "battery", "gaming")
+PROFILES = ("auto", "balanced", "performance", "max-performance", "battery", "gaming")
 POWER_PROFILES = ("performance", "balanced", "power-saver")
 CARD_RE = re.compile(r"card[0-9]{1,3}")
 PCI_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
@@ -139,6 +139,11 @@ def _frequency_targets(
         if floor >= high:
             floor = low
         return floor, high
+    if profile == "max-performance":
+        # Request the driver-advertised RP0 ceiling as both bounds. Xe documents
+        # equal min/max as a fixed-frequency request; i915 is attempted only
+        # where its writable min/max sysfs controls are exposed and verified.
+        return high, high
 
     # Balanced/automatic restores the driver's default range where i915 reports
     # one. Xe exposes the active supported range directly as RPN..RP0.
@@ -192,7 +197,7 @@ def _make_frequency_action(
         default_minimum=default_min,
         default_maximum=default_max,
     )
-    if not low_value <= target_min < target_max <= high_value:
+    if not low_value <= target_min <= target_max <= high_value:
         raise ValueError(f"Auto-Tune generated an out-of-range frequency request for {pci_address}.")
     if (target_min, target_max) == (current_min, current_max):
         return None
@@ -352,6 +357,7 @@ def build_plan(
         "battery": "power-saver",
         "balanced": "balanced",
         "performance": "performance",
+        "max-performance": "performance",
         "gaming": "performance",
     }[effective]
     available = {str(item).strip().lower() for item in available_power_profiles}
@@ -469,7 +475,7 @@ def _validate_action(action: Mapping[str, Any]) -> dict[str, Any]:
     if low is None or high is None or high <= low:
         raise ValueError("Auto-Tune frequency bounds are invalid.")
     for minimum, maximum in ((old_min, old_max), (new_min, new_max)):
-        if minimum is None or maximum is None or not low <= minimum < maximum <= high:
+        if minimum is None or maximum is None or not low <= minimum <= maximum <= high:
             raise ValueError("Auto-Tune frequency request is outside the validated kernel range.")
     if kind == "xe-frequency":
         tile, gt = str(action.get("tile") or ""), str(action.get("gt") or "")
