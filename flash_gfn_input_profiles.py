@@ -88,8 +88,8 @@ def list_kernel_gamepads(root: str | Path = SYSFS_INPUT_ROOT) -> list[dict[str, 
             name = (resolved / "name").read_text(encoding="utf-8").strip()
             if name != DEVICE_NAME:
                 continue
-            profile_id = (resolved / "device/flash_profile_id").read_text(encoding="ascii").strip()
-            profile = (resolved / "device/flash_profile").read_text(encoding="ascii").strip()
+            profile_id = (resolved / "flash_profile_id").read_text(encoding="ascii").strip()
+            profile = (resolved / "flash_profile").read_text(encoding="ascii").strip()
             found.append({
                 "sysfs": str(resolved),
                 "name": name,
@@ -111,7 +111,7 @@ def apply_profiles(
     messages: list[str] = []
     controllers = config["controllers"]
     for device in list_kernel_gamepads(root):
-        directory = Path(device["sysfs"]) / "device"
+        directory = Path(device["sysfs"])
         profile_id = device["profile_id"]
         profile = controllers.get(profile_id)
         digest = profile_digest(profile)
