@@ -409,11 +409,15 @@ install_optional_power_profiles_daemon() {
     warn "power-profiles-daemon is installed but powerprofilesctl is unavailable; system power-profile selection will be skipped."
     return 0
   fi
-  if ! run_privileged_command /usr/bin/systemctl enable --now power-profiles-daemon.service; then
+  if ! run_privileged_command /usr/bin/systemctl enable power-profiles-daemon.service; then
     warn "power-profiles-daemon could not be enabled; FLASH will report unavailable system power profiles."
     return 0
   fi
-  info "Enabled power-profiles-daemon; FLASH can now select and verify the performance profile."
+  if ! run_privileged_command /usr/bin/systemctl start power-profiles-daemon.service; then
+    warn "power-profiles-daemon could not be started; FLASH will report unavailable system power profiles."
+    return 0
+  fi
+  info "Enabled and started power-profiles-daemon; FLASH can now select and verify the performance profile."
 }
 
 install_dependencies() {
