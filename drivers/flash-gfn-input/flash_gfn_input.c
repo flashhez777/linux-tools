@@ -253,7 +253,7 @@ static void flash_build_default_axes(struct flash_gfn_state *state)
 	flash_set_axis(state, ABS_HAT0Y, ABS_HAT0Y, FLASH_AXIS_HAT);
 }
 
-static bool flash_supported_button(unsigned int code)
+static bool flash_supported_output_button(unsigned int code)
 {
 	switch (code) {
 	case BTN_SOUTH:
@@ -267,13 +267,25 @@ static bool flash_supported_button(unsigned int code)
 	case BTN_MODE:
 	case BTN_THUMBL:
 	case BTN_THUMBR:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool flash_supported_button(unsigned int code)
+{
+	if (flash_supported_output_button(code))
+		return true;
+	switch (code) {
 	case BTN_DPAD_UP:
 	case BTN_DPAD_DOWN:
 	case BTN_DPAD_LEFT:
 	case BTN_DPAD_RIGHT:
 		return true;
 	default:
-		return false;
+		return code >= BTN_TRIGGER_HAPPY1 &&
+		       code <= BTN_TRIGGER_HAPPY40;
 	}
 }
 
@@ -463,13 +475,18 @@ static void flash_report_button(struct flash_gfn_state *state,
 		flash_report_dpad_button(state, source_code, value);
 		return;
 	}
+	/* Extra HID buttons (e.g. DualSense Edge paddles) are opt-in per profile. */
+	if (override == FLASH_BUTTON_NONE &&
+	    source_code >= BTN_TRIGGER_HAPPY1 &&
+	    source_code <= BTN_TRIGGER_HAPPY40)
+		return;
 
 	if (override != FLASH_BUTTON_NONE)
 		target = override;
 	else
 		target = flash_default_button_target(state, source_code);
 
-	if (!flash_supported_button(target) ||
+	if (!flash_supported_output_button(target) ||
 	    !test_bit(target, state->virtual->keybit))
 		return;
 
@@ -735,7 +752,7 @@ static ssize_t flash_button_map_store(struct device *dev,
 		if (source >= KEY_CNT || target >= KEY_CNT ||
 		    !test_bit(source, state->source->keybit) ||
 		    !flash_supported_button(source) ||
-		    !flash_supported_button(target) ||
+		    !flash_supported_output_button(target) ||
 		    !test_bit(target, state->virtual->keybit)) {
 			error = -ERANGE;
 			goto out;
@@ -747,7 +764,8 @@ static ssize_t flash_button_map_store(struct device *dev,
 	for_each_set_bit(source, state->source->keybit, KEY_CNT) {
 		if (!flash_supported_button(source))
 			continue;
-		if (flash_is_dpad_button(source) &&
+		if ((flash_is_dpad_button(source) ||
+		     (source >= BTN_TRIGGER_HAPPY1 && source <= BTN_TRIGGER_HAPPY40)) &&
 		    new_map[source] == FLASH_BUTTON_NONE)
 			continue;
 		mapped_target = new_map[source] != FLASH_BUTTON_NONE ?
