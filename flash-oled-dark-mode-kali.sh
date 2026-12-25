@@ -169,11 +169,11 @@ Components:
 Kali compatibility:
   Existing Xfce panel layout, panel plug-ins, Whisker/Applications menu, shortcuts,
   desktop icons, file associations and Kali tools are retained. The profile does
-  not replace Kali's panel, menu, icon pack, sound theme or desktop workflow. It
-  does not replace the panel with Tint2, install a different desktop environment,
-  replace Kali menus, or change the Kali sound theme. On a machine previously
-  configured with the old FLASH Windows 10 shell, the first update restores the
-  original panel/shortcuts before applying the new look.
+  not replace Kali's panel, menu, icon pack, sound theme or desktop workflow.
+  It does not replace the icon pack or the sound theme. It does not replace the
+  panel with Tint2, install a different desktop environment, or replace Kali menus.
+  On a machine previously configured with the old FLASH Windows 10 shell, the
+  first update restores the original panel/shortcuts before applying the new look.
 
 Reversibility:
   The first-run file, Xfconf and GSettings snapshot is preserved between applies.
