@@ -182,10 +182,11 @@ class DesktopWindowManagerWindow(Gtk.Window):
         note = Gtk.Label(
             label=(
                 "Changes are written to the current user's Xfconf settings. "
-                "VBlank mode requires an Xfwm4 restart (log out/in) to take effect. "
-                "This panel never restarts the window manager automatically and "
-                "does not launch a second compositor or replace Xfwm4. The separate "
-                "suckless DWM session tuner targets a different window manager."
+                "VBlank and titlebar double-click timing/distance changes are saved "
+                "but need an Xfwm4 restart (log out/in) to take effect. This panel "
+                "never restarts the window manager automatically and does not launch "
+                "a second compositor or replace Xfwm4. The separate suckless DWM "
+                "session tuner targets a different window manager."
             ),
             xalign=0,
         )
@@ -326,18 +327,16 @@ class DesktopWindowManagerWindow(Gtk.Window):
                 suffix = " ms" if key.endswith("_time") or key == "focus_delay" else (
                     " px" if key in {"double_click_distance", "snap_width"} else "%"
                 )
-                self.status.set_text(f"{key.replace('_', ' ').capitalize()} set to {value}{suffix}.")
+                message = f"{key.replace('_', ' ').capitalize()} saved as {value}{suffix}."
+                if key in {"double_click_time", "double_click_distance"}:
+                    message += " Restart Xfwm4 or log out/in to activate it."
+                self.status.set_text(message)
 
     def _choice_changed(self, combo: Gtk.ComboBoxText, key: str) -> None:
         if not self._refreshing:
             value = combo.get_active_id()
             if value and self._write(key, "string", value):
-                if key == "vblank_mode":
-                    self.status.set_text(
-                        f"VBlank mode saved as {value}; restart Xfwm4 or log out/in to activate it."
-                    )
-                else:
-                    self.status.set_text(f"{key.replace('_', ' ').capitalize()} set to {value}.")
+                self.status.set_text(f"{key.replace('_', ' ').capitalize()} set to {value}.")
 
     def apply_preset(self) -> None:
         self._refreshing = True
@@ -364,7 +363,7 @@ class DesktopWindowManagerWindow(Gtk.Window):
             self.status.set_text("Could not apply: " + ", ".join(failures))
         else:
             self.status.set_text(
-                "Windows 10 Xfwm4 profile applied. VBlank mode is active after Xfwm4 restarts."
+                "Windows 10 Xfwm4 profile applied. VBlank and titlebar double-click settings are active after Xfwm4 restarts."
             )
 
     def refresh(self) -> None:
