@@ -277,7 +277,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
             "flash_explorer.py",
             "flash_task_manager.py",
             "flash_winver.py",
-            "flash_dwm_windows10_legacy.py",
+            "flash_dwm.py",
             "flash_media_player.py",
             "flash_photo_viewer.py",
             "flash_windows10_settings.py",
