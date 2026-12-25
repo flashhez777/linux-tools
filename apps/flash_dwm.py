@@ -184,8 +184,8 @@ class DesktopWindowManagerWindow(Gtk.Window):
                 "Changes are written to the current user's Xfconf settings. "
                 "VBlank and titlebar double-click timing/distance changes are saved "
                 "but need an Xfwm4 restart (log out/in) to take effect. This panel "
-                "never restarts the window manager automatically and does not launch "
-                "a second compositor or replace Xfwm4. The separate suckless DWM "
+                "never restarts the window manager automatically and does not launch a second compositor "
+                "or replace Xfwm4. The separate suckless DWM "
                 "session tuner targets a different window manager."
             ),
             xalign=0,
