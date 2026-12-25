@@ -75,12 +75,21 @@ if [ "$STATUS" -eq 1 ]; then
     fi
     printf 'Profile service: '
     systemctl is-active flash-gfn-input-profiles.service 2>/dev/null || true
-    printf 'Input handler: '
+    printf 'FLASH input handler: '
     if grep -Fq 'flash-gfn-input' /proc/bus/input/handlers 2>/dev/null; then
         printf 'registered\n'
     else
         printf 'not registered\n'
     fi
+    printf 'Chromium joydev interface: '
+    if grep -Fq 'joydev' /proc/bus/input/handlers 2>/dev/null; then
+        printf 'registered\n'
+    else
+        printf 'not registered\n'
+    fi
+    printf 'Joystick nodes: '
+    find /dev/input -maxdepth 1 -type c -name 'js*' -printf '%f ' 2>/dev/null || true
+    printf '\\n'
     printf 'Configured profiles: %s\n' "$PROFILE_CONFIG_FILE"
     exit 0
 fi
@@ -230,7 +239,8 @@ if ! sudo modprobe "$MODULE_NAME"; then
     fail "Kernel rejected flash_gfn_input. Check: journalctl -k -b | tail -n 80"
 fi
 
-printf '%s\n' "$MODULE_NAME" | sudo tee "$MODULES_LOAD_FILE" >/dev/null
+sudo modprobe joydev || fail "Could not load joydev, which Chromium uses for Linux Gamepad API enumeration. Check CONFIG_INPUT_JOYDEV in the running kernel."
+printf '%s\n%s\n' "$MODULE_NAME" "joydev" | sudo tee "$MODULES_LOAD_FILE" >/dev/null
 sudo chmod 0644 "$MODULES_LOAD_FILE"
 sudo udevadm control --reload-rules || fail "udev rule reload failed."
 sudo udevadm trigger --subsystem-match=input >/dev/null 2>&1 || warn "Existing input devices were not retriggered; reconnect the controller once."
@@ -242,6 +252,7 @@ sudo rm -f -- "$LEGACY_SERVICE"
 sudo systemctl daemon-reload
 
 grep -Fq 'flash-gfn-input' /proc/bus/input/handlers 2>/dev/null || fail "Kernel module loaded but its input handler is not registered."
+grep -Fq 'joydev' /proc/bus/input/handlers 2>/dev/null || fail "The joydev handler is not registered; Chromium cannot enumerate Linux gamepads without CONFIG_INPUT_JOYDEV."
 log "FLASH kernel input mapper is loaded for $KERNEL_RELEASE."
 log "Xbox 360/xpad, DualShock 4, DualSense and DualSense Edge family profiles are enabled."
 log "Controller remapping runs in the kernel; Steam is not required."
