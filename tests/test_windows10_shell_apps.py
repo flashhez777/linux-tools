@@ -503,7 +503,7 @@ class Windows10ShellAppsTests(unittest.TestCase):
             "launcher_item_app = ",
             "taskbar_mode",
             "systray_icon_size",
-            "clock_format",
+            "time1_format = %H:%M",
             "FLASH_WINDOWS10_TINT2_V1",
             "write_windows10_tint2_taskbar()",
             "xfce4-panel --quit",
