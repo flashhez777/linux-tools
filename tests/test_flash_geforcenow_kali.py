@@ -423,7 +423,7 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
             operations.append(("launch", upscaler_filter))
             return "native client started"
 
-        with patch.object(app, "apply_network_optimizations", side_effect=optimize_network), \\
+        with patch.object(app, "apply_network_optimizations", side_effect=optimize_network), \
              patch.object(app, "launch_native", side_effect=launch_native):
             message = app.launch_native_optimized()
 
@@ -432,7 +432,7 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
         self.assertIn("native client started", message)
 
     def test_native_auto_launch_still_starts_when_network_optimization_fails(self):
-        with patch.object(app, "apply_network_optimizations", side_effect=RuntimeError("PolicyKit unavailable")), \\
+        with patch.object(app, "apply_network_optimizations", side_effect=RuntimeError("PolicyKit unavailable")), \
              patch.object(app, "launch_native", return_value="native client started") as launch:
             message = app.launch_native_optimized()
 
@@ -449,7 +449,7 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
                 raise RuntimeError("Gamescope is unavailable")
             return "native client started without Gamescope"
 
-        with patch.object(app, "apply_network_optimizations", return_value="network optimized"), \\
+        with patch.object(app, "apply_network_optimizations", return_value="network optimized"), \
              patch.object(app, "launch_native", side_effect=launch_native):
             message = app.launch_native_optimized()
 
@@ -468,7 +468,7 @@ class AutomaticNativeLaunchTests(unittest.TestCase):
         )
 
     def test_launch_cli_uses_the_same_automatic_native_pipeline(self):
-        with patch.object(app, "launch_native_optimized", return_value="automatic pipeline") as launch, \\
+        with patch.object(app, "launch_native_optimized", return_value="automatic pipeline") as launch, \
              patch("builtins.print") as output:
             result = app.main(["--launch"])
 
