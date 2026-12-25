@@ -230,6 +230,20 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertNotIn('GROUP="input"', rules)
         self.assertNotIn('MODE="0666"', rules)
 
+
+    def _function_body(self, signature):
+        start = self.source.index(signature)
+        opening = self.source.index("{", start)
+        depth = 0
+        for index in range(opening, len(self.source)):
+            if self.source[index] == "{":
+                depth += 1
+            elif self.source[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    return self.source[start:index + 1]
+        self.fail(f"Unclosed function body: {signature}")
+
     def test_is_a_dedicated_linux_input_handler_with_a_virtual_gamepad(self):
         for marker in (
             "struct input_handler",
@@ -316,13 +330,33 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         self.assertIn("flash_report_axis(state, code, axis_values[code])", self.source)
         self.assertGreaterEqual(self.source.count("flash_resync_virtual_state(state);"), 4)
 
-    def test_virtual_device_state_is_set_before_sysfs_registration_exposes_attributes(self):
-        start = self.source.index("static int flash_gfn_connect")
-        end = self.source.index("static bool flash_gfn_match", start)
-        function = self.source[start:end]
-        self.assertLess(function.index("state->virtual = virtual"),
-                        function.index("input_register_device(virtual)"))
-        self.assertIn("state->virtual = NULL", function)
+    def test_virtual_device_state_is_published_before_deferred_registration(self):
+        connect = self._function_body("static int flash_gfn_connect")
+        register = self._function_body("static void flash_gfn_register_work")
+        self.assertIn("state->virtual = virtual", connect)
+        self.assertIn("INIT_WORK(&state->register_work", connect)
+        self.assertIn("queue_work(flash_gfn_wq", connect)
+        self.assertNotIn("input_register_device(", connect)
+        self.assertLess(register.index("state->virtual"),
+                        register.index("input_register_device"))
+        self.assertIn("WRITE_ONCE(state->ready, true)", register)
+        self.assertIn("state->virtual = NULL", register)
+
+    def test_input_device_registration_and_teardown_are_deferred_outside_input_mutex(self):
+        connect = self._function_body("static int flash_gfn_connect")
+        disconnect = self._function_body("static void flash_gfn_disconnect")
+        register = self._function_body("static void flash_gfn_register_work")
+        cleanup = self._function_body("static void flash_gfn_cleanup_work")
+        self.assertNotIn("input_register_device(", connect)
+        self.assertNotIn("input_unregister_device(", disconnect)
+        self.assertIn("queue_work(flash_gfn_wq", disconnect)
+        self.assertIn("input_register_device(", register)
+        self.assertIn("input_unregister_device(", cleanup)
+        self.assertIn("input_free_device(", cleanup)
+        self.assertIn("alloc_ordered_workqueue", self.source)
+        self.assertIn("flush_workqueue(flash_gfn_wq)", self.source)
+        self.assertIn("get_device(&source->dev)", connect)
+        self.assertIn("put_device(&state->source->dev)", cleanup)
 
     def test_startup_snapshot_is_reported_before_source_event_lock_is_released(self):
         start = self.source.index("static void __flash_resync_virtual_state_locked")
