@@ -181,7 +181,8 @@ Reversibility:
 
 Optional performance:
   --performance enables the separate FLASH adaptive performance tuner. It is
-  opt-in and reversible; it is not required for OLED styling.
+  opt-in and reversible; it is not required for OLED styling. It can tune DWM/Picom
+  scheduling only when the optional service and relevant process exist.
 
 Motion:
   --motion full       Native desktop motion and animations.
@@ -5510,6 +5511,7 @@ OLEDWALLPAPER
 }
 
 write_kali_terminal() {
+  # Kali Linux Terminal: native menu/title behavior with a true-black console palette.
   local file="$HOME/.config/xfce4/terminal/terminalrc"
   ini_set "$file" Configuration ColorForeground '#E6EDF3'
   ini_set "$file" Configuration ColorBackground '#000000'
