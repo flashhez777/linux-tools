@@ -1079,16 +1079,27 @@ static void flash_gfn_cleanup_work(struct work_struct *work)
 	struct flash_gfn_state *state =
 		container_of(work, struct flash_gfn_state, cleanup_work);
 	struct input_dev *virtual = state->virtual;
+	unsigned long flags;
 
 	/* The ordered queue ensures register_work has finished before cleanup. */
 	WRITE_ONCE(state->ready, false);
-	state->virtual = NULL;
+
+	/*
+	 * Event callbacks run under source->event_lock. Drain any callback that
+	 * observed ready=true before unplug cleared it, before unregistering the
+	 * virtual device or releasing the source device reference.
+	 */
+	spin_lock_irqsave(&state->source->event_lock, flags);
+	spin_unlock_irqrestore(&state->source->event_lock, flags);
+
 	if (virtual) {
 		if (state->registered)
 			input_unregister_device(virtual);
 		else
 			input_free_device(virtual);
 	}
+	/* Keep the pointer valid until device removal has drained sysfs callbacks. */
+	state->virtual = NULL;
 	put_device(&state->source->dev);
 	flash_free_state(state);
 }
