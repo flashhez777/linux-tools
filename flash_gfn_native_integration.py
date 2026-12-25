@@ -265,7 +265,7 @@ def remove_native_desktop_integration(
             except OSError:
                 pass
             _refresh_desktop_database(target.parent)
-            return f"Recovered the original user GeForce NOW desktop entry from its saved backup at {target}."
+            return f"Restored the original user GeForce NOW desktop entry from its saved backup at {target}."
         return "Native GeForce NOW automatic integration is not installed."
     if target.is_symlink():
         raise RuntimeError(f"Refusing to remove a symbolic link at {target}.")
