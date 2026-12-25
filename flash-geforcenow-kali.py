@@ -27,6 +27,13 @@ from flash_gfn_native_integration import (
     native_desktop_integration_status,
     remove_native_desktop_integration,
 )
+from flash_gfn_steam_input import (
+    install_steam_input_shortcut,
+    launch_steam_input_shortcut,
+    remove_steam_input_shortcut,
+    steam_input_shortcut_app_id,
+    steam_input_shortcut_status,
+)
 
 APP_ID = "com.nvidia.geforcenow"
 FLATPAK_REMOTE = "GeForceNOW"
@@ -998,8 +1005,13 @@ def gamescope_upscale_prefix(
     ]
 
 
-def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None = None) -> str:
-    """Launch a dedicated Chromium app window with its own FLASH-only profile."""
+def launch_flash_browser(
+    url: str = WEB_CLIENT_URL,
+    upscaler_filter: str | None = None,
+    *,
+    wait_for_exit: bool = False,
+) -> str:
+    """Launch Chromium with its FLASH-only profile; wait when Steam owns the game session."""
     parsed = urlsplit(url)
     local_gamepad = (
         parsed.scheme == "http"
@@ -1043,13 +1055,28 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None 
             "--",
             *command,
         ]
-    subprocess.Popen(
-        command,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    if wait_for_exit:
+        completed = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if completed.returncode != 0:
+            raise RuntimeError(f"FLASH Chromium exited with status {completed.returncode}.")
+    else:
+        subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    if wait_for_exit:
+        return (
+            f"FLASH Chromium Steam Input session exited with status 0 using profile {profile}."
+        )
     if upscaler_filter:
         return (
             f"Started FLASH Chromium inside Gamescope {upscaler_filter.upper()} upscaling. "
@@ -1297,6 +1324,9 @@ class FlashApp:
             ("Network diagnostics", lambda: self._background(lambda: format_network_report(network_diagnostics()), "Network test")),
             ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
             ("Controller profiles / browser input test", self._launch_gamepad_test),
+            ("Add GeForce NOW to Steam · Steam Input", self._install_steam_input),
+            ("Launch GeForce NOW through Steam Input", self._launch_steam_input),
+            ("Steam Input integration status", lambda: self._write(steam_input_shortcut_status())),
             ("Ultimate streaming profiles", self._show_ultimate_profiles),
             ("Linux Ultimate feature matrix", lambda: self._write(format_ultimate_features())),
             ("Controller bridge setup", self._show_controller_bridge_instructions),
@@ -1384,6 +1414,23 @@ class FlashApp:
         self._write("The service exclusively grabs joystick-class devices and forwards them as virtual Xbox-compatible controllers. Remove it with:")
         self._write(controller_bridge_install_command(uninstall=True))
 
+    def _steam_launcher_path(self) -> Path:
+        located = shutil.which("flash-geforce-now-kali")
+        candidate = Path(located) if located else Path(__file__).resolve()
+        return candidate.resolve()
+
+    def _install_steam_input(self) -> None:
+        self._background(
+            lambda: install_steam_input_shortcut(self._steam_launcher_path()),
+            "Steam Input library integration",
+        )
+
+    def _launch_steam_input(self) -> None:
+        self._background(
+            lambda: launch_steam_input_shortcut(steam_input_shortcut_app_id()),
+            "Steam Input GeForce NOW launch",
+        )
+
     def _launch_gamepad_test(self) -> None:
         try:
             self.gamepad_server, url = open_gamepad_tester()
@@ -1416,6 +1463,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
     parser.add_argument("--gamepad-test", action="store_true", help="open the browser Gamepad API tester")
+    parser.add_argument("--steam-input-install", action="store_true", help="add FLASH GeForce NOW as a non-Steam title so Steam Input can map the browser gamepad")
+    parser.add_argument("--steam-input-remove", action="store_true", help="remove only the FLASH Steam library shortcut")
+    parser.add_argument("--steam-input-status", action="store_true", help="show whether the Steam Input shortcut is installed")
+    parser.add_argument("--steam-input-launch", action="store_true", help="launch the managed GeForce NOW browser shortcut through Steam Input")
+    parser.add_argument("--steam-browser", action="store_true", help="run Chromium in the foreground for Steam Input session ownership")
     parser.add_argument("--install-controller-bridge", action="store_true", help="install the optional evdev/uinput bridge (run from a terminal)")
     parser.add_argument("--remove-controller-bridge", action="store_true", help="disable and remove the optional evdev/uinput bridge")
     parser.add_argument("--ultimate-profile", choices=tuple(ULTIMATE_STREAMING_PROFILES), help="print a bandwidth/eligibility preflight for an Ultimate streaming target")
@@ -1481,6 +1533,17 @@ def main(argv: list[str] | None = None) -> int:
             print(format_ultimate_profile(args.ultimate_profile, measured))
         if args.network_test or (args.speed_test and not args.ultimate_profile):
             print(format_network_report(network_diagnostics(include_speed=args.speed_test)))
+        if args.steam_input_install:
+            launcher = shutil.which("flash-geforce-now-kali") or str(Path(sys.argv[0]).resolve())
+            print(install_steam_input_shortcut(launcher))
+        if args.steam_input_remove:
+            print(remove_steam_input_shortcut())
+        if args.steam_input_status:
+            print(steam_input_shortcut_status())
+        if args.steam_input_launch:
+            print(launch_steam_input_shortcut(steam_input_shortcut_app_id()))
+        if args.steam_browser:
+            print(launch_flash_browser(WEB_CLIENT_URL, wait_for_exit=True))
         if args.gamepad_test:
             server, url = open_gamepad_tester()
             print(f"Gamepad tester: {url} (Ctrl+C to stop)")
