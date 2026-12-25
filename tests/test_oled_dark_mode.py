@@ -212,7 +212,7 @@ class OledDarkModeTests(unittest.TestCase):
             "nohup tint2 -c \"$config\"",
             "valid_owned_pid",
             "xfce4-panel --quit",
-            "SIGUSR1",
+            "kill -USR1",
         ):
             self.assertIn(value, wrapper_source)
         self.assertIn("stop_windows10_tint2_taskbar", self.source)
