@@ -421,7 +421,8 @@ else:
                 "xfce4-panel|/plugins/plugin-11/button-title|string|Applications\n"
                 "xfce4-panel|/plugins/plugin-11/show-button-title|bool|true\n"
                 "xfce4-panel|/plugins/plugin-11/show-menu-icons|bool|true\n"
-                "xfce4-panel|/plugins/plugin-11/show-tooltips|bool|false\n"                "xfce4-panel|/plugins/plugin-2/items|array:string|/usr/share/applications/old-launcher.desktop\n",
+                "xfce4-panel|/plugins/plugin-11/show-tooltips|bool|false\n"
+                "xfce4-panel|/plugins/plugin-2/items|array:string|/usr/share/applications/old-launcher.desktop\n",
                 encoding="utf-8",
             )
             env = os.environ.copy()
