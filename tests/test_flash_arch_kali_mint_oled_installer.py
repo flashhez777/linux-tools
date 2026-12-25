@@ -43,7 +43,7 @@ class ArchKaliMintInstallerTests(unittest.TestCase):
         self.assertIn("(( EUID != 0 ))", self.source)
         self.assertIn("sudo -v", self.source)
         self.assertIn("package_installed", self.source)
-        for package in ("xfconf", "xfce4-terminal", "mousepad", "gsettings-desktop-schemas"):
+        for package in ("xfconf", "xfce4-terminal", "mousepad", "gsettings-desktop-schemas", "python3-gi", "gir1.2-gtk-3.0"):
             self.assertIn(package, self.source)
         self.assertIn("sudo apt-get install -y --no-install-recommends", self.source)
         for forbidden in ("apt-get upgrade", "apt-get dist-upgrade", "apt-get autoremove"):
@@ -75,6 +75,17 @@ class ArchKaliMintInstallerTests(unittest.TestCase):
         self.assertIn("# FLASH_ARCH_KALI_MINT_OLED_V1", self.profile)
         self.assertIn("apply_arch_kali_mint_desktop", self.profile)
         self.assertNotIn("apply_xfce_windows10_taskbar", self.profile[self.profile.index("apply_theme() {"):self.profile.index("\n}\n", self.profile.index("apply_theme() {"))])
+
+    def test_installer_verifies_native_xfwm_control_panel(self):
+        for token in (
+            "flash-dwm",
+            "flash-arch-kali-mint/apps/flash_dwm.py",
+            "FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1",
+            "Xfwm4 OLED control-panel source is missing",
+            "python3-gi",
+            "gir1.2-gtk-3.0",
+        ):
+            self.assertIn(token, self.source)
 
 
 if __name__ == "__main__":
