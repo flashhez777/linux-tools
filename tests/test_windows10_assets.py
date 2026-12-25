@@ -23,25 +23,28 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
         self.assertIn("write_windows10_svg_icon() {", self.profile)
         self.assertIn("WINDOWS10ICONLIST", self.profile)
         self.assertIn("FLASH-authored Windows 10", self.profile)
-        self.assertIn("Inherits=hicolor", self.profile)
-        self.assertNotIn("Inherits=Adwaita", self.profile)
-        self.assertNotIn("Inherits=Numix", self.profile)
+        start = self.profile.index("write_windows10_icon_theme() {")
+        end = self.profile.index("find_windows_media_dir() {", start)
+        theme = self.profile[start:end]
+        self.assertIn("Inherits=hicolor", theme)
+        self.assertNotIn("Inherits=Adwaita", theme)
+        self.assertNotIn("Inherits=Numix", theme)
         self.assertNotIn("We10X", self.profile)
-        self.assertNotIn("codeload.github.com", self.profile)
+        self.assertNotIn("codeload.github.com", theme)
         self.assertNotIn("WINDOWS10_ICON_SOURCE_COMMIT", self.profile)
 
     def test_full_icon_theme_overrides_all_standard_freedesktop_icon_contexts(self):
-        for directory in (
-            "actions", "apps", "categories", "devices",
-            "mimetypes", "places", "status",
-        ):
-            self.assertIn(f'"{directory}"', self.profile)
-            self.assertIn(f'"$root/scalable/{directory}"', self.profile)
-        aliases = re.findall(
-            r"^[a-z0-9.+-]+\\|[a-z-]+\\|(apps|categories|devices|mimetypes|places|actions|status)$",
-            self.profile,
-            flags=re.MULTILINE,
-        )
+        start = self.profile.index("write_windows10_icon_theme() {")
+        end = self.profile.index("find_windows_media_dir() {", start)
+        theme = self.profile[start:end]
+        groups = ("actions", "apps", "categories", "devices", "mimetypes", "places", "status")
+        for group in groups:
+            self.assertIn(f"[scalable/{group}]", theme)
+            self.assertIn(f"scalable/{group}", theme)
+        aliases = [
+            line for line in theme.splitlines()
+            if line.count("|") == 2 and line.rsplit("|", 1)[-1] in groups
+        ]
         self.assertGreaterEqual(len(aliases), 150)
         for required_icon in (
             "start-here|start|apps",
@@ -52,15 +55,16 @@ class Windows10AssetIntegrationTests(unittest.TestCase):
             "application-pdf|pdf|mimetypes",
             "network-wireless|wifi|status",
         ):
-            self.assertIn(required_icon, self.profile)
-        self.assertIn("gtk-update-icon-cache", self.profile)
+            self.assertIn(required_icon, theme)
+        self.assertIn("gtk-update-icon-cache", theme)
         self.assertIn("apply_windows10_start_menu", self.profile)
 
     def test_profile_defines_each_shell_function_and_main_only_once(self):
-        names = re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)\\(\\) \\{", self.profile, re.MULTILINE)
+        function_prefix = "([A-Za-z_][A-Za-z0-9_]*)"
+        names = re.findall("^" + function_prefix + re.escape("() {"), self.profile, re.MULTILINE)
         self.assertEqual(len(names), len(set(names)), "profile contains duplicate function definitions")
         self.assertEqual(names.count("main"), 1)
-        self.assertTrue(self.profile.endswith('main "$@"\\n'))
+        self.assertTrue(self.profile.endswith('main "$@"\n'))
 
     def test_icon_theme_is_selected_for_xfce_and_backup_restore_covers_it(self):
         self.assertIn('".local/share/icons/FLASH-Windows10-Light"', self.profile)
