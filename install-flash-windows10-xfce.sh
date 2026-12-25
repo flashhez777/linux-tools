@@ -15,7 +15,7 @@ fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
 
 github_auth_token() {
-  local token="\${GH_TOKEN:-\${GITHUB_TOKEN:-}}"
+  local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
   if [[ -z "$token" ]] && command -v gh >/dev/null 2>&1; then
     token="$(gh auth token 2>/dev/null || true)"
   fi
