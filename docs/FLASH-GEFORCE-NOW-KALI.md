@@ -12,7 +12,7 @@ curl -fsSL --retry 3 \
   | bash
 ~~~~
 
-The installer checks Kali/Debian-family dependencies, including a Chromium-family executable, requests administrator authorization for missing APT packages and for the controller bridge service, downloads and syntax-checks the launcher, creates a desktop shortcut and application-menu entry that start the dedicated FLASH Chromium window, installs/enables the controller bridge and its `python3-evdev`/`kmod` dependencies by default, then checks NVIDIA's published Flatpak runtime before any native-client installation. If NVIDIA's app still requires an EOL runtime, the native Flatpak is skipped and the FLASH browser/controller setup completes. Use `--no-controller-bridge` to skip controller service installation.
+The installer checks Kali/Debian-family dependencies, downloads and syntax-checks the launcher, creates a desktop shortcut and application-menu entry, and by default builds and installs the dedicated FLASH kernel input mapper through DKMS. It requires headers for the running kernel and preserves Secure Boot policy. If NVIDIA's published Flatpak still requires an EOL runtime, the native Flatpak is skipped while the FLASH browser and kernel controller driver remain available. Use `--no-controller-bridge` to skip the optional kernel input driver.
 
 For the NVIDIA Flatpak dependency, the installer adds Flathub and NVIDIA's official remote in the same **user** installation, then reads the NVIDIA app's published Flatpak metadata to discover its exact Freedesktop runtime branch. It calculates the branch's end-of-life date from the Freedesktop SDK's two-year support lifecycle and installs the declared runtime only while it is supported. Both runtime and application use `--user`; do not install one in system scope and the other in user scope.
 
@@ -70,7 +70,7 @@ flash-geforce-now-kali --remove-native-integration
 - Transparent native menu integration: clicking NVIDIA's own GeForce NOW app icon applies FLASH's reversible network tuning and Gamescope FSR first. The installer writes a managed per-user desktop override, disables D-Bus activation for that override so its command is honored, preserves the vendor Flatpak desktop export, and restores an existing user override on uninstall.
 - Dedicated FLASH Chromium browser window for https://play.geforcenow.com/mall/, using a private per-app profile under ~/.local/share/flash-geforce-now-kali/chromium-profile. It does not open the system default browser or share the user's normal browser cookies, extensions, or profile.
 - Gamepad discovery from Linux input devices and a loopback-only browser Gamepad API tester. NVIDIA explicitly lists Xbox and DualSense/DualShock 4 controllers; additional controllers may work depending on Linux kernel and browser support.
-- Linux evdev-to-uinput compatibility bridge for the case where a controller works in Linux but Chromium does not expose it through the Gamepad API. The main installer enables it by default and installs its Python/system dependencies; use the main installer's `--no-controller-bridge` option to skip it.
+- Dedicated FLASH kernel input driver with Steam Input-style per-controller profiles: it detects Xbox 360/xpad, DualShock 4 and DualSense devices, remaps their controls in the kernel input event path, and exposes one standard Xbox 360-compatible virtual gamepad to Chromium. It does not require the Steam client, a Python evdev grabber or `/dev/uinput`; use `--no-controller-bridge` to skip DKMS installation.
 - Automatic host-side optimization on the built-in native-client launch: FLASH applies its reversible Wi-Fi low-latency / adaptive CAKE-or-fq_codel tuning first, then wraps NVIDIA's native client in Gamescope FSR 1.0. If network authorization or tuning fails, launch continues with a warning; if Gamescope/FSR is unavailable, the client falls back to a normal native launch. The installer installs Gamescope when the configured APT repositories provide it.
 - Network diagnostics for gateway and public-reference ping, packet loss/jitter, Wi-Fi average signal/retries/failures, interface RX/TX errors and drops, qdisc drop/overlimit/backlog counters, negotiated link rates, NVIDIA web reachability and an opt-in bounded 8 MB throughput sample.
 - Reversible `--network-optimize` workflow, also run automatically before the built-in native-client launch: Wi-Fi power-save tuning (with a saved restore state) plus the existing ownership-checked adaptive CAKE/fq_codel scheduler. Active QoS is detected and not redundantly reinstalled. It does not guess a fixed WAN bitrate or replace a pre-existing custom qdisc.
@@ -80,134 +80,111 @@ flash-geforce-now-kali --remove-native-integration
 
 
 
-## Controller recognition and browser compatibility
+## Controller recognition and kernel-side browser compatibility
 
-The normal Gamepad API tester reports only devices Chromium exposes to the page. A controller appearing in `/proc/bus/input/devices`, `/dev/input/event*`, `/dev/input/js*`, Steam or `evtest` does **not** prove that Chromium's `navigator.getGamepads()` layer can enumerate it. A Chromium Gamepad API issue reported in 2026 documents this exact Linux failure pattern: the gamepad works at OS level but is absent from Chromium and cloud-gaming pages.
+FLASH uses a dedicated Linux input-subsystem kernel module for gamepad compatibility. This is a Steam Input-style mapper implemented by FLASH itself; it does **not** call the Steam client, add a Steam Library shortcut, or rely on Steam's virtual controller.
 
-First connect/wake the controller before launching GeForce NOW, then run:
+The module matches supported physical gamepads, takes an exclusive input-core grab, applies their profile in the kernel event path, and publishes a virtual Microsoft Xbox 360-compatible device (\`045e:028e\`). Chromium reads that virtual device through the standard Linux input/Gamepad API path. The Python profile manager does not forward controller events; it only persists settings and writes the module's per-device sysfs attributes.
 
-~~~~bash
-flash-geforce-now-kali --gamepad-test
-~~~~
+### Installation, status and removal
 
-If Linux sees the controller but the browser tester remains empty, the FLASH controller bridge re-presents joystick-class evdev input as a virtual Xbox-compatible uinput gamepad. The main FLASH installer installs and enables it automatically. To install/retry the bridge separately:
+Install or repair the kernel module from the FLASH launcher:
 
 ~~~~bash
 flash-geforce-now-kali --install-controller-bridge
 ~~~~
 
-The bridge installer requests administrator authorization and installs `python3-evdev` plus `kmod` if missing, loads the kernel's `uinput` module, persists module loading across boots, installs a udev rule for the FLASH virtual gamepad, and enables `flash-geforce-now-controller-bridge.service`. The udev rule grants the active desktop seat access to the **FLASH virtual gamepad only** through `TAG+="uaccess"`; it does not add the account to the broad `input` group or relax permissions on physical devices. The bridge requires systemd and a kernel with `CONFIG_INPUT_UINPUT`. Keyboard, mouse, touchpad, motion-sensor and gyro event nodes are excluded. The main FLASH installer's `--no-controller-bridge` option skips automatic service installation.
+The installer installs the matching kernel headers where available, DKMS/build prerequisites, builds for the running kernel, and loads \`flash_gfn_input\`. It creates a root-owned profile manager service and a udev \`uaccess\` rule for the FLASH virtual gamepad only. It never adds the user to the broad \`input\` group, disables Secure Boot, relaxes module-signature enforcement or edits boot policy.
 
-### Controller-family profiles, calibration and browser-standard controls
-
-FLASH identifies common physical controller families before mapping inputs:
-
-| Physical device | Kernel input convention | FLASH browser profile |
-|---|---|---|
-| Xbox 360 / Xbox-compatible controllers using Linux `xpad` | Legacy `BTN_X`/`BTN_Y` aliases and XInput trigger axes | Xbox 360 canonical face positions, sticks, triggers and D-pad |
-| DualShock 4 | Linux PlayStation button positions and `ABS_Z`/`ABS_RZ` triggers | DS4 profile; Cross/Circle/Square/Triangle retain their spatial positions |
-| DualSense / DualSense Edge | Linux PlayStation button positions and `ABS_Z`/`ABS_RZ` triggers | DualSense profile with the same browser-standard control positions |
-| Other Linux gamepads | Capability- and range-based evdev mapping | Generic profile with per-device override support |
-
-The distinction matters: Linux's `xpad` driver reports its legacy Xbox X/Y labels through the `BTN_NORTH`/`BTN_WEST` code aliases, while the Linux PlayStation driver maps Square to `BTN_WEST` and Triangle to `BTN_NORTH`. Passing both families through unchanged can swap the Xbox X/Y positions in browser games. FLASH now corrects the Xbox `xpad` alias and leaves Sony's already-standard positions intact. It keeps the original physical devices separate and exposes one canonical virtual Microsoft Xbox 360-compatible device (`045e:028e`) to Chromium.
-
-Each physical controller receives a hashed 16-character profile ID. The ID is based on its VID/PID/name and a device serial or physical path when available; the serial itself is not printed. Split event nodes are grouped by their physical HID path before a single profile is selected. The service detects hot-plugged devices, primes the virtual gamepad with buttons/axes already held at service start, and re-reads current input state after an evdev `SYN_DROPPED` queue overflow. That prevents stale button states from sticking after input-event loss.
-
-Stick values are normalized from each axis's real `AbsInfo` range, deadzone is applied symmetrically and the full outer range is retained. Trigger axes remain analog 0–255; D-pad hats and digital D-pad buttons are retained; Y-axis polarity follows Linux/browser convention (negative is up, positive is down). Input forwarding remains event-driven; the 0.5-second interval is for hot-plug discovery, not per-frame polling.
-
-Inspect the detected controller family, profile ID and selected mapping with:
+Check the kernel module, profile service and registered input handler:
 
 ~~~~bash
-sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_controller_bridge.py --list
-systemctl status flash-geforce-now-controller-bridge.service
-journalctl -u flash-geforce-now-controller-bridge.service -b
+bash ~/.local/share/flash-geforce-now-kali/install-flash-geforce-now-controller-bridge.sh --status
+bash ~/.local/share/flash-geforce-now-kali/install-flash-geforce-now-controller-bridge.sh --list
+systemctl status flash-gfn-input-profiles.service
+journalctl -k -b | grep -i flash_gfn_input
 ~~~~
 
-#### Per-controller keybind and calibration overrides
+Remove the kernel mapper while retaining the saved profile JSON:
 
-Automatic family profiles work without editing any files. For an individual controller, the installer creates `/etc/flash-geforce-now-controller-bridge/profiles.json`. The file is preserved across upgrades and uninstall. Use the profile ID printed by `--list` as the key:
+~~~~bash
+flash-geforce-now-kali --remove-controller-bridge
+~~~~
+
+The installer requires headers for the exact running kernel. If DKMS fails, or the kernel rejects the unsigned module under Secure Boot, it reports the blocker. Enroll a trusted DKMS signing key using the distribution's supported MOK process; FLASH does not disable Secure Boot as a workaround.
+
+### Automatic controller-family profiles
+
+| Physical controller | Detected profile | Browser-facing layout |
+|---|---|---|
+| Xbox 360 / Xbox-compatible \`xpad\` | \`xbox360\` | Standard Xbox face positions, shoulders, analog triggers, both sticks and D-pad |
+| DualShock 4 (USB/Bluetooth) | \`dualshock4\` | Cross, Circle, Square and Triangle mapped by physical position |
+| DualSense | \`dualsense\` | Cross, Circle, Square and Triangle mapped by physical position |
+| DualSense Edge | \`dualsense-edge\` | Same standard positions with its own profile identity |
+| Other supported Linux gamepads | \`generic\` | Capability-based fallback mapping |
+
+The module identifies the Sony products by USB vendor/product IDs and identifies known Xbox 360-compatible products or the \`xpad\`-reported name. It creates a separate virtual gamepad for each accepted physical gamepad. Each virtual device reports the canonical Xbox-compatible VID/PID and standard browser-facing buttons/axes. Device identity is exposed as a 16-character profile ID; the device serial itself is not printed.
+
+The event callback does only bounded mapping and reporting while in the kernel input event path. It does not sleep, launch a process or call back into Python. Kernel input handlers are called from input-core event processing under the source device's event lock, so their callback must remain atomic; \`input_grab_device()\` is the supported exclusive-ownership mechanism. See the [Linux input subsystem documentation](https://docs.kernel.org/input/input.html) and [input programming API](https://docs.kernel.org/driver-api/input.html).
+
+### Per-controller keybinds and calibration
+
+The persistent configuration is:
+
+\`/etc/flash-geforce-now-controller-bridge/profiles.json\`
+
+List the live virtual devices and their profile IDs:
+
+~~~~bash
+/usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_input_profiles.py --list
+~~~~
+
+Example configuration:
 
 ~~~~json
 {
   "version": 1,
   "controllers": {
     "0123456789abcdef": {
-      "deadzone": 0.05,
+      "deadzone": 0.12,
       "button_map": {
         "304": 305,
         "305": 304
       },
       "axis_map": {},
-      "invert_axes": []
+      "invert_axes": [1]
     }
   }
 }
 ~~~~
 
-The example swaps South/East (A/Cross and B/Circle) for just that device. Button and axis codes are decimal Linux evdev codes; mappings target canonical Gamepad buttons/axes. `deadzone` accepts 0.00–0.25, `button_map` changes individual buttons, `axis_map` routes an evdev axis to a canonical axis, and `invert_axes` reverses selected source axes. The default file uses an empty `controllers` object, so no custom remaps are applied.
+The example swaps two Linux button codes for just the controller with profile ID \`0123456789abcdef\`, sets a 12% stick deadzone and inverts source axis 1. Button and axis codes are decimal Linux input event codes. \`axis_map\` remaps a source absolute axis to a canonical output axis, while \`invert_axes\` reverses selected source axes. The helper validates the JSON and writes only the module's allow-listed sysfs attributes. The profile service watches for hot-plug and configuration changes, so settings are applied when the virtual device appears. Removing a controller's JSON entry returns that device to its family defaults.
 
-After editing, validate the controller inventory and restart the bridge:
+The profile file is root-managed because the profile service runs as root. Do not write directly to kernel sysfs attributes; edit the JSON file instead. Existing profile entries are preserved across installer upgrades and module removal.
 
-~~~~bash
-sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_gfn_controller_bridge.py --list
-sudo systemctl restart flash-geforce-now-controller-bridge.service
-~~~~
+### Browser and GeForce NOW verification
 
-The profile config is root-managed because the bridge service runs as root. Do not edit the file while the service is running; restart the service after changes. Invalid profile JSON or unsupported mappings are rejected instead of partially applied. Removing the bridge leaves this profile file in place for a later reinstall.
-
-#### Steam Input for GeForce NOW in Chromium
-
-FLASH can also hand the whole browser session to Valve Steam Input. This is a separate, optional path from the direct evdev/uinput bridge:
-
-1. Steam must be installed and you must have signed into it at least once.
-2. Close Steam completely before adding/removing a Steam Library shortcut. Steam can rewrite `shortcuts.vdf` while it exits.
-3. Run `flash-geforce-now-kali --steam-input-install` once. The installer also attempts this automatically if Steam is detected and its user profile is ready.
-4. Reopen Steam. Find **FLASH GeForce NOW (Steam Input)** in the Library and launch it from Steam. Do not start the browser from the normal desktop shortcut when you need the Steam per-game layout.
-5. In Steam > Settings > Controller, enable support for the connected Xbox or PlayStation controller type. In the FLASH shortcut's Properties > Controller, select **Enable Steam Input** (or the equivalent current Steam client option) and use the standard **Gamepad** template. Steam then owns the per-controller mapping and the Steam Overlay controller configurator can customize the shortcut's layout.
-
-Commands:
-
-~~~~bash
-flash-geforce-now-kali --steam-input-install
-flash-geforce-now-kali --steam-input-status
-flash-geforce-now-kali --steam-input-launch
-flash-geforce-now-kali --steam-input-remove
-~~~~
-
-Steam Input uses the actual Steam client and its own per-device/per-game configuration system; FLASH does not edit Steam's global controller settings or overwrite existing Steam profiles. When launched as the Steam Library shortcut, Steam's Linux input driver supplies its virtual Xbox-style gamepad (`28de:11ff`) to Chromium. The Steam Input layout is the source of the button remaps in this mode, so configure keybinds in the Steam controller configurator rather than duplicating them in FLASH's JSON override.
-
-**No double-bridging:** while the FLASH bridge detects a Valve `28de:11ff` virtual gamepad, it passes that device through and stops grabbing the underlying physical controllers. This prevents Steam Input and the FLASH bridge from competing for the same buttons or emitting duplicate gamepads. When the Steam virtual pad disappears, the bridge resumes its direct Xbox/PlayStation profile mode automatically. Steam Input support is not emulated by FLASH; the Steam client must be installed, running, and launching the browser shortcut.
-
-Valve documents that Linux Steam Input gamepad emulation is provided by a driver and exposes an emulated Xbox-style controller to games. [Steam Input Gamepad Emulation](https://partner.steamgames.com/doc/features/steam_controller/steam_input_gamepad_emulation_bestpractices). Valve's Proton controller guide also describes how Steam's SDL mapping and virtual controller feed the game-facing input stack: [Proton controller architecture](https://github.com/ValveSoftware/Proton/blob/proton_11.0/docs/CONTROLLERS.md).
-
-#### Browser / GeForce NOW verification
-
-Open **Controller profiles / browser input test** from FLASH, or run:
+Open the browser Gamepad API tester:
 
 ~~~~bash
 flash-geforce-now-kali --gamepad-test
 ~~~~
 
-The tester reads Chromium's actual `navigator.getGamepads()` result. For the expected layout, Chromium should show **Mapping: standard**, 17 standard button positions (including triggers and D-pad), and four stick axes. Test face buttons, L1/R1, both analog triggers, both sticks, stick clicks, Start/Options, Back/Share and every D-pad direction before launching a game. The browser test is local and does not transmit controller data.
+Connect or wake the controller before starting the FLASH browser. The tester reads Chromium's actual \`navigator.getGamepads()\` result. Confirm that the virtual pad appears with \`Mapping: standard\`, then test face buttons, L1/R1, both analog triggers, both sticks, stick clicks, Start/Options, Back/Share and every D-pad direction before launching a game.
 
-The bridge does not turn controller buttons into keyboard presses. GeForce NOW's browser client consumes the standard Gamepad API; keyboard emulation would create duplicate/incorrect controls and is not the compatibility path. If Chromium still reports no controller, check that the bridge service is active, the user-session udev ACL was applied (log out/in once after installation if needed), and the tester sees the virtual Xbox-compatible device. If the physical controller does not appear in the Linux inventory, the kernel/HID driver must be fixed first.
+The bridge does not turn buttons into keyboard presses. GeForce NOW's browser client consumes the browser Gamepad API. A controller visible in Linux but absent in Chromium indicates a kernel-module, permissions, udev or browser enumeration problem; a controller visible in the tester but not accepted by a particular game may be a GeForce NOW browser-client or game-specific limitation.
 
-Vendor-specific force feedback/rumble, gyro, touch-surface gestures, adaptive triggers and proprietary calibration telemetry are not represented as browser Gamepad API controls. The bridge maps the standard buttons, sticks, triggers and D-pad; it does not claim support for every auxiliary feature or every third-party clone without a hardware test.
+### Scope and limitations
 
-**Input ownership:** in direct bridge mode, FLASH takes an exclusive grab on each selected physical event node and forwards its gamepad controls to the virtual Xbox-compatible device. This avoids duplicate physical/virtual input reaching a game, but other local applications see the virtual device instead of that grabbed physical node. In Steam Input mode, FLASH detects Valve's virtual `28de:11ff` gamepad, releases any direct-input workers, and leaves Steam in control of the physical devices. Stop and remove the bridge with:
+The kernel mapper currently targets standard gamepad buttons, two sticks, two analog triggers and D-pad. It does not yet emulate every Valve Steam Input action layer, chord, radial/touch menu, gyro-to-mouse behavior, touch surface, rumble/force-feedback effect, adaptive trigger effect, or proprietary calibration feature. Those require additional per-device feature work and hardware validation. No physical Xbox 360, DS4 or DualSense device test has been performed in this build environment; supported-family detection and event mapping are validated through code-level fixtures and kernel build CI only.
 
-~~~~bash
-flash-geforce-now-kali --remove-controller-bridge
-~~~~
-
-This is a compatibility workaround, not a universal controller mapper. It preserves Linux EV_KEY and EV_ABS codes and exposes a Microsoft Xbox 360-compatible VID/PID to Chromium. Controllers whose kernel driver uses unusual/non-standard axis or button layouts may still need a device-specific mapping. Disconnecting/reconnecting is handled by the service's hot-plug scan. Inspect service activity with `systemctl status flash-geforce-now-controller-bridge.service` and logs with `journalctl -u flash-geforce-now-controller-bridge.service -b`.
+**Input ownership:** while the module is active, it grabs supported physical gamepad input and exposes the FLASH virtual device to applications. Other local applications may not receive events from the original physical device. Unloading the module releases the grabs and removes the virtual devices. Do not run the old userspace \`flash-geforce-now-controller-bridge.service\` alongside the kernel module.
 
 To verify where the fault sits:
-- If no controller appears in the Linux inventory, troubleshoot USB/Bluetooth pairing, kernel driver and firmware first.
-- If Linux sees it but the standalone browser Gamepad tester does not, test the bridge and reload the FLASH browser.
-- If the Gamepad tester sees buttons/axes but GeForce NOW does not, the remaining issue is in NVIDIA's browser client/platform compatibility or game support; a local uinput bridge cannot alter NVIDIA's service code.
-
-The bridge is a root-owned input-forwarding service with no network access. The main installer enables it by default at the user's request. While it is active it exclusively grabs supported physical gamepads, so other local applications receive the virtual device instead. To stop and disable it without removing the files, run `sudo systemctl disable --now flash-geforce-now-controller-bridge.service`; the next FLASH setup run re-enables it. The FLASH application uninstaller also removes the bridge service and its installed helper, but leaves shared Debian packages such as `python3-evdev` and `kmod` installed.
+- If the physical gamepad is absent from Linux input inventory, investigate pairing, USB/Bluetooth transport and the kernel's native HID driver first.
+- If Linux sees the physical device but the FLASH virtual device is absent, inspect \`flash_gfn_input\` load logs and DKMS/module-signature errors.
+- If the virtual device exists but Chromium's Gamepad tester does not show it, inspect the udev active-seat ACL and browser permissions.
+- If Chromium reports standard buttons/axes but a particular GeForce NOW game ignores them, the remaining issue may be in NVIDIA's browser client or that game's controller support.
 
 ## Network tuning limits
 
