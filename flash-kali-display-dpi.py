@@ -527,6 +527,161 @@ def resource_value(output: str, resource: str) -> str | None:
     match = pattern.search(output)
     return match.group(1) if match else None
 
+def parse_xrandr_output_properties(output: str) -> dict[str, dict[str, dict[str, Any]]]:
+    """Parse scaling-mode properties and their advertised values by connected output."""
+    parsed: dict[str, dict[str, dict[str, Any]]] = {}
+    current_output: str | None = None
+    current_property: str | None = None
+
+    for line in output.splitlines():
+        header = re.match(r"^([A-Za-z0-9._-]+)\s+(connected|disconnected)\b", line)
+        if header:
+            current_output = header.group(1) if header.group(2) == "connected" else None
+            current_property = None
+            if current_output is not None:
+                parsed.setdefault(current_output, {})
+            continue
+
+        if current_output is None:
+            continue
+
+        supported = re.match(r"^\s{4,}supported:\s*(.*?)\s*$", line)
+        if supported and current_property is not None:
+            parsed[current_output][current_property]["supported"] = [
+                item.strip() for item in supported.group(1).split(",") if item.strip()
+            ]
+            continue
+
+        property_match = re.match(r"^\s{2}([A-Za-z][A-Za-z0-9 _-]*):\s*(.*?)\s*$", line)
+        if property_match:
+            name = property_match.group(1).strip()
+            if name in ("scaling mode", "PANEL_FITTING"):
+                parsed[current_output][name] = {
+                    "current": property_match.group(2).strip(),
+                    "supported": [],
+                }
+                current_property = name
+            else:
+                current_property = None
+            continue
+
+        if line.strip() and not line.startswith(" "):
+            current_property = None
+
+    return parsed
+
+
+def select_full_stretch_property(
+    properties: dict[str, dict[str, Any]],
+) -> tuple[str, str, str] | None:
+    """Return property name, full-stretch target, and original value if advertised."""
+    for name, target in (("scaling mode", "Full"), ("PANEL_FITTING", "full")):
+        entry = properties.get(name)
+        if not isinstance(entry, dict):
+            continue
+        supported = [str(value).casefold() for value in entry.get("supported", [])]
+        if target.casefold() not in supported:
+            continue
+        current = str(entry.get("current", "")).strip()
+        if current:
+            return name, target, current
+    return None
+
+
+def apply_xrandr_full_stretch(state: dict[str, Any]) -> list[str]:
+    """Apply GPU/display full-panel fitting where XRandR advertises the capability."""
+    if not os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return ["Full-stretch driver scaling is unavailable in this Wayland/no-X11 session."]
+
+    executable = shutil.which("xrandr")
+    if not executable:
+        return ["xrandr is unavailable; driver-level full-stretch mode was not changed."]
+
+    result = run([executable, "--prop"], timeout=5)
+    if not result or result.returncode != 0:
+        return ["Could not inspect XRandR output properties; driver-level full-stretch mode was not changed."]
+
+    outputs = parse_xrandr_output_properties(result.stdout)
+    entries = state.setdefault("x11", {}).setdefault("output_scaling", {})
+    messages: list[str] = []
+
+    for output, properties in outputs.items():
+        selected = select_full_stretch_property(properties)
+        if selected is None:
+            continue
+        property_name, wanted, current = selected
+        entry = entries.setdefault(
+            output,
+            {"property": property_name, "original": current, "applied": wanted},
+        )
+        if entry.get("property") != property_name:
+            messages.append(f"Preserved previously recorded scaling property for {output}; driver property changed.")
+            continue
+        entry["applied"] = wanted
+
+        if current.casefold() == wanted.casefold():
+            messages.append(f"{output}: GPU/display full-stretch mode is already active.")
+            continue
+
+        changed = run(
+            [executable, "--output", output, "--set", property_name, wanted],
+            timeout=5,
+        )
+        if changed and changed.returncode == 0:
+            messages.append(f"{output}: enabled full-stretch panel fitting ({property_name}={wanted}).")
+        else:
+            messages.append(f"{output}: driver rejected full-stretch panel fitting; previous mode was retained.")
+
+    if not messages:
+        messages.append(
+            "No connected XRandR output advertises a full-stretch property; no display mode was changed."
+        )
+    return messages
+
+
+def restore_xrandr_output_scaling(state: dict[str, Any]) -> list[str]:
+    """Restore only FLASH-managed output scaling that remains at the applied value."""
+    entries = state.get("x11", {}).get("output_scaling", {})
+    if not entries:
+        return []
+    if not os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return ["Driver-level stretch restore deferred; no active X11 display is available."]
+
+    executable = shutil.which("xrandr")
+    if not executable:
+        return ["Driver-level stretch restore skipped; xrandr is unavailable."]
+
+    result = run([executable, "--prop"], timeout=5)
+    if not result or result.returncode != 0:
+        return ["Could not inspect XRandR properties; saved driver stretch settings were preserved."]
+
+    current_outputs = parse_xrandr_output_properties(result.stdout)
+    messages: list[str] = []
+    for output, entry in entries.items():
+        property_name = str(entry.get("property", ""))
+        current_entry = current_outputs.get(output, {}).get(property_name)
+        if current_entry is None:
+            messages.append(f"Preserved {output} stretch setting; output/property is unavailable.")
+            continue
+        current = str(current_entry.get("current", "")).strip()
+        applied = str(entry.get("applied", ""))
+        if current.casefold() != applied.casefold():
+            messages.append(f"Preserved {output} stretch setting; it changed after FLASH.")
+            continue
+
+        original = str(entry.get("original", ""))
+        restored = run(
+            [executable, "--output", output, "--set", property_name, original],
+            timeout=5,
+        )
+        messages.append(
+            f"Restored {output} display scaling to {original}."
+            if restored and restored.returncode == 0
+            else f"Could not restore {output} display scaling; current mode was retained."
+        )
+    return messages
+
+
 
 def apply_x11(dpi: int, state: dict[str, Any]) -> list[str]:
     messages: list[str] = []
@@ -551,6 +706,7 @@ def apply_x11(dpi: int, state: dict[str, Any]) -> list[str]:
                 messages.append(f"Loaded Xft.dpi={dpi} into the current X11 resource database.")
             else:
                 messages.append("Could not load Xft.dpi into the current X11 resource database.")
+    messages.extend(apply_xrandr_full_stretch(state))
     if not os.environ.get("WAYLAND_DISPLAY") and shutil.which("xrandr"):
         result = run(["xrandr", "--dpi", str(dpi)], timeout=4)
         if result and result.returncode == 0:
@@ -635,6 +791,7 @@ def restore_x11(state: dict[str, Any]) -> list[str]:
     messages: list[str] = []
     if not os.environ.get("DISPLAY"):
         return ["No X11 display detected; session DPI will be restored on the next graphical session."]
+    messages.extend(restore_xrandr_output_scaling(state))
     original_dpi = state.get("x11", {}).get("original_dpi")
     if (
         original_dpi is not None
@@ -711,6 +868,7 @@ def status() -> int:
     print(f"Xfce Xft DPI: {xfconf_get('xsettings', '/Xft/DPI') or 'not configured'}")
     print(f"Xfce GDK window scale: {xfconf_get('xsettings', '/Gdk/WindowScalingFactor') or 'not configured'}")
     print(f"Login autostart: {'present' if AUTOSTART_FILE.is_file() and not AUTOSTART_FILE.is_symlink() else 'not installed'}")
+    print("Output stretch mode: Full panel fill where the driver advertises XRandR scaling support.")
     print("Display resolution and refresh rate are not modified.")
     return 0
 
