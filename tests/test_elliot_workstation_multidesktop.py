@@ -96,7 +96,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         function_end = source.index("\n}\n", function_start)
         body = source[function_start:function_end]
         for phrase in (
-            "Xfce panel and Kali menu layout are preserved",
+            "Xfce native panel and Kali menu layout are preserved",
             "does not replace Kali's panel",
             "does not replace the icon pack",
             "does not replace the sound theme",
