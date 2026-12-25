@@ -379,11 +379,17 @@ class FileExplorerWindow(Gtk.Window):
             "size": lambda item: item["size_bytes"],
         }
         sort_function = sort_functions.get(self.sort_key, sort_functions["name"])
-        for item in sorted(
-            self.entries,
-            key=lambda entry: (not entry["directory"], sort_function(entry)),
+        directories = sorted(
+            (entry for entry in self.entries if entry["directory"]),
+            key=sort_function,
             reverse=self.sort_reverse,
-        ):
+        )
+        files = sorted(
+            (entry for entry in self.entries if not entry["directory"]),
+            key=sort_function,
+            reverse=self.sort_reverse,
+        )
+        for item in directories + files:
             if query and query not in item["name"].casefold():
                 continue
             self.model.append((
@@ -577,9 +583,9 @@ class FileExplorerWindow(Gtk.Window):
 
     def show_properties(self) -> None:
         paths = self._selected_paths()
-        if len(paths) != 1:
+        if len(paths) > 1:
             return
-        path = paths[0]
+        path = paths[0] if paths else self.current_path
         try:
             info = os.lstat(path)
             kind = "Symbolic link" if stat.S_ISLNK(info.st_mode) else (
@@ -640,9 +646,14 @@ class FileExplorerWindow(Gtk.Window):
         except OSError as error:
             self._show_error("Cannot open a new Explorer window", str(error))
 
-    def _open_with_application(self, application: str) -> None:
+    def _open_with_application(
+        self, application: str, extensions: set[str] | None = None
+    ) -> None:
         paths = [path for path in self._selected_paths() if os.path.isfile(path)]
+        if extensions is not None:
+            paths = [path for path in paths if Path(path).suffix.lower() in extensions]
         if not paths:
+            self.status.set_text("No selected files match this application.")
             return
         executable = shutil.which(application)
         if not executable:
@@ -663,14 +674,20 @@ class FileExplorerWindow(Gtk.Window):
             self._show_error("Cannot start application", str(error))
 
     def _open_with_photos(self) -> None:
-        paths = self._selected_paths()
-        if paths:
-            self._open_with_application("flash-photo-viewer")
+        self._open_with_application(
+            "flash-photo-viewer",
+            {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff",
+             ".webp", ".svg", ".avif", ".heic", ".ico"},
+        )
 
     def _open_with_media_player(self) -> None:
-        paths = self._selected_paths()
-        if paths:
-            self._open_with_application("flash-media-player")
+        self._open_with_application(
+            "flash-media-player",
+            {".mp4", ".m4v", ".mkv", ".mov", ".avi", ".wmv", ".webm",
+             ".mpg", ".mpeg", ".m2v", ".ts", ".mts", ".m2ts", ".3gp",
+             ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga",
+             ".opus", ".wma", ".aiff", ".ape"},
+        )
 
     def _open_terminal_here(self) -> None:
         terminal = shutil.which("xfce4-terminal") or shutil.which("x-terminal-emulator")
@@ -833,8 +850,7 @@ class FileExplorerWindow(Gtk.Window):
             if result:
                 clicked_path = result[0]
                 model, selected_rows = tree.get_selection().get_selected_rows()
-                selected_paths = set(selected_rows)
-                if clicked_path not in selected_paths:
+                if clicked_path not in selected_rows:
                     tree.get_selection().unselect_all()
                     tree.get_selection().select_path(clicked_path)
                 self.show_context_menu(event, background=False)
