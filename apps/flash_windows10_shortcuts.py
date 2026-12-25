@@ -29,6 +29,8 @@ def binding_specs(home: Path | None = None, which=shutil.which) -> list[tuple[st
         (CHANNEL, "/commands/custom/<Super>r", str(local_bin / "flash-run"), "Run"),
         (CHANNEL, "/commands/custom/<Super>i", str(local_bin / "flash-settings"), "Settings"),
         (CHANNEL, "/commands/custom/<Super><Shift>s", str(local_bin / "flash-snipping-tool"), "Snipping Tool"),
+        (CHANNEL, "/commands/custom/<Super_L>", str(local_bin / "flash-start-menu"), "Start menu"),
+        (CHANNEL, "/commands/custom/<Super>Tab", str(local_bin / "flash-task-view"), "Task View"),
     ]
     optional = [
         ("/commands/custom/<Super>s", "xfce4-appfinder", "Search"),
@@ -44,7 +46,6 @@ def binding_specs(home: Path | None = None, which=shutil.which) -> list[tuple[st
         (CHANNEL, "/xfwm4/custom/<Super>Left", "tile_left_key", "Snap window left"),
         (CHANNEL, "/xfwm4/custom/<Super>Right", "tile_right_key", "Snap window right"),
         (CHANNEL, "/xfwm4/custom/<Super>Up", "maximize_window_key", "Maximize window"),
-        (CHANNEL, "/xfwm4/custom/<Super>Tab", "switch_window_key", "Task switcher"),
         (CHANNEL, "/xfwm4/custom/<Super>d", "show_desktop_key", "Show desktop"),
         (CHANNEL, "/xfwm4/custom/<Super><Control>Left", "prev_workspace_key", "Previous desktop"),
         (CHANNEL, "/xfwm4/custom/<Super><Control>Right", "next_workspace_key", "Next desktop"),
