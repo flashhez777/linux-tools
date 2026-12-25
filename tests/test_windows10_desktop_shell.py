@@ -123,7 +123,6 @@ class Windows10DesktopShellTests(unittest.TestCase):
             "flash-run",
             "flash-snipping-tool",
             "/commands/custom/<Super>e",
-            "/commands/custom/<Super>e",
             "/commands/custom/<Super>r",
             "/commands/custom/<Super>i",
             "/commands/custom/<Super><Shift>s",
