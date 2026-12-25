@@ -954,8 +954,8 @@ def install_official_client(as_of: date | None = None) -> str:
     if verify_result.returncode != 0:
         detail = (verify_result.stderr or verify_result.stdout).strip()
         raise RuntimeError(
-            f"Flatpak finished without registering {APP_ID} for this user: "
-            f"{detail or 'the application ref is not installed'}"
+            f"Flatpak verification failed for {APP_ID}: "
+            f"{detail or 'the application ref is not installed for this user'}"
         )
 
     install_message = (
