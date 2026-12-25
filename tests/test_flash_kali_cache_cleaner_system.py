@@ -467,6 +467,10 @@ class SystemCacheCleanerTests(unittest.TestCase):
         self.assertEqual(checked, ["/", "/var", "/home/alice"])
 
 
+    def test_root_sweep_includes_discord_and_gpu_shader_categories(self):
+        self.assertIn("discord", system.USER_CACHE_TARGETS)
+        self.assertIn("gpu-shaders", system.USER_CACHE_TARGETS)
+
     def test_account_inventory_failure_returns_no_homes_without_crashing(self):
         with patch.object(system.pwd, "getpwall", side_effect=OSError("NSS unavailable")):
             self.assertEqual(system.managed_user_homes(), [])

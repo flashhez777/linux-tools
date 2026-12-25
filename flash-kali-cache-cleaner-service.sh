@@ -48,13 +48,15 @@ Desktop shortcut and managed GUI files, and installs no desktop application or
 Tk dependency. The CLI remains available in ~/.local/bin.
 A single persistent root-owned systemd service performs startup, daily and low-space
 maintenance across root and local interactive-user home directories. It visits every
-named cache category in the shared allowlist (XDG, Flatpak, Snap, desktop, graphics,
-browser, developer/package and AI-client caches), while preserving any cache tree with
-open files or unverifiable process state. It removes only closed application .log and
+named cache category in the shared allowlist (XDG, Flatpak, Snap, Discord Stable/Canary/PTB, desktop, browser, Mesa/Vulkan/NVIDIA/Steam
+shader, developer/package download and AI-client caches), while preserving any cache tree with
+open files or unverifiable process state. Discord caches are skipped while any Discord variant
+is running; Steam shader caches are skipped while Steam is running. It removes only closed application .log and
 rotated .log files older than 30 days; browser cache cleanup is skipped while supported
 browsers are running or when process/file-handle checks cannot be verified. system-range UID or nologin/false-shell accounts, symlinked
-homes, application settings, browser profiles, game installs, projects, downloads
-and personal files are not cleanup targets. Low-space passes are throttled to at
+homes, application settings, browser profiles, game installs, projects, the personal Downloads directory
+and other user files are not cleanup targets. Rebuildable application/package download caches
+are included; the personal Downloads directory is never treated as cache. Low-space passes are throttled to at
 least five minutes. The root service checks system and managed home
 filesystems every second. The previous per-user automatic cleaner units are disabled to
 avoid duplicate concurrent sweeps; the normal-user CLI remains available. System

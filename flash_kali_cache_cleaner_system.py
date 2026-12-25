@@ -35,7 +35,7 @@ USER_CACHE_TARGETS = (
     "app-caches", "app-logs", "thumbnails", "fontconfig", "mesa",
     "pip", "uv", "npm", "yarn", "pnpm", "poetry", "composer",
     "go-build", "ccache", "meson", "cargo", "gradle", "media-apps",
-    "browser", "ai-apps",
+    "browser", "discord", "gpu-shaders", "ai-apps",
 )
 
 
@@ -138,6 +138,22 @@ def clean_all_user_cache_data(
         print(f"[FLASH][WARN] Browser process check failed; browser caches will be preserved: {exc}")
         running_browsers = ["process-check-unavailable"]
 
+    try:
+        running_discord = cache_engine.find_running_discord()
+        if running_discord is None:
+            running_discord = ["process-check-unavailable"]
+    except Exception as exc:
+        print(f"[FLASH][WARN] Discord process check failed; Discord caches will be preserved: {exc}")
+        running_discord = ["process-check-unavailable"]
+
+    try:
+        running_steam = cache_engine.find_running_steam()
+        if running_steam is None:
+            running_steam = ["process-check-unavailable"]
+    except Exception as exc:
+        print(f"[FLASH][WARN] Steam process check failed; Steam shader caches will be preserved: {exc}")
+        running_steam = ["process-check-unavailable"]
+
     failures = 0
     for uid, home in homes:
         for target_id in USER_CACHE_TARGETS:
@@ -146,6 +162,8 @@ def clean_all_user_cache_data(
                     target_id,
                     home=home,
                     running_browsers=running_browsers,
+                    running_discord=running_discord,
+                    running_steam=running_steam,
                     process_uid=uid,
                     proc_root=proc_root,
                 )
