@@ -17,11 +17,13 @@ WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
 WINDOWS10_CURSOR_SIZE=24
 WINDOWS10_CURSOR_SOURCE_COMMIT="79d13bb90eb9346a40a2da5a1f5cb24cb919f256"
 WINDOWS10_CURSOR_SOURCE_URL="https://codeload.github.com/yeyushengfan258/Win10OS-cursors/tar.gz/${WINDOWS10_CURSOR_SOURCE_COMMIT}"
-THUNAR_SOUND_MODULE_SOURCE_COMMIT="15bb4ba1ad6a08eb10c4ef55bea5c70e28f761b4"
+THUNAR_SOUND_MODULE_SOURCE_COMMIT="09a36a38c2150e1ed29934c82cdef5f31a1a34bc"
 THUNAR_SOUND_MODULE_SOURCE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/${THUNAR_SOUND_MODULE_SOURCE_COMMIT}/assets/flash_thunar_sound.c"
 THUNAR_SOUND_MODULE="$HOME/.local/lib/gtk-3.0/modules/libflash-thunar-sound.so"
 WINDOWS10_SOUND_THEME="FLASH-Windows10"
 WINDOWS10_SOUND_THEME_DIR="$HOME/.local/share/sounds/$WINDOWS10_SOUND_THEME"
+WINDOWS10_SOUND_GENERATOR_SOURCE_COMMIT="259289d731f737f7da25887de5e173628002c03a"
+WINDOWS10_SOUND_GENERATOR="$HOME/.local/lib/flash-windows10/generate_flash_windows10_sounds.py"
 WINDOWS10_STARTUP_SOUND_AUTOSTART="$AUTOSTART_DIR/flash-windows10-startup-sound.desktop"
 WINDOWS10_APPS_BASE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/apps"
 WINDOWS10_APPS_DIR="$HOME/.local/lib/flash-windows10/apps"
@@ -259,6 +261,7 @@ target_files() {
     '.config/xfce4/helpers.rc' \
     '.local/share/xfce4/helpers/custom-FileManager.desktop' \
     '.local/lib/flash-windows10/apps' \
+    '.local/lib/flash-windows10/generate_flash_windows10_sounds.py' \
     '.local/bin/flash-explorer' \
     '.local/bin/flash-task-manager' \
     '.local/bin/winver' \
@@ -1227,6 +1230,191 @@ flash-photo-viewer|image|apps
 applications-graphics|image|apps
 flash-windows10-media-player|video|apps
 flash-windows10-photo-viewer|image|apps
+kali-menu|security|apps
+kali-linux|security|apps
+xfce4-appfinder|settings|apps
+xfce4-power-manager|battery|apps
+org.xfce.xfce4-panel|settings|apps
+burpsuite|security|apps
+wireshark|network|apps
+metasploit-framework|security|apps
+nmap|network|apps
+aircrack-ng|network|apps
+ghidra|settings|apps
+com.visualstudio.code|document|apps
+com.discordapp.Discord|mail|apps
+com.valvesoftware.Steam|store|apps
+org.gnome.Nautilus|file-manager|apps
+org.kde.dolphin|file-manager|apps
+org.kde.konsole|terminal|apps
+org.gnome.Console|terminal|apps
+org.gnome.Terminal|terminal|apps
+org.gnome.Tweaks|settings|apps
+xfce4-clipman|document|apps
+xfce4-notes|document|apps
+xfce4-dict|document|apps
+xfce4-mouse-settings|settings|apps
+xfce4-display-settings|settings|apps
+xfce4-keyboard-settings|settings|apps
+xfce4-session|settings|apps
+gparted|drive|apps
+gnome-disks|drive|apps
+org.gnome.DiskUtility|drive|apps
+org.gnome.NmConnectionEditor|network|apps
+org.gnome.SystemMonitor|taskmgr|apps
+org.gnome.baobab|drive|apps
+org.gnome.Calendar|document|apps
+org.gnome.Characters|document|apps
+org.gnome.Contacts|user|apps
+org.gnome.Logs|document|apps
+org.gnome.Usage|taskmgr|apps
+org.gnome.Weather|wifi|apps
+org.gnome.Maps|network|apps
+org.gnome.font-viewer|document|apps
+org.gnome.SimpleScan|image|apps
+org.gnome.Loupe|image|apps
+org.gnome.Papers|pdf|apps
+org.gnome.FileRoller|package|apps
+org.gnome.Extensions|settings|apps
+org.keepassxc.KeePassXC|security|apps
+org.signal.Signal|mail|apps
+com.slack.Slack|mail|apps
+com.spotify.Client|audio|apps
+com.obsproject.Studio|video|apps
+org.kde.kdenlive|video|apps
+org.gimp.GIMP|image|apps
+org.inkscape.Inkscape|image|apps
+org.blender.Blender|image|apps
+org.audacityteam.Audacity|audio|apps
+org.telegram.desktop|mail|apps
+org.remmina.Remmina|network|apps
+org.filezillaproject.Filezilla|network|apps
+org.qbittorrent.qBittorrent|network|apps
+org.gnome.Boxes|computer|apps
+org.virt_manager.virt-manager|computer|apps
+org.wireshark.Wireshark|network|apps
+org.kali.menu|security|apps
+org.kali.kaliundercover|security|apps
+torbrowser|browser|apps
+zen-browser|browser|apps
+brave-browser|browser|apps
+vivaldi|browser|apps
+opera|browser|apps
+google-chrome-stable|browser|apps
+microsoft-edge-stable|browser|apps
+org.gnome.ControlCenter|settings|apps
+application-x-kali-linux|security|mimetypes
+application-x-iso9660-image|drive|mimetypes
+application-x-rar|package|mimetypes
+application-x-7z-compressed|package|mimetypes
+application-x-deb|package|mimetypes
+application-x-rpm|package|mimetypes
+application-x-shellscript|terminal|mimetypes
+text-x-shellscript|terminal|mimetypes
+text-x-markdown|document|mimetypes
+text-markdown|document|mimetypes
+application-x-yaml|document|mimetypes
+application-yaml|document|mimetypes
+application-toml|document|mimetypes
+application-x-sql|document|mimetypes
+application-x-httpd-php|document|mimetypes
+application-x-perl|terminal|mimetypes
+application-x-ruby|terminal|mimetypes
+application-x-java|terminal|mimetypes
+application-x-sh|terminal|mimetypes
+image-webp|image|mimetypes
+image-avif|image|mimetypes
+image-tiff|image|mimetypes
+image-gif|image|mimetypes
+image-bmp|image|mimetypes
+video-x-matroska|video|mimetypes
+video-x-msvideo|video|mimetypes
+video-webm|video|mimetypes
+video-quicktime|video|mimetypes
+audio-flac|audio|mimetypes
+audio-x-wav|audio|mimetypes
+audio-ogg|audio|mimetypes
+font-ttf|document|mimetypes
+font-otf|document|mimetypes
+application-epub+zip|document|mimetypes
+application-x-ms-dos-executable|package|mimetypes
+drive-removable-media-sd|usb|devices
+computer-laptop|computer|devices
+computer-desktop|computer|devices
+computer-server|computer|devices
+input-tablet|keyboard|devices
+input-gaming|keyboard|devices
+input-joystick|keyboard|devices
+audio-card|audio|devices
+media-flash|usb|devices
+media-optical|drive|devices
+network-wireless-hotspot|wifi|devices
+network-cellular-5g|wifi|status
+network-cellular-4g|wifi|status
+network-cellular-3g|wifi|status
+network-cellular-connected|wifi|status
+network-cellular-disconnected|network|status
+network-transmit-receive|network|status
+network-vpn-acquiring|security|status
+network-vpn-no-route|security|status
+security-medium|security|status
+security-low|security|status
+changes-allow|security|status
+changes-prevent|security|status
+system-software-update|update|status
+system-suspend|power|status
+system-lock-screen|security|actions
+system-log-out|power|actions
+system-run|terminal|actions
+edit-select-all|document|actions
+edit-find|document|actions
+edit-find-replace|document|actions
+edit-clear|document|actions
+edit-paste-special|document|actions
+media-playback-start|video|actions
+media-playback-stop|video|actions
+media-playback-pause|video|actions
+media-playback-next|video|actions
+media-playback-previous|video|actions
+media-seek-forward|video|actions
+media-seek-backward|video|actions
+media-record|video|actions
+media-eject|drive|actions
+view-list-details|document|actions
+view-grid|document|actions
+view-list-icons|document|actions
+view-sort-ascending|document|actions
+view-sort-descending|document|actions
+document-properties|document|actions
+document-revert|document|actions
+document-send|mail|actions
+document-open-recent|document|actions
+folder-remote|network|places
+folder-downloads|folder|places
+folder-desktop|folder|places
+folder-network|network|places
+drive-harddisk-usb|usb|devices
+drive-removable-media-floppy|drive|devices
+media-removable|usb|devices
+media-optical-bd|drive|devices
+media-optical-dvd|drive|devices
+media-optical-cd|drive|devices
+printer-network|printer|devices
+scanner|image|devices
+camera-video|camera|devices
+phone-android|computer|devices
+emblem-default|security|status
+emblem-important|warning|status
+emblem-synchronizing|update|status
+emblem-shared|network|status
+emblem-readonly|security|status
+emblem-symbolic-link|document|status
+emblem-favorite|update|status
+emblem-photos|image|status
+emblem-documents|document|status
+emblem-downloads|folder|status
+emblem-mail|mail|status
+emblem-system|settings|status
 WINDOWS10ICONLIST
 
   if command -v gtk-update-icon-cache >/dev/null 2>&1; then
@@ -1274,8 +1462,64 @@ windows_wave_is_valid() {
   [[ "$riff" == "RIFF" && "$wave" == "WAVE" ]]
 }
 
+install_windows10_sound_generator() {
+  local destination="$WINDOWS10_SOUND_GENERATOR"
+  local app_dir temporary source staged
+  app_dir="$(dirname "$destination")"
+
+  if [[ -L "$HOME/.local/lib" || -L "$app_dir" || -L "$destination" ]]; then
+    warn "Refusing to install the Windows 10 sound generator through a symbolic-link path: $destination"
+    return 1
+  fi
+  if [[ -f "$destination" ]] &&
+     grep -Fqx '# FLASH_WINDOWS10_ORIGINAL_SOUND_GENERATOR_V1' "$destination" &&
+     grep -Fqx 'GENERATOR_VERSION = 2' "$destination"; then
+    return 0
+  fi
+  if [[ -e "$destination" ]] &&
+     ! grep -Fqx '# FLASH_WINDOWS10_ORIGINAL_SOUND_GENERATOR_V1' "$destination"; then
+    warn "Refusing to replace an unowned sound generator: $destination"
+    return 1
+  fi
+
+  temporary="$(mktemp -d "${TMPDIR:-/tmp}/flash-win10-sounds.XXXXXX")" || {
+    warn "Could not create a temporary Windows 10 sound generator directory."
+    return 1
+  }
+  source="$temporary/generate_flash_windows10_sounds.py"
+  if ! download_flash_repo_file "assets/generate_flash_windows10_sounds.py" "$WINDOWS10_SOUND_GENERATOR_SOURCE_COMMIT" "$source"; then
+    warn "Could not download the original FLASH Windows 10 sound generator."
+    rm -rf -- "$temporary"
+    return 1
+  fi
+  if ! grep -Fqx '# FLASH_WINDOWS10_ORIGINAL_SOUND_GENERATOR_V1' "$source" ||
+     ! grep -Fqx 'GENERATOR_VERSION = 2' "$source" ||
+     ! python3 -m py_compile "$source"; then
+    warn "The downloaded Windows 10 sound generator failed identity or Python syntax validation."
+    rm -rf -- "$temporary"
+    return 1
+  fi
+
+  install -d -m 0755 "$app_dir"
+  staged="$destination.flash-new.$"
+  if [[ -e "$staged" || -L "$staged" ]]; then
+    warn "Temporary sound generator destination already exists: $staged"
+    rm -rf -- "$temporary"
+    return 1
+  fi
+  if ! install -m 0755 "$source" "$staged" || ! mv -f -- "$staged" "$destination"; then
+    warn "Could not install the validated Windows 10 sound generator."
+    rm -f -- "$staged"
+    rm -rf -- "$temporary"
+    return 1
+  fi
+  rm -rf -- "$temporary"
+  info "Installed original FLASH Windows 10 event sound generator at $destination."
+}
+
 write_windows10_sound_theme() {
   local root="$WINDOWS10_SOUND_THEME_DIR"
+  local generator="$WINDOWS10_SOUND_GENERATOR"
   local media="" source_name event source_file imported=0
   if [[ -L "$root" || -L "$root/stereo" || -L "$root/index.theme" ]]; then
     warn "Refusing to overwrite a symbolic-link Windows 10 sound-theme path: $root"
@@ -1285,13 +1529,22 @@ write_windows10_sound_theme() {
   cat > "$root/index.theme" <<'WINDOWS10SOUNDTHEME'
 [Sound Theme]
 Name=FLASH Windows 10
-Comment=Windows 10 system sounds imported from a local Windows installation
+Comment=Original FLASH event sounds with optional local Windows sound imports
 Inherits=freedesktop
 Directories=stereo
 
 [stereo]
 OutputProfile=stereo
 WINDOWS10SOUNDTHEME
+
+  # Generate original event sounds for fresh installs. Existing WAVs are
+  # preserved so a user's imported Microsoft sound files remain intact.
+  if install_windows10_sound_generator; then
+    python3 "$generator" --output-dir "$root/stereo" ||
+      warn "The original FLASH sound generator failed; existing sound files and freedesktop fallbacks remain available."
+  else
+    warn "The Windows 10 sound generator is unavailable; existing sound files and freedesktop fallback remain available."
+  fi
 
   if media="$(find_windows_media_dir 2>/dev/null)"; then
     info "Importing original Windows WAV event sounds from: $media"
@@ -1366,8 +1619,8 @@ EOF
     chmod 0644 "$root/IMPORTED-SOUNDS.txt"
     info "Imported $imported Windows sound-event files/aliases."
   else
-    warn "No mounted Windows Media directory was found. FLASH will use the freedesktop fallback sounds until Windows WAV files are imported."
-    warn "Mount the Windows volume or set FLASH_WINDOWS_MEDIA_DIR=/path/to/Windows/Media, then rerun the desktop installer."
+    info "Original FLASH-generated Windows 10-inspired WAV events are active; no Microsoft sound files were bundled or downloaded."
+    info "To import authentic WAVs from your own Windows installation, mount its Windows/Media folder or set FLASH_WINDOWS_MEDIA_DIR=/path/to/Windows/Media and reapply the profile."
   fi
 }
 
@@ -1541,7 +1794,7 @@ apply_windows10_sound_settings() {
 [Desktop Entry]
 Type=Application
 Name=Windows 10 Startup Sound
-Comment=Play the imported Windows logon sound after the desktop session starts
+Comment=Play the FLASH Windows 10 startup sound after the desktop session starts
 Exec=/usr/bin/canberra-gtk-play -i desktop-login
 Terminal=false
 X-GNOME-Autostart-enabled=true
@@ -1554,7 +1807,7 @@ WINDOWS10STARTUPSOUND
       warn "Refusing to replace a symbolic-link startup sound autostart entry."
     fi
   else
-    warn "Original Windows startup WAV or canberra-gtk-play is unavailable; no Windows startup autostart was created."
+    warn "A startup WAV or canberra-gtk-play is unavailable; no Windows 10 startup autostart was created."
   fi
 
   if thunar_has_event_sound_support; then
@@ -4333,7 +4586,7 @@ status() {
     printf '  Windows 10 4K Hero JPEG: %s\n' "$( jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE" && echo verified || echo fallback-or-missing )"
     printf '  Windows 10 icon theme: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/index.theme" ]] && echo present || echo missing )"
     printf '  Windows 10 icon base: %s\n' "$( [[ -f "$HOME/.local/share/icons/$WINDOWS10_ICON_THEME/.flash-we10x-source" ]] && echo full-GPL-theme || echo FLASH-SVG-fallback )"
-    printf '  Windows 10 imported sounds: %s\n' "$(find "$WINDOWS10_SOUND_THEME_DIR/stereo" -maxdepth 1 -type f -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') WAV event aliases"
+    printf '  Windows 10 sound events: %s\n' "$(find "$WINDOWS10_SOUND_THEME_DIR/stereo" -maxdepth 1 -type f -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') WAV event aliases"
     printf '  Windows 10 startup sound: %s\n' "$( [[ -f "$WINDOWS10_STARTUP_SOUND_AUTOSTART" ]] && echo enabled || echo not-configured )"
     printf '  Thunar navigation sound module: %s\n' "$( [[ -f "$THUNAR_SOUND_MODULE" ]] && echo installed || echo unavailable )"
     printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
