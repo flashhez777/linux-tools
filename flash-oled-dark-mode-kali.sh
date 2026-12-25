@@ -77,8 +77,9 @@ Theme profile:
   On Xfce, the installer preserves panel geometry, plugin IDs/order and unrelated items. It only
   changes menu-owned settings on an existing Whisker/Applications Menu item to show the Windows 10
   Start icon. It never creates, deletes, moves, reorders or restarts panel items. Xfwm4 remains the
-  Linux-native window manager and Thunar remains the file manager. Panel snapshots remain available
-  only for rollback compatibility with earlier FLASH versions. Other desktops keep their native shell
+  Linux-native window manager/compositor; FLASH Explorer becomes the preferred user File Manager.
+  Thunar remains installed as a system package and fallback. Panel snapshots remain available only
+  for rollback compatibility with earlier FLASH versions. Other desktops keep their native shell
   structure and receive the supported light styling; no Windows binaries are installed.
 
 Responsive performance profile (opt-in):
@@ -107,7 +108,8 @@ Design language:
   Windows-style cursor: 24px.
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
   Desktop icons: Home, This PC, Recycle Bin and attached drives on supported Xfce sessions.
-  File Explorer and Task Manager: native desktop entries; Task Manager uses Ctrl+Shift+Esc.
+  Native shell apps: Explorer, Task Manager, winver, DWM controls, Windows Media Player and Photos.
+  Explorer includes Windows 10-style right-click menus and media/photo Open With entries.
   These application entries never add, remove, reorder or replace any existing panel items.
   Windows 10 22H2 Light OLED target: white canvas (#FFFFFF), light chrome (#F3F3F3),
   dark text (#1F1F1F), classic blue (#0078D7), pale-blue selection (#CDE8FF) and square controls.
@@ -2572,7 +2574,7 @@ install_windows10_shell_apps() {
   local bin_dir="$HOME/.local/bin"
   local applications="$HOME/.local/share/applications"
   local temporary filename marker target wrapper command escaped_command desktop_id
-  local icon categories mime extra_args
+  local directory entry staged icon categories mime extra_args
   local -a app_files=(
     "flash_explorer.py|FLASH_WINDOWS10_EXPLORER_V1"
     "flash_task_manager.py|FLASH_WINDOWS10_TASK_MANAGER_V1"
@@ -2597,18 +2599,22 @@ install_windows10_shell_apps() {
     }
   done
   install -d -m 0755 "$apps_dir" "$bin_dir" "$applications"
-  temporary="$(mktemp -d "\${TMPDIR:-/tmp}/flash-windows10-apps.XXXXXX")" || {
+  temporary="$(mktemp -d "${TMPDIR:-/tmp}/flash-windows10-apps.XXXXXX")" || {
     warn "Could not create a temporary shell-app download directory."
     return 0
   }
 
-  for entry in "\${app_files[@]}"; do
-    filename="\${entry%%|*}"
-    marker="\${entry#*|}"
+  for entry in "${app_files[@]}"; do
+    filename="${entry%%|*}"
+    marker="${entry#*|}"
     target="$apps_dir/$filename"
     if [[ -L "$target" ]] ||
        { [[ -e "$target" ]] && ! grep -Fq "$marker" "$target" 2>/dev/null; }; then
       warn "Refusing to replace an unowned shell application: $target"
+      continue
+    fi
+    if [[ "${FLASH_WINDOWS10_UPDATE_APPS:-0}" != "1" ]] &&
+       [[ -f "$target" ]] && grep -Fq "$marker" "$target" 2>/dev/null; then
       continue
     fi
 
@@ -2789,7 +2795,7 @@ EOF
   xfconf_set xfce4-keyboard-shortcuts \
     '/commands/custom/<Primary><Shift>Escape' "$bin_dir/flash-task-manager" string ||
     warn "Could not bind Ctrl+Shift+Esc to FLASH Task Manager."
-  info "Installed FLASH Explorer, Task Manager, winver, DWM controls, Movies & TV, and Photos as user applications."
+  info "Installed FLASH Explorer, Task Manager, winver, DWM controls, Windows Media Player, and Photos as user applications."
 }
 
 write_windows10_xfce_launchers() {
