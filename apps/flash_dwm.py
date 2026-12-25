@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """FLASH Windows 10 Desktop Window Manager control panel for Xfwm4."""
-# FLASH_WINDOWS10_DWM_CONTROL_V2
+# FLASH_WINDOWS10_DWM_CONTROL_V1
 from __future__ import annotations
 
 import shutil
