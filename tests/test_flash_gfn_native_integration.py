@@ -151,7 +151,7 @@ class NativeDesktopIntegrationTests(unittest.TestCase):
         self.assertFalse(self.target_file.exists())
         self.assertFalse(self.backup_file.exists())
 
-    def test_all_desktop_action_exec_entries_are_wrapped(self):
+    def test_main_menu_exec_is_wrapped_without_rewriting_nvidia_desktop_actions(self):
         self.write_vendor_entry(
             "[Desktop Entry]\n"
             "Type=Application\n"
@@ -164,7 +164,8 @@ class NativeDesktopIntegrationTests(unittest.TestCase):
         )
         self.install()
         installed = self.target_file.read_text(encoding="utf-8")
-        self.assertEqual(installed.count(f'Exec="{self.launcher}" --launch'), 2)
+        self.assertEqual(installed.count(f'Exec="{self.launcher}" --launch'), 1)
+        self.assertIn("Exec=/usr/bin/flatpak run com.nvidia.geforcenow", installed)
 
     def test_removal_refuses_to_delete_an_unmanaged_desktop_entry(self):
         self.target_file.parent.mkdir(parents=True)
