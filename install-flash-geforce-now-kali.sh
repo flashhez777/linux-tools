@@ -42,7 +42,7 @@ Install as your normal desktop user (not with sudo):
 Options:
   --no-native       Install FLASH only; skip NVIDIA's native Flatpak.
   --no-controller-bridge  Skip automatic FLASH kernel input driver/DKMS installation.
-  --uninstall       Remove the FLASH app, controller bridge service, command and shortcuts.
+  --uninstall       Remove the FLASH app, kernel controller driver, profile service, command and shortcuts.
   --remove-native   With --uninstall, also remove NVIDIA's user Flatpak and app data.
   --help            Show help.
 
