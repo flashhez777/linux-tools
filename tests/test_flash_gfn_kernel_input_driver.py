@@ -52,9 +52,9 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
 
     def test_detects_xbox_360_dualshock4_and_dualsense_profiles(self):
         for marker in (
-            "FLASH_PROFILE_XBOX360",
-            "FLASH_PROFILE_DUALSHOCK4",
-            "FLASH_PROFILE_DUALSENSE",
+            "flash_profile_xbox360",
+            "flash_profile_dualshock4",
+            "flash_profile_dualsense",
             "0x054c",
             "0x05c4",
             "0x09cc",
