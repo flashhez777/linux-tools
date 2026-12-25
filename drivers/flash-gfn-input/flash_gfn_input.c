@@ -634,6 +634,7 @@ static ssize_t flash_button_map_store(struct device *dev,
 		}
 		if (source >= KEY_CNT || target >= KEY_CNT ||
 		    !test_bit(source, state->source->keybit) ||
+		    !flash_supported_button(source) ||
 		    !flash_supported_button(target) ||
 		    !test_bit(target, state->virtual->keybit)) {
 			error = -ERANGE;
