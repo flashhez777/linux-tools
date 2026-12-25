@@ -69,7 +69,7 @@ Usage:
 Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
   Explorer navigation, a full FLASH-authored Windows 10 Metro-style system icon theme with FLASH Start/System aliases,
-  Windows-style 24px cursor and desktop icons, plus the 4K Hero wallpaper. GTK 2/3/4 and Qt
+  Windows-style 24px cursor and desktop icons, plus the 4K Hero wallpaper. GTK 2, GTK 3 and GTK 4 plus Qt
   receive supported light surfaces. On Xfce, libcanberra events, a local Windows WAV import,
   graphical-login startup audio and a Thunar-only folder/navigation click module are configured.
   Original Microsoft WAV files are imported from a local Windows\\Media directory and are never
@@ -2659,7 +2659,8 @@ install_windows10_shell_apps() {
   rm -rf -- "$temporary"
 
   write_wrapper() {
-    local command_name="$1" script_name="$2" path="$bin_dir/$command_name"
+    local command_name="$1" script_name="$2" path
+    path="$bin_dir/$command_name"
     if [[ -L "$path" ]] ||
        { [[ -e "$path" ]] && ! grep -Fq '# FLASH_WINDOWS10_APP_LAUNCHER_V1' "$path" 2>/dev/null; }; then
       warn "Refusing to replace an unowned launcher: $path"
