@@ -504,14 +504,11 @@ lo 00000000 00000000 0001 0 0 1 00000000
             self.assertIn(marker, source)
         self.assertIn("Do not remove the user's other Conky configs", source)
 
-    def test_dependency_purge_is_opt_in_and_limited_to_installer_manifest(self):
+    def test_all_user_uninstall_does_not_remove_shared_system_packages(self):
         source = INSTALLER.read_text(encoding="utf-8")
-        self.assertIn("SYSTEM_PACKAGE_MANIFEST", source)
-        self.assertIn("--remove-deps", source)
-        self.assertIn("--no-auto-remove", source)
-        self.assertIn("conky-all|python3-tk|libsecret-tools|gnome-keyring", source)
-        self.assertNotRegex(source, r"apt-get\\s+purge[^\\n]*python3(?:\\s|$)")
-        self.assertIn("No package ownership manifest", source)
+        self.assertIn("APT dependencies are left installed", source)
+        self.assertNotIn("apt-get purge", source)
+        self.assertNotIn("apt-get autoremove", source)
 
 if __name__ == "__main__":
     unittest.main()
