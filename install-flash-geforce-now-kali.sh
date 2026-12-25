@@ -29,21 +29,48 @@ INSTALL_UPSCALING=0
 INSTALL_GAMEMODE=0
 TEMP_DIR=""
 MISSING=""
+INSTALL_LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-geforce-now-kali"
+INSTALL_LOG_FILE="$INSTALL_LOG_DIR/installer.log"
+FAILURE_PROMPTED=0
 
 log() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
-fail() {
-    printf '[FLASH][ERROR] %s\n' "$*" >&2
+pause_on_failure() {
     # File-manager launched terminals commonly close as soon as the script
-    # exits. Keep an interactive terminal open so the actual error remains
-    # visible; automation and curl-piped invocations without a TTY never block.
+    # exits. Keep an interactive terminal open; never block non-TTY automation.
     if [ "${FLASH_INSTALL_NO_PAUSE:-0}" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+        FAILURE_PROMPTED=1
         printf '[FLASH] Press Enter to close this error message.\n' > /dev/tty
         IFS= read -r _FLASH_INSTALL_ACK </dev/tty || true
     fi
+}
+fail() {
+    printf '[FLASH][ERROR] %s\n' "$*" >&2
+    pause_on_failure
     exit 1
 }
-cleanup() { if [ -n "$TEMP_DIR" ] && [ -d "$TEMP_DIR" ]; then rm -rf -- "$TEMP_DIR"; fi; }
+cleanup() {
+    local status=$?
+    if [ -n "$TEMP_DIR" ] && [ -d "$TEMP_DIR" ]; then rm -rf -- "$TEMP_DIR"; fi
+    if [ "$status" -ne 0 ] && [ "$FAILURE_PROMPTED" -eq 0 ]; then
+        printf '[FLASH][ERROR] Installer exited unexpectedly with status %s.\n' "$status" >&2
+        pause_on_failure
+    fi
+    return "$status"
+}
+download_file() {
+    local url="$1"
+    local destination="$2"
+    local max_time="$3"
+    local description="$4"
+    log "Downloading $description..."
+    if ! curl --fail --location --show-error --progress-bar --retry 3 --retry-delay 2 \
+        --connect-timeout 15 --max-time "$max_time" --proto '=https' --tlsv1.2 \
+        "$url" -o "$destination"; then
+        fail "Download failed for $description: $url"
+    fi
+    [ -s "$destination" ] || fail "Downloaded file is empty: $description"
+}
 add_missing() { if [ -z "$MISSING" ]; then MISSING="$1"; else MISSING="$MISSING $1"; fi; }
 trap cleanup EXIT
 
@@ -102,7 +129,16 @@ case "$ID $ID_LIKE" in
     *kali*|*debian*|*ubuntu*) ;;
     *) fail "Kali or a Debian-family distribution is required. Detected: $PRETTY_NAME" ;;
 esac
-for cmd in curl install mktemp; do command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is required."; done
+for cmd in curl install mktemp tee; do command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is required."; done
+
+# Persist the complete installer transcript with restrictive permissions.
+[ ! -L "$INSTALL_LOG_DIR" ] || fail "Installer log directory is a symbolic link; refusing to write through it."
+install -d -m 0700 -- "$INSTALL_LOG_DIR" || fail "Could not create installer log directory: $INSTALL_LOG_DIR"
+[ ! -L "$INSTALL_LOG_FILE" ] || fail "Installer log is a symbolic link; refusing to write through it."
+touch "$INSTALL_LOG_FILE" || fail "Could not create installer log: $INSTALL_LOG_FILE"
+chmod 0600 "$INSTALL_LOG_FILE" || fail "Could not restrict installer log permissions."
+exec > >(tee -a "$INSTALL_LOG_FILE") 2>&1
+log "Installer log: $INSTALL_LOG_FILE"
 
 if [ "$UNINSTALL" -eq 1 ]; then
     [ ! -L "$APP_DIR" ] || fail "Application directory is a symbolic link; refusing removal."
@@ -176,13 +212,13 @@ if [ -n "$MISSING" ]; then
     sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $MISSING || fail "Dependency installation failed."
 fi
 
-TEMP_DIR="$(mktemp -d)"
+TEMP_DIR="$(mktemp -d)" || fail "Could not create a temporary download directory."
 DOWNLOADED="$TEMP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_DOWNLOADED="$TEMP_DIR/install-flash-geforce-now-controller-bridge.sh"
 NATIVE_INTEGRATION_DOWNLOADED="$TEMP_DIR/flash_gfn_native_integration.py"
-curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$RAW_BASE/flash-geforcenow-kali.py" -o "$DOWNLOADED"
-curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" -o "$BRIDGE_INSTALLER_DOWNLOADED"
-curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 "$RAW_BASE/flash_gfn_native_integration.py" -o "$NATIVE_INTEGRATION_DOWNLOADED"
+download_file "$RAW_BASE/flash-geforcenow-kali.py" "$DOWNLOADED" 180 "FLASH GeForce NOW application"
+download_file "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" "$BRIDGE_INSTALLER_DOWNLOADED" 120 "FLASH controller service installer"
+download_file "$RAW_BASE/flash_gfn_native_integration.py" "$NATIVE_INTEGRATION_DOWNLOADED" 120 "NVIDIA desktop integration helper"
 [ -s "$DOWNLOADED" ] || fail "Downloaded Python app is empty."
 [ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded optional controller bridge installer is empty."
 [ -s "$NATIVE_INTEGRATION_DOWNLOADED" ] || fail "Downloaded native GeForce NOW integration helper is empty."
