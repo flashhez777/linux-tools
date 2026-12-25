@@ -108,6 +108,7 @@ package_installed() {
   local package="$1"
   case "$package" in
     curl) command -v curl >/dev/null 2>&1; return $? ;;
+    python3) command -v python3 >/dev/null 2>&1; return $? ;;
   esac
   if [[ -r /etc/debian_version ]] && command -v dpkg-query >/dev/null 2>&1; then
     dpkg-query -s "$package" 2>/dev/null | grep -Fqx 'Status: install ok installed'
@@ -140,6 +141,7 @@ install_missing_packages() {
     local -A seen=()
     for package in "$@"; do
       case "$package" in
+        python3) mapped+=(python) ;;
         python3-gi|python-gobject) mapped+=(python-gobject) ;;
         gir1.2-gtk-3.0|gtk3) mapped+=(gtk3) ;;
         *) mapped+=("$package") ;;
@@ -156,9 +158,15 @@ install_missing_packages() {
   fi
 }
 
+ensure_download_dependency() {
+  command -v curl >/dev/null 2>&1 && return 0
+  install_missing_packages curl
+  command -v curl >/dev/null 2>&1 || fail "curl is still unavailable after dependency installation."
+}
+
 ensure_xfce_dependencies() {
   local skip="$1" package missing_text=""
-  for package in curl xfconf xfce4-terminal mousepad gsettings-desktop-schemas python3-gi gir1.2-gtk-3.0; do
+  for package in curl python3 xfconf xfce4-terminal mousepad gsettings-desktop-schemas python3-gi gir1.2-gtk-3.0; do
     if ! package_installed "$package"; then
       if [[ -n "$missing_text" ]]; then
         missing_text="$missing_text $package"
@@ -304,9 +312,8 @@ main() {
   case "$motion" in full|balanced|reduced) ;; *) fail "Unsupported motion profile: $motion" ;; esac
   case "$wallpaper" in oled|keep) ;; *) fail "Unsupported wallpaper mode: $wallpaper" ;; esac
   check_host
-  command -v curl >/dev/null 2>&1 || fail "curl is required to download the profile and is not installed."
-  command -v python3 >/dev/null 2>&1 || fail "Python 3 is required for the Xfwm4 control panel and is not installed."
   selected="$(detect_desktop "$desktop")"
+  ensure_download_dependency
   if [[ "$selected" == xfce ]]; then ensure_xfce_dependencies "$skip_dependencies"; fi
 
   tmp_root="$(printenv TMPDIR 2>/dev/null || true)"
