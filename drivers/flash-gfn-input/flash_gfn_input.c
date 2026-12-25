@@ -10,6 +10,7 @@
  * manager; controller event translation itself happens here in the kernel.
  */
 
+#include <linux/atomic.h>
 #include <linux/bitops.h>
 #include <linux/device.h>
 #include <linux/input.h>
@@ -23,6 +24,7 @@
 #include <linux/spinlock.h>
 #include <linux/string.h>
 #include <linux/sysfs.h>
+#include <linux/workqueue.h>
 
 #define FLASH_GFN_VERSION "1.0.0"
 #define FLASH_GFN_NAME "FLASH GeForce NOW Kernel Gamepad"
@@ -60,10 +62,14 @@ enum flash_gfn_axis_kind {
 	FLASH_AXIS_HAT,
 };
 
+static struct workqueue_struct *flash_gfn_wq;
+
 struct flash_gfn_state {
 	struct input_handle handle;
 	struct input_dev *source;
 	struct input_dev *virtual;
+	struct work_struct register_work;
+	struct work_struct cleanup_work;
 	enum flash_gfn_family family;
 	char family_name[24];
 	u64 profile_id;
@@ -77,8 +83,12 @@ struct flash_gfn_state {
 
 	u16 default_axis[ABS_CNT];
 	u8 axis_kind[ABS_CNT];
+	atomic_t stopping;
+	atomic_t detached;
 	bool grabbed;
 	bool opened;
+	bool registered;
+	bool ready;
 };
 
 static const char *flash_gfn_family_name(enum flash_gfn_family family)
@@ -570,8 +580,12 @@ static void flash_resync_virtual_state(struct flash_gfn_state *state)
 {
 	unsigned long flags;
 
+	if (!READ_ONCE(state->ready) || !state->virtual)
+		return;
+
 	spin_lock_irqsave(&state->source->event_lock, flags);
-	__flash_resync_virtual_state_locked(state);
+	if (READ_ONCE(state->ready))
+		__flash_resync_virtual_state_locked(state);
 	spin_unlock_irqrestore(&state->source->event_lock, flags);
 }
 
@@ -587,6 +601,9 @@ static void flash_gfn_event(struct input_handle *handle,
 		container_of(handle, struct flash_gfn_state, handle);
 
 	/* Input-core invokes this callback under event_lock with IRQs disabled. */
+	if (!READ_ONCE(state->ready) || atomic_read(&state->stopping))
+		return;
+
 	switch (type) {
 	case EV_KEY:
 		flash_report_button(state, code, value);
@@ -984,25 +1001,87 @@ static void flash_free_state(struct flash_gfn_state *state)
 	kfree(state);
 }
 
+static void flash_detach_source(struct flash_gfn_state *state)
+{
+	/* A registration failure and unplug may race; detach the handle once. */
+	if (atomic_xchg(&state->detached, 1))
+		return;
+
+	if (state->grabbed) {
+		input_release_device(&state->handle);
+		state->grabbed = false;
+	}
+	if (state->opened) {
+		input_close_device(&state->handle);
+		state->opened = false;
+	}
+	input_unregister_handle(&state->handle);
+}
+
+/*
+ * input_handler.connect() and disconnect() run under input_mutex. Registering
+ * or unregistering an input_dev from those callbacks would recursively acquire
+ * input_mutex and deadlock hot-plug. Keep both operations on this ordered
+ * workqueue; its ordering also guarantees cleanup runs after registration.
+ */
+static void flash_gfn_register_work(struct work_struct *work)
+{
+	struct flash_gfn_state *state =
+		container_of(work, struct flash_gfn_state, register_work);
+	struct input_dev *virtual = state->virtual;
+	int error;
+
+	if (atomic_read(&state->stopping) || !virtual)
+		return;
+
+	error = input_register_device(virtual);
+	if (error) {
+		pr_err("flash_gfn_input: cannot register virtual gamepad: %d\n",
+		       error);
+		atomic_set(&state->stopping, 1);
+		WRITE_ONCE(state->ready, false);
+		flash_detach_source(state);
+		queue_work(flash_gfn_wq, &state->cleanup_work);
+		return;
+	}
+
+	state->registered = true;
+	if (atomic_read(&state->stopping))
+		return;
+
+	/* The profile daemon may now access sysfs; resync is event-lock serialized. */
+	WRITE_ONCE(state->ready, true);
+	flash_prime_virtual_state(state);
+}
+
+static void flash_gfn_cleanup_work(struct work_struct *work)
+{
+	struct flash_gfn_state *state =
+		container_of(work, struct flash_gfn_state, cleanup_work);
+	struct input_dev *virtual = state->virtual;
+
+	/* The ordered queue ensures register_work has finished before cleanup. */
+	WRITE_ONCE(state->ready, false);
+	state->virtual = NULL;
+	if (virtual) {
+		if (state->registered)
+			input_unregister_device(virtual);
+		else
+			input_free_device(virtual);
+	}
+	put_device(&state->source->dev);
+	flash_free_state(state);
+}
+
 static void flash_gfn_disconnect(struct input_handle *handle)
 {
 	struct flash_gfn_state *state =
 		container_of(handle, struct flash_gfn_state, handle);
 
-	if (state->grabbed) {
-		input_release_device(handle);
-		state->grabbed = false;
-	}
-	if (state->opened) {
-		input_close_device(handle);
-		state->opened = false;
-	}
-	input_unregister_handle(handle);
-	if (state->virtual) {
-		input_unregister_device(state->virtual);
-		state->virtual = NULL;
-	}
-	flash_free_state(state);
+	atomic_set(&state->stopping, 1);
+	WRITE_ONCE(state->ready, false);
+	flash_detach_source(state);
+	queue_work(flash_gfn_wq, &state->cleanup_work);
 }
 
 static int flash_gfn_connect(struct input_handler *handler,
@@ -1011,7 +1090,6 @@ static int flash_gfn_connect(struct input_handler *handler,
 {
 	struct flash_gfn_state *state;
 	struct input_dev *virtual;
-	unsigned int code;
 	int error;
 
 	(void)id;
@@ -1024,6 +1102,12 @@ static int flash_gfn_connect(struct input_handler *handler,
 		return -ENOMEM;
 
 	state->source = source;
+	get_device(&source->dev);
+	atomic_set(&state->stopping, 0);
+	atomic_set(&state->detached, 0);
+	INIT_WORK(&state->register_work, flash_gfn_register_work);
+	INIT_WORK(&state->cleanup_work, flash_gfn_cleanup_work);
+
 	state->family = flash_detect_family(source);
 	strscpy(state->family_name, flash_gfn_family_name(state->family),
 		sizeof(state->family_name));
@@ -1047,7 +1131,7 @@ static int flash_gfn_connect(struct input_handler *handler,
 	virtual = input_allocate_device();
 	if (!virtual) {
 		error = -ENOMEM;
-		goto err_free_state;
+		goto err_put_source;
 	}
 
 	virtual->name = FLASH_GFN_NAME;
@@ -1061,24 +1145,15 @@ static int flash_gfn_connect(struct input_handler *handler,
 	input_set_drvdata(virtual, state);
 	flash_setup_virtual_capabilities(virtual);
 
-	/*
-	 * Publish the pointer before input_register_device() creates sysfs
-	 * attributes. The profile daemon can observe the device immediately
-	 * after registration and must never see a NULL virtual-device pointer.
-	 */
+	/* Publish the pointer before the deferred registration exposes sysfs. */
 	state->virtual = virtual;
-	error = input_register_device(virtual);
-	if (error) {
-		state->virtual = NULL;
-		goto err_free_virtual;
-	}
 	state->handle.dev = source;
 	state->handle.handler = handler;
 	state->handle.name = "flash-gfn-input";
 
 	error = input_register_handle(&state->handle);
 	if (error)
-		goto err_unregister_virtual;
+		goto err_free_virtual;
 
 	/*
 	 * Grab before opening the physical device. This prevents a second
@@ -1096,7 +1171,14 @@ static int flash_gfn_connect(struct input_handler *handler,
 		goto err_release_grab;
 	state->opened = true;
 
-	flash_prime_virtual_state(state);
+	/*
+	 * input_register_device() must run after connect() releases input_mutex.
+	 * The ordered workqueue also serializes this with disconnect cleanup.
+	 */
+	if (WARN_ON_ONCE(!queue_work(flash_gfn_wq, &state->register_work))) {
+		error = -EBUSY;
+		goto err_close;
+	}
 
 	pr_info("flash_gfn_input: %s (%04x:%04x) -> %s profile=%s id=%016llx\n",
 		source->name ? source->name : "unnamed gamepad",
@@ -1104,18 +1186,23 @@ static int flash_gfn_connect(struct input_handler *handler,
 		state->family_name, (unsigned long long)state->profile_id);
 	return 0;
 
+err_close:
+	if (state->opened) {
+		input_close_device(&state->handle);
+		state->opened = false;
+	}
 err_release_grab:
-	input_release_device(&state->handle);
-	state->grabbed = false;
+	if (state->grabbed) {
+		input_release_device(&state->handle);
+		state->grabbed = false;
+	}
 err_unregister_handle:
 	input_unregister_handle(&state->handle);
-err_unregister_virtual:
-	input_unregister_device(virtual);
-	state->virtual = NULL;
-	goto err_free_state;
 err_free_virtual:
 	input_free_device(virtual);
-err_free_state:
+	state->virtual = NULL;
+err_put_source:
+	put_device(&source->dev);
 	kfree(state);
 	return error;
 }
@@ -1158,9 +1245,18 @@ static int __init flash_gfn_init(void)
 {
 	int error;
 
+	flash_gfn_wq = alloc_ordered_workqueue("flash-gfn-input",
+					      WQ_MEM_RECLAIM);
+	if (!flash_gfn_wq)
+		return -ENOMEM;
+
 	error = input_register_handler(&flash_gfn_handler);
-	if (error)
+	if (error) {
+		flush_workqueue(flash_gfn_wq);
+		destroy_workqueue(flash_gfn_wq);
+		flash_gfn_wq = NULL;
 		return error;
+	}
 
 	pr_info("flash_gfn_input: loaded v%s; kernel-side Xbox/PlayStation profile mapper active\n",
 		FLASH_GFN_VERSION);
@@ -1170,6 +1266,9 @@ static int __init flash_gfn_init(void)
 static void __exit flash_gfn_exit(void)
 {
 	input_unregister_handler(&flash_gfn_handler);
+	flush_workqueue(flash_gfn_wq);
+	destroy_workqueue(flash_gfn_wq);
+	flash_gfn_wq = NULL;
 	pr_info("flash_gfn_input: unloaded\n");
 }
 
