@@ -5,6 +5,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = ROOT / "android" / "win10-launcher"
 MANIFEST = APP / "app" / "src" / "main" / "AndroidManifest.xml"
 JAVA = APP / "app" / "src" / "main" / "java" / "com" / "flashhez777" / "win10launcher" / "MainActivity.java"
+CATALOG = APP / "app" / "src" / "main" / "java" / "com" / "flashhez777" / "win10launcher" / "LauncherCatalog.java"
+ROOT_PROFILE = APP / "app" / "src" / "main" / "java" / "com" / "flashhez777" / "win10launcher" / "RootPerformanceProfile.java"
+UNIT_TEST = APP / "app" / "src" / "test" / "java" / "com" / "flashhez777" / "win10launcher" / "LauncherCatalogTest.java"
 BUILD = APP / "app" / "build.gradle"
 WORKFLOW = ROOT / ".github" / "workflows" / "build-win10-android-launcher.yml"
 
@@ -14,6 +17,9 @@ class Win10AndroidLauncherTests(unittest.TestCase):
     def setUpClass(cls):
         cls.manifest = MANIFEST.read_text(encoding="utf-8") if MANIFEST.exists() else ""
         cls.java = JAVA.read_text(encoding="utf-8") if JAVA.exists() else ""
+        cls.catalog = CATALOG.read_text(encoding="utf-8") if CATALOG.exists() else ""
+        cls.root_profile = ROOT_PROFILE.read_text(encoding="utf-8") if ROOT_PROFILE.exists() else ""
+        cls.unit_test = UNIT_TEST.read_text(encoding="utf-8") if UNIT_TEST.exists() else ""
         cls.build = BUILD.read_text(encoding="utf-8") if BUILD.exists() else ""
         cls.workflow = WORKFLOW.read_text(encoding="utf-8") if WORKFLOW.exists() else ""
 
@@ -75,6 +81,33 @@ class Win10AndroidLauncherTests(unittest.TestCase):
         self.assertIn('REQUEST_WALLPAPER_READ_PERMISSION', self.java)
         self.assertIn('ORIGINAL_WALLPAPER_BACKUP_SKIPPED_PERMISSION', self.java)
         self.assertIn('WALLPAPER_READ_PERMISSION_DENIED_BACKUP_WILL_BE_SKIPPED', self.java)
+
+
+    def test_launcher_is_reworked_into_start_apps_games_performance_and_settings_pages(self):
+        for token in ("PAGE_HOME", "PAGE_APPS", "PAGE_GAMES", "PAGE_PERFORMANCE", "PAGE_SETTINGS", "GAMING HUB", "ALL APPS"):
+            self.assertIn(token, self.java)
+
+    def test_game_catalog_supports_android_game_category_manual_pins_search_and_recents(self):
+        for token in ("filter", "gamesOnly", "togglePackage", "recent", "CATEGORY_GAME"):
+            self.assertIn(token, self.catalog + self.java)
+        self.assertIn("LauncherCatalogTest", self.unit_test)
+
+    def test_game_focus_mode_restores_the_original_dnd_filter(self):
+        self.assertIn("ACCESS_NOTIFICATION_POLICY", self.manifest)
+        for token in ("isNotificationPolicyAccessGranted", "INTERRUPTION_FILTER_PRIORITY", "restoreGamingSession"):
+            self.assertIn(token, self.java)
+
+    def test_root_gaming_profile_is_opt_in_and_restores_original_settings(self):
+        for token in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale", "background_process_limit"):
+            self.assertIn(token, self.root_profile)
+        self.assertIn("restore", self.root_profile.lower())
+        self.assertIn("su", self.root_profile)
+
+    def test_launcher_does_not_claim_fake_fps_boost_or_kill_background_apps(self):
+        forbidden = ("killBackgroundProcesses", "force-stop", "cpufreq", "set_max_freq", "thermal-engine")
+        combined = self.java + self.catalog + self.root_profile
+        for token in forbidden:
+            self.assertNotIn(token, combined)
 
     def test_build_workflow_publishes_apk_and_sha256_for_host_installers(self):
         self.assertIn('FLASH-Windows10-AndroidLauncher.apk', self.workflow)
