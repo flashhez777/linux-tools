@@ -52,7 +52,7 @@ Options:
   --motion full|balanced|reduced
   --wallpaper oled|keep
 
-OLED: pitch-black (#000000) application and terminal canvases, graphite elevated
+OLED: pure black (#000000) application and terminal canvases, graphite elevated
 surfaces, reduced visual noise and readable high-contrast text.
 Kali: retain Kali theme/icon identity, panel layout, menus, app categories, tools
 and existing shortcuts. Arch: restrained blue/cyan focus accents and minimal UI.
@@ -145,12 +145,21 @@ target_files() {
     '.local/share/gtksourceview-4/styles/flash-arch-kali-mint-oled.xml' \
     '.local/share/gtksourceview-5/styles/flash-arch-kali-mint-oled.xml' \
     '.local/share/backgrounds/flash-arch-kali-mint-oled.svg' \
-    '.local/share/color-schemes/FLASH-Arch-Kali-Mint-OLED.colors'
+    '.local/share/color-schemes/FLASH-Arch-Kali-Mint-OLED.colors' \
+    '.local/lib/flash-arch-kali-mint/apps/flash_dwm.py' \
+    '.local/bin/flash-dwm' \
+    '.local/share/applications/flash-dwm.desktop'
 }
 
 valid_relative_path() {
   local path="$1"
   [[ -n "$path" && "$path" != /* && "$path" != .. && "$path" != ../* && "$path" != */../* && "$path" != */.. ]]
+}
+
+ensure_compatible_backup_state() {
+  if [[ -f "$FILE_MANIFEST" && ! -f "$OLED_MARKER_FILE" ]]; then
+    fail "A legacy FLASH appearance backup is present. Run install-flash-oled-kali.sh so the previous shell can be restored safely before this profile is applied."
+  fi
 }
 
 backup_files() {
@@ -173,7 +182,7 @@ backup_files() {
       printf 'absent\t%s\n' "$relative" >> "$FILE_MANIFEST"
     fi
   done < <(target_files)
-  printf 'FLASH_ARCH_KALI_MINT_OLED_V1\\n' > "$OLED_MARKER_FILE"
+  printf '%s\n' "FLASH_ARCH_KALI_MINT_OLED_V1" > "$OLED_MARKER_FILE"
   info "Original appearance snapshot created: $BACKUP_DIR"
 }
 
@@ -182,17 +191,17 @@ extend_file_backup_manifest() {
   [[ -f "$FILE_MANIFEST" ]] || return 0
   install -d -m 0700 "$BACKUP_DIR"
   while IFS= read -r relative; do
-    grep -Fqx "present\\t$relative" "$FILE_MANIFEST" ||
-      grep -Fqx "absent\\t$relative" "$FILE_MANIFEST" && continue
+    grep -Fqx -- "present"$'\t'"$relative" "$FILE_MANIFEST" ||
+      grep -Fqx -- "absent"$'\t'"$relative" "$FILE_MANIFEST" && continue
     target="$HOME/$relative"
     backup="$BACKUP_DIR/$relative"
     [[ ! -L "$target" ]] || { warn "Skipping new symlink backup target: $target"; continue; }
     if [[ -e "$target" ]]; then
       install -d -m 0700 "$(dirname "$backup")"
       cp -a -- "$target" "$backup"
-      printf 'present\\t%s\\n' "$relative" >> "$FILE_MANIFEST"
+      printf 'present\t%s\n' "$relative" >> "$FILE_MANIFEST"
     else
-      printf 'absent\\t%s\\n' "$relative" >> "$FILE_MANIFEST"
+      printf 'absent\t%s\n' "$relative" >> "$FILE_MANIFEST"
     fi
   done < <(target_files)
 }
@@ -407,22 +416,23 @@ write_kali_terminal() {
   write_ini_value "$file" Configuration ColorBackground '#000000'
   write_ini_value "$file" Configuration ColorBold '#FFFFFF'
   write_ini_value "$file" Configuration ColorBoldUseDefault FALSE
-  write_ini_value "$file" Configuration ColorCursor '#87CF3E'
+  write_ini_value "$file" Configuration ColorCursor '#38BDF8'
   write_ini_value "$file" Configuration ColorCursorForeground '#000000'
-  write_ini_value "$file" Configuration ColorSelection '#1B435B'
+  write_ini_value "$file" Configuration ColorSelection '#12364A'
   write_ini_value "$file" Configuration ColorSelectionUseDefault FALSE
   write_ini_value "$file" Configuration ColorPalette '#000000;#F07178;#87CF3E;#E5C07B;#1793D1;#C792EA;#38BDF8;#D8DEE9;#526579;#FF7A84;#9BE564;#F2D18B;#45A9E0;#D7A7F2;#65D8F2;#FFFFFF'
   write_ini_value "$file" Configuration FontName "$MONO_FONT 10"
   write_ini_value "$file" Configuration MiscUseSystemFont FALSE
   write_ini_value "$file" Configuration MiscDefaultGeometry 110x32
   write_ini_value "$file" Configuration MiscAlwaysShowTabs TRUE
+  write_ini_value "$file" Configuration MiscMenubarDefault 'TRUE'
   write_ini_value "$file" Configuration MiscTabPosition GTK_POS_TOP
   write_ini_value "$file" Configuration MiscCursorBlinks FALSE
   write_ini_value "$file" Configuration MiscCursorShape TERMINAL_CURSOR_SHAPE_IBEAM
   write_ini_value "$file" Configuration MiscMouseAutohide TRUE
   write_ini_value "$file" Configuration ScrollingLines 10000
   write_ini_value "$file" Configuration ScrollingUnlimited FALSE
-  write_ini_value "$file" Configuration TitleInitial 'Kali Terminal'
+  write_ini_value "$file" Configuration TitleInitial 'Kali Linux Terminal'
 }
 
 write_arch_kali_mint_mousepad() {
@@ -564,8 +574,90 @@ apply_gsettings_desktop() {
   fi
 }
 
+desktop_exec_escape() {
+  python3 -c 'import sys; value=sys.argv[1]; value=value.replace("\\", "\\\\").replace(chr(34), "\\"+chr(34)).replace(chr(96), "\\"+chr(96)).replace(chr(36), "\\"+chr(36)); print(chr(34)+value+chr(34))' "$1"
+}
+
+write_managed_desktop_entry() {
+  local path="$1" body="$2" staged
+  [[ ! -L "$path" ]] || fail "Refusing to replace symbolic-link desktop entry: $path"
+  if [[ -e "$path" ]] && ! grep -Fqx '# FLASH_ARCH_KALI_MINT_XFWM_DESKTOP_V1' "$path"; then
+    fail "Refusing to replace an unowned desktop entry: $path"
+  fi
+  install -d -m 0755 "$(dirname "$path")"
+  staged="$path.flash-new.$$"
+  [[ ! -e "$staged" && ! -L "$staged" ]] || fail "Desktop-entry staging path already exists: $staged"
+  printf '%s\n' "$body" > "$staged"
+  chmod 0644 "$staged"
+  mv -f -- "$staged" "$path"
+}
+
+install_kali_xfwm_control_panel() {
+  local source="$FLASH_DWM_SOURCE"
+  local app="$HOME/.local/lib/flash-arch-kali-mint/apps/flash_dwm.py"
+  local launcher="$HOME/.local/bin/flash-dwm"
+  local desktop="$HOME/.local/share/applications/flash-dwm.desktop"
+  local staged exec_command desktop_body
+  [[ -n "$source" ]] || source="$app"
+
+  [[ -s "$source" ]] || {
+    warn "Xfwm4 control-panel source is unavailable; the optional flash-dwm application was not installed."
+    return 0
+  }
+  grep -Fqx '# FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1' "$source" ||
+    fail "Xfwm4 control-panel source failed its identity check."
+
+  [[ ! -L "$app" ]] || fail "Refusing to replace symbolic-link Xfwm4 application source: $app"
+  if [[ "$source" != "$app" ]]; then
+    if [[ -e "$app" ]] && ! grep -Fqx '# FLASH_ARCH_KALI_MINT_XFWM_CONTROL_V1' "$app"; then
+      fail "Refusing to replace an unowned Xfwm4 application source: $app"
+    fi
+    install -d -m 0755 "$(dirname "$app")"
+    staged="$app.flash-new.$$"
+    install -m 0644 "$source" "$staged"
+    mv -f -- "$staged" "$app"
+  fi
+
+  [[ ! -L "$launcher" ]] || fail "Refusing to replace symbolic-link flash-dwm launcher."
+  if [[ -e "$launcher" ]] && ! grep -Fqx '# FLASH_ARCH_KALI_MINT_XFWM_LAUNCHER_V1' "$launcher"; then
+    fail "Refusing to replace an unowned flash-dwm launcher: $launcher"
+  fi
+  install -d -m 0755 "$(dirname "$launcher")"
+  staged="$launcher.flash-new.$$"
+  cat > "$staged" <<'LAUNCHER'
+#!/usr/bin/env bash
+# FLASH_ARCH_KALI_MINT_XFWM_LAUNCHER_V1
+set -Eeuo pipefail
+app="$HOME/.local/lib/flash-arch-kali-mint/apps/flash_dwm.py"
+[[ -s "$app" ]] || { printf '[FLASH][ERROR] Xfwm4 control-panel source is missing: %s\n' "$app" >&2; exit 1; }
+exec python3 "$app" "$@"
+LAUNCHER
+  chmod 0755 "$staged"
+  mv -f -- "$staged" "$launcher"
+
+  exec_command="$(desktop_exec_escape "$launcher")"
+  desktop_body="$(cat <<EOF
+[Desktop Entry]
+# FLASH_ARCH_KALI_MINT_XFWM_DESKTOP_V1
+Type=Application
+Version=1.0
+Name=Xfwm4 Compositor Tuning
+Comment=Tune the native Kali Xfwm4 compositor and window behavior.
+Exec=$exec_command
+Icon=preferences-desktop-display
+Terminal=false
+Categories=Settings;DesktopSettings;
+StartupNotify=true
+EOF
+)"
+  write_managed_desktop_entry "$desktop" "$desktop_body"
+  info "Installed the native Kali Xfwm4 Compositor Tuning application and launcher."
+}
+
 apply_arch_kali_mint_desktop() {
   local property
+  # Xfce native panel and Kali menu layout are preserved; no panel replacement or reordering.
+  install_kali_xfwm_control_panel
   command -v xfconf-query >/dev/null 2>&1 || { warn "Xfconf unavailable; GTK and application styling was still applied."; return 0; }
   set_xfconf xsettings /Net/ThemeName string "$GTK_THEME"
   set_xfconf xsettings /Net/IconThemeName string "$ICON_THEME"
@@ -573,7 +665,7 @@ apply_arch_kali_mint_desktop() {
   set_xfconf xsettings /Gtk/MonospaceFontName string "$MONO_FONT 10"
   set_xfconf xsettings /Net/CursorThemeName string "$CURSOR_THEME"
   set_xfconf xsettings /Net/CursorThemeSize int 24
-  # Native Xfwm4 tuning; do not rebuild or replace Kali's panel/menu layout.
+  # Native Xfwm4 compositor settings; this does not launch a second compositor.
   set_xfconf xfwm4 /general/theme string "$WM_THEME"
   set_xfconf xfwm4 /general/use_compositing bool true
   set_xfconf xfwm4 /general/vblank_mode string auto
@@ -593,6 +685,7 @@ apply_arch_kali_mint_desktop() {
     done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
   fi
 }
+
 
 restore_files() {
   local state relative target backup
@@ -646,44 +739,39 @@ restore_profile() {
 }
 
 apply_theme() {
+  ensure_compatible_backup_state
   backup_files
-  choose_visual_assets
+  choose_arch_kali_mint_assets
   info "Desktop: $DESKTOP | GTK: $GTK_THEME | icons: $ICON_THEME | cursor: $CURSOR_THEME"
   write_gtk_profile
-  write_terminal_profile
-  write_mousepad_profile
-  write_kde_color_scheme
+
   if [[ "$WALLPAPER_MODE" == oled ]]; then
     write_oled_wallpaper
-    case "$DESKTOP" in
-      xfce)
-        local property
-        if command -v xfconf-query >/dev/null 2>&1; then
-          while IFS= read -r property; do
-            [[ "$property" == */last-image ]] || continue
-            set_xfconf xfce4-desktop "$property" string "$WALLPAPER_FILE"
-          done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
-        fi ;;
-      gnome|cinnamon|mate)
-        set_gsetting org.gnome.desktop.background picture-uri "file://$WALLPAPER_FILE" string
-        set_gsetting org.gnome.desktop.background picture-uri-dark "file://$WALLPAPER_FILE" string
-        set_gsetting org.cinnamon.desktop.background picture-uri "file://$WALLPAPER_FILE" string ;;
-      plasma)
-        if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
-          plasma-apply-wallpaperimage "$WALLPAPER_FILE" >/dev/null 2>&1 || warn "Plasma wallpaper application failed."
-        fi ;;
-    esac
   fi
+
   case "$DESKTOP" in
-    xfce) apply_xfce_desktop ;;
-    gnome|cinnamon|mate) apply_gsettings_desktop ;;
-    plasma) apply_gsettings_desktop ;;
+    xfce)
+      write_kali_terminal
+      write_arch_kali_mint_mousepad
+      apply_arch_kali_mint_desktop
+      ;;
+    gnome|cinnamon|mate)
+      apply_gsettings_desktop
+      ;;
+    plasma)
+      write_kde_color_scheme
+      if [[ "$WALLPAPER_MODE" == oled ]] && command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+        plasma-apply-wallpaperimage "$WALLPAPER_FILE" >/dev/null 2>&1 || warn "Plasma wallpaper application failed."
+      fi
+      ;;
   esac
-  info "FLASH Kali OLED applied: black canvases, Kali-blue identity, Arch-cyan focus and Mint-green state accents."
+
+  info "FLASH Kali OLED applied: pure-black canvases, Kali-blue identity, Arch-cyan focus and Mint-green state accents."
   info "Kali panels, app menus, tools, icons and existing layout were preserved."
   info "Wallpaper: $WALLPAPER_MODE; motion: $MOTION_PROFILE."
   info "Restart Terminal and Mousepad; log out and back in for a complete desktop refresh."
 }
+
 
 install_self() {
   local source="$1"
