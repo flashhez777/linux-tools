@@ -18,7 +18,8 @@ class Windows10TerminalMousepadDwmTests(unittest.TestCase):
         start = PROFILE.index("    start)")
         end = PROFILE.index("    ;;\n", start)
         artwork = PROFILE[start:end]
-        self.assertIn('fill="#FFFFFF"', artwork)
+        self.assertIn('fill="#1F1F1F"', artwork)
+        self.assertNotIn('fill="#FFFFFF"', artwork)
         self.assertNotIn('fill="#0078D7"', artwork)
         self.assertRegex(artwork, r"M4 13[L ]+28 9")
         self.assertRegex(artwork, r"M34 8[L ]+60 4")
