@@ -241,10 +241,10 @@ class ControllerMappingRegressionTests(unittest.TestCase):
             "Legacy Gamepad",
             {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 2, 5]},
             {
-                0: self.AbsInfo(128, 0, 255),
-                1: self.AbsInfo(128, 0, 255),
-                2: self.AbsInfo(128, 0, 255),
-                5: self.AbsInfo(128, 0, 255),
+                0: self.AbsInfo(32767, -32768, 32767),
+                1: self.AbsInfo(-32768, -32768, 32767),
+                2: self.AbsInfo(32767, -32768, 32767),
+                5: self.AbsInfo(-32768, -32768, 32767),
             },
         )
         mapping = bridge.ControllerMapping(device)
@@ -304,10 +304,10 @@ class ControllerMappingRegressionTests(unittest.TestCase):
             "Legacy Gamepad",
             {bridge.EV_KEY: [0x130, 0x131], bridge.EV_ABS: [0, 1, 2, 5, 9, 10]},
             {
-                0: self.AbsInfo(128, 0, 255),
-                1: self.AbsInfo(128, 0, 255),
-                2: self.AbsInfo(128, 0, 255),
-                5: self.AbsInfo(128, 0, 255),
+                0: self.AbsInfo(32767, -32768, 32767),
+                1: self.AbsInfo(-32768, -32768, 32767),
+                2: self.AbsInfo(32767, -32768, 32767),
+                5: self.AbsInfo(-32768, -32768, 32767),
                 9: self.AbsInfo(0, 0, 255),
                 10: self.AbsInfo(0, 0, 255),
             },
