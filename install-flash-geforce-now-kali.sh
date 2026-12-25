@@ -55,11 +55,13 @@ Options:
 
 The installer creates a desktop shortcut, installs one unified controller service
 that creates real kernel HID devices through UHID by default, and installs NVIDIA's native Flatpak
-only when its published Freedesktop runtime is still supported. If the native app is present,
+using the exact Freedesktop runtime declared by NVIDIA's published manifest. A runtime
+past its upstream EOL date is still attempted when NVIDIA's app currently requires it,
+with a warning rather than a silent skip. If the native app is present,
 its own desktop-menu entry is routed through FLASH's reversible network tuning
 and direct native-client launch. Gamescope FSR/NIS is opt-in, not part of the
 default path. The original NVIDIA export is preserved; uninstall
-restores any prior user override. EOL runtimes are skipped.
+restores any prior user override. Native installation is verified after Flatpak reports success.
 The controller service exclusively grabs each supported physical gamepad and publishes one
 normalized virtual HID device to the OS and Chromium. It uses the kernel UHID transport,
 so matching kernel headers and a DKMS build are not required. Use --no-controller-bridge to skip it.
@@ -221,17 +223,16 @@ else
 fi
 if [ "$NO_NATIVE" -eq 0 ]; then
     log "Inspecting NVIDIA's published Flatpak runtime requirement before installing the native client."
-    if NATIVE_INSTALL_OUTPUT="$(python3 "$APP_FILE" --install-native 2>&1)"; then
-        printf '%s\n' "$NATIVE_INSTALL_OUTPUT"
-        if [[ "$NATIVE_INSTALL_OUTPUT" == *"Native NVIDIA Flatpak skipped:"* ]]; then
-            warn "NVIDIA's native client was not installed or updated because its declared runtime is end-of-life; the FLASH browser and unified controller HID service remain available."
-        else
-            log "NVIDIA's official GeForce NOW Flatpak installation completed."
-        fi
-    else
+    if ! NATIVE_INSTALL_OUTPUT="$(python3 "$APP_FILE" --install-native 2>&1)"; then
         printf '%s\n' "$NATIVE_INSTALL_OUTPUT" >&2
-        warn "NVIDIA's native Flatpak could not be installed; the FLASH browser remains available."
+        fail "NVIDIA's native GeForce NOW client was not installed. The installer stopped instead of reporting success; fix the Flatpak/network/runtime error above and rerun it."
     fi
+    printf '%s\n' "$NATIVE_INSTALL_OUTPUT"
+    if [[ "$NATIVE_INSTALL_OUTPUT" == *"Native NVIDIA Flatpak skipped:"* ]]; then
+        fail "NVIDIA's native client installer reported a skip. The default install requires the native client; use --no-native only when you intentionally want the FLASH browser without it."
+    fi
+    flatpak info --user "$APP_ID" >/dev/null 2>&1 || fail "NVIDIA's native GeForce NOW Flatpak is not installed for this user after the install command."
+    log "NVIDIA's official GeForce NOW Flatpak installation and read-back verification completed."
 else
     log "Skipped NVIDIA's Flatpak because --no-native was selected."
 fi

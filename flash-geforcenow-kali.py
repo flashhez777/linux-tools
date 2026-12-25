@@ -927,15 +927,18 @@ def install_official_client(as_of: date | None = None) -> str:
     runtime_branch = runtime_ref.rsplit("//", 1)[1]
     check_date = as_of or date.today()
     eol_date = freedesktop_runtime_eol_date(runtime_branch)
+    runtime_warning = ""
     if check_date >= eol_date:
-        skip_message = (
-            f"Native NVIDIA Flatpak skipped: NVIDIA's published app currently requires "
-            f"{runtime_ref}, which reached end of life on {eol_date.isoformat()}. "
-            "FLASH will not install or force an unsupported runtime. The dedicated "
-            "FLASH Chromium launcher remains available. Re-run the installer after "
-            "NVIDIA republishes GeForce NOW against a supported Freedesktop branch."
+        # NVIDIA's live Linux support instructions still reference 24.08. Do not
+        # silently skip the native client just because the runtime passed its
+        # upstream lifecycle date: install the exact runtime declared by the
+        # signed NVIDIA app metadata, and report the maintenance caveat clearly.
+        runtime_warning = (
+            f"WARNING: NVIDIA's manifest-declared Freedesktop {runtime_branch} "
+            f"runtime reached end of life on {eol_date.isoformat()}, but NVIDIA's "
+            "current GeForce NOW manifest still requires this exact runtime. "
+            "FLASH is attempting the declared dependency instead of skipping the app."
         )
-        return skip_message + "\n" + configure_native_menu_integration()
 
     runtime_command = [
         "flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update",
@@ -950,10 +953,25 @@ def install_official_client(as_of: date | None = None) -> str:
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
             raise RuntimeError(f"Command failed ({' '.join(command)}): {detail or 'unknown Flatpak error'}")
+
+    # A successful Flatpak command is not sufficient proof that the client and
+    # its declared runtime are registered in the user's installation.
+    for ref in (runtime_ref, APP_ID):
+        verify_command = ["flatpak", "info", "--user", ref]
+        verify_result = run_command(verify_command, timeout=30)
+        if verify_result.returncode != 0:
+            detail = (verify_result.stderr or verify_result.stdout).strip()
+            raise RuntimeError(
+                f"Flatpak reported installation success, but verification failed for {ref}: "
+                f"{detail or 'the ref is not installed for this user'}"
+            )
+
     install_message = (
         f"Installed/updated NVIDIA's official GeForce NOW Flatpak and its "
         f"manifest-declared Freedesktop {runtime_branch} runtime for this user."
     )
+    if runtime_warning:
+        install_message += "\n" + runtime_warning
     return install_message + "\n" + configure_native_menu_integration()
 
 
