@@ -1,4 +1,0 @@
-# FLASH_GFN_CONTROLLER_BRIDGE_UDEV_V1
-# Give only FLASH's virtual gamepad to the active desktop seat. Do not add users
-# to the broad input group and do not widen access to physical input devices.
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="FLASH GeForce NOW Gamepad Bridge*", ENV{ID_INPUT}="1", ENV{ID_INPUT_JOYSTICK}="1", TAG+="uaccess"
