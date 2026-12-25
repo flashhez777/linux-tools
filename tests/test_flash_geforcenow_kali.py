@@ -292,8 +292,8 @@ class SafeTuningTests(unittest.TestCase):
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "com.nvidia.geforcenow installed", "stderr": ""})(),
         ]
-        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \\
-             patch.object(app, "run_command", side_effect=responses) as run, \\
+        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
+             patch.object(app, "run_command", side_effect=responses) as run, \
              patch.object(app, "run_command_stream", return_value=type("R", (), {"returncode": 0})()) as stream:
             message = app.install_official_client()
 
@@ -315,15 +315,15 @@ class SafeTuningTests(unittest.TestCase):
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
             type("R", (), {"returncode": 1, "stdout": "", "stderr": "application ref not installed"})(),
         ]
-        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \\
-             patch.object(app, "run_command", side_effect=responses), \\
+        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
+             patch.object(app, "run_command", side_effect=responses), \
              patch.object(app, "run_command_stream", return_value=type("R", (), {"returncode": 0})()):
             with self.assertRaisesRegex(RuntimeError, "verification failed for com.nvidia.geforcenow"):
                 app.install_official_client()
 
     def test_install_surfaces_flatpak_download_failure_without_suppressing_progress(self):
-        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \\
-             patch.object(app, "run_command", return_value=type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()), \\
+        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
+             patch.object(app, "run_command", return_value=type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()), \
              patch.object(app, "run_command_stream", side_effect=RuntimeError("Flatpak download failed")):
             with self.assertRaisesRegex(RuntimeError, "Flatpak download failed"):
                 app.install_official_client()
