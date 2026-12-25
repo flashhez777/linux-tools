@@ -298,7 +298,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
 
 
     def test_start_logo_is_original_windows_10_transparent_white_mark(self):
-        start = self.source.index('    start)\\n')
+        start = self.source.index('    start)')
         end = self.source.index('    ;;', start)
         artwork = self.source[start:end]
         self.assertIn('fill="#FFFFFF"', artwork)
