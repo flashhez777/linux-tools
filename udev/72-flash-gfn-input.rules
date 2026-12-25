@@ -1,0 +1,3 @@
+# FLASH_GFN_KERNEL_INPUT_UDEV_V1
+# Grant the active desktop seat access only to the FLASH virtual gamepad.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="FLASH GeForce NOW Kernel Gamepad", ENV{ID_INPUT}="1", ENV{ID_INPUT_JOYSTICK}="1", TAG+="uaccess"
