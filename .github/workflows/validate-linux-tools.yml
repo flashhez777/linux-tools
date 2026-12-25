@@ -132,6 +132,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_nvdriver_manager.py -v
       - name: Run OLED desktop regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
+      - name: Run Windows 10 appearance public/private download regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_windows10_appearance_downloads.py -v
       - name: Run Windows 10 native desktop shell regression tests
         run: python3 -m unittest discover -s tests -p test_windows10_desktop_shell.py -v
       - name: Run Windows 10 native desktop application and context-menu tests
