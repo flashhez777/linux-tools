@@ -4,7 +4,7 @@
 
 ## Install
 
-Run this from your normal Kali desktop account. Do not run it with `sudo`.
+Run this from your Kali desktop session. If your terminal starts as root through the FLASH root-default terminal, the installer detects `SUDO_UID` / `SUDO_USER` and re-runs as the originating desktop account so the shortcuts are created in the correct home directory. A direct root login with no identifiable desktop user is refused. You can also open a normal-user shell with `flash-root-terminal user-shell`.
 
 ```bash
 curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
