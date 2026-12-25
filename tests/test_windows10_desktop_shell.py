@@ -58,6 +58,7 @@ class Windows10DesktopShellTests(unittest.TestCase):
             'xfce4-panel --quit',
         ):
             self.assertIn(value, tint2_function)
+        self.assertIn("stop_windows10_tint2_taskbar", self.source)
         self.assertIn("save_xfconf_backup", self.source)
         self.assertIn("stop_windows10_tint2_taskbar", self.source)
 
