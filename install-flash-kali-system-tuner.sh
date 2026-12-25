@@ -715,20 +715,22 @@ uninstall_app() {
     elif [[ -x "$OLED_THEME_COMMAND_PATH" ]]; then
         "$OLED_THEME_COMMAND_PATH" restore || warn "Some FLASH OLED appearance settings could not be restored."
     fi
-    if [[ -x "$DISPLAY_DPI_COMMAND_PATH" ]]; then
+    if [[ -x "$DISPLAY_DPI_COMMAND_PATH" && ! -L "$DISPLAY_DPI_COMMAND_PATH" ]] &&
+       grep -Fqx "$DISPLAY_DPI_COMMAND_MARKER" "$DISPLAY_DPI_COMMAND_PATH"; then
         "$DISPLAY_DPI_COMMAND_PATH" restore || warn "Some FLASH display DPI settings could not be restored."
-    elif [[ -f "$DPI_MODULE_PATH" ]] && grep -Fq 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$DPI_MODULE_PATH"; then
+    elif [[ -f "$DPI_MODULE_PATH" && ! -L "$DPI_MODULE_PATH" ]] &&
+         grep -Fq 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$DPI_MODULE_PATH"; then
         python3 "$DPI_MODULE_PATH" restore || warn "Some FLASH display DPI settings could not be restored."
     fi
-    if [[ -f "$DPI_MODULE_PATH" ]] && grep -Fq 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$DPI_MODULE_PATH"; then
+    if [[ -f "$DPI_MODULE_PATH" && ! -L "$DPI_MODULE_PATH" ]] && grep -Fq 'INSTALL_ID = "FLASH_KALI_DISPLAY_DPI_V1"' "$DPI_MODULE_PATH"; then
         rm -f -- "$DPI_MODULE_PATH"
     elif [[ -e "$DPI_MODULE_PATH" || -L "$DPI_MODULE_PATH" ]]; then
-        warn "Unrecognized display DPI controller was preserved: $DPI_MODULE_PATH"
+        warn "Unrecognized or symlinked display DPI controller was preserved: $DPI_MODULE_PATH"
     fi
-    if [[ -f "$DISPLAY_DPI_COMMAND_PATH" ]] && grep -Fqx "$DISPLAY_DPI_COMMAND_MARKER" "$DISPLAY_DPI_COMMAND_PATH"; then
+    if [[ -f "$DISPLAY_DPI_COMMAND_PATH" && ! -L "$DISPLAY_DPI_COMMAND_PATH" ]] && grep -Fqx "$DISPLAY_DPI_COMMAND_MARKER" "$DISPLAY_DPI_COMMAND_PATH"; then
         rm -f -- "$DISPLAY_DPI_COMMAND_PATH"
     elif [[ -e "$DISPLAY_DPI_COMMAND_PATH" || -L "$DISPLAY_DPI_COMMAND_PATH" ]]; then
-        warn "Unrecognized display DPI command was preserved: $DISPLAY_DPI_COMMAND_PATH"
+        warn "Unrecognized or symlinked display DPI command was preserved: $DISPLAY_DPI_COMMAND_PATH"
     fi
     if [[ -x "$COMMAND_PATH" ]]; then
         "$COMMAND_PATH" restore --hardware || fail "Could not restore the native hardware profile; keeping the FLASH CLI installed."
@@ -750,7 +752,6 @@ uninstall_app() {
     rm -f -- \
         "$APP_DIR/flash-kali-system-tuner.py" \
         "$APP_DIR/flash-kali-desktop-tuner.py" \
-        "$DPI_MODULE_PATH.new" \
         "$APP_DIR/flash-oled-dark-mode-kali.sh" \
         "$APP_DIR/flash-kali-animated-wallpaper.sh" \
         "$APP_DIR/lowpaper" \
@@ -758,7 +759,6 @@ uninstall_app() {
         "$APP_DIR/flash-performance-tuner.py" \
         "$DESKTOP_COMMAND_PATH" \
         "$DESKTOP_COMMAND_PATH.new" \
-        "$DISPLAY_DPI_COMMAND_PATH.new" \
         "$OLED_THEME_COMMAND_PATH" \
         "$OLED_THEME_COMMAND_PATH.new" \
         "$APP_DIR/flash-performance-tuner-install.sh" \
