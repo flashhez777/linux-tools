@@ -9,6 +9,7 @@ if printenv XDG_DATA_HOME >/dev/null 2>&1; then DATA_HOME="$(printenv XDG_DATA_H
 APP_DIR="$DATA_HOME/flash-geforce-now-kali"
 APP_FILE="$APP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_FILE="$APP_DIR/install-flash-geforce-now-controller-bridge.sh"
+NATIVE_INTEGRATION_FILE="$APP_DIR/flash_gfn_native_integration.py"
 BRIDGE_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller-bridge.service"
 BRIDGE_SYSTEM_INSTALL_DIR="/usr/local/lib/flash-geforce-now-kali"
 BIN_DIR="$HOME/.local/bin"
@@ -47,7 +48,10 @@ Options:
 
 The installer creates a desktop shortcut, installs the controller bridge and
 its dependencies by default, and installs NVIDIA's native Flatpak only when its
-published Freedesktop runtime is still supported. EOL runtimes are skipped.
+published Freedesktop runtime is still supported. If the native app is present,
+its own desktop-menu entry is routed through FLASH's reversible network tuning
+and Gamescope FSR pipeline. The original NVIDIA export is preserved; uninstall
+restores any prior user override. EOL runtimes are skipped.
 The bridge runs as a narrowly scoped system service and exclusively grabs
 joystick-class controllers while active. Use --no-controller-bridge to skip it.
 The installer does not spoof location, rewrite DNS, or change routes.
@@ -80,10 +84,15 @@ for cmd in curl install mktemp; do command -v "$cmd" >/dev/null 2>&1 || fail "$c
 if [ "$UNINSTALL" -eq 1 ]; then
     [ ! -L "$APP_DIR" ] || fail "Application directory is a symbolic link; refusing removal."
     [ ! -L "$BIN_FILE" ] || fail "Launcher is a symbolic link; refusing removal."
+    [ ! -L "$NATIVE_INTEGRATION_FILE" ] || fail "Native integration helper is a symbolic link; refusing removal."
     [ ! -L "$MENU_FILE" ] || fail "Application entry is a symbolic link; refusing removal."
     [ ! -L "$DESKTOP_FILE" ] || fail "Desktop shortcut is a symbolic link; refusing removal."
     if [ -f "$MENU_FILE" ] && grep -Fq 'X-FLASH-GFN-Managed=true' "$MENU_FILE"; then rm -f -- "$MENU_FILE"; fi
     if [ -f "$DESKTOP_FILE" ] && grep -Fq 'X-FLASH-GFN-Managed=true' "$DESKTOP_FILE"; then rm -f -- "$DESKTOP_FILE"; fi
+    if [ -f "$NATIVE_INTEGRATION_FILE" ] && grep -Fq '# FLASH_GFN_NATIVE_INTEGRATION_V1' "$NATIVE_INTEGRATION_FILE"; then
+        log "Restoring the original NVIDIA GeForce NOW application-menu entry."
+        python3 "$NATIVE_INTEGRATION_FILE" --remove || warn "Could not fully restore the NVIDIA desktop entry; inspect it before removing FLASH files."
+    fi
     if [ -e "$BRIDGE_SERVICE_FILE" ] || [ -e "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]; then
         if [ -f "$BRIDGE_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_FILE"; then
             log "Removing the FLASH controller bridge service."
@@ -136,16 +145,21 @@ fi
 TEMP_DIR="$(mktemp -d)"
 DOWNLOADED="$TEMP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_DOWNLOADED="$TEMP_DIR/install-flash-geforce-now-controller-bridge.sh"
+NATIVE_INTEGRATION_DOWNLOADED="$TEMP_DIR/flash_gfn_native_integration.py"
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$RAW_BASE/flash-geforcenow-kali.py" -o "$DOWNLOADED"
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" -o "$BRIDGE_INSTALLER_DOWNLOADED"
+curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 "$RAW_BASE/flash_gfn_native_integration.py" -o "$NATIVE_INTEGRATION_DOWNLOADED"
 [ -s "$DOWNLOADED" ] || fail "Downloaded Python app is empty."
 [ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded optional controller bridge installer is empty."
+[ -s "$NATIVE_INTEGRATION_DOWNLOADED" ] || fail "Downloaded native GeForce NOW integration helper is empty."
 grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$DOWNLOADED" || fail "Application identity marker missing."
 grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Controller bridge installer identity marker missing."
-python3 -m py_compile "$DOWNLOADED" || fail "Python syntax validation failed."
+grep -Fq '# FLASH_GFN_NATIVE_INTEGRATION_V1' "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Native integration helper identity marker missing."
+python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED" || fail "Python syntax validation failed."
 bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Controller bridge installer syntax validation failed."
 install -d -m 0755 "$APP_DIR" "$BIN_DIR" "$APPS_DIR"
 install -m 0755 "$DOWNLOADED" "$APP_FILE"
+install -m 0644 "$NATIVE_INTEGRATION_DOWNLOADED" "$NATIVE_INTEGRATION_FILE"
 install -m 0755 "$BRIDGE_INSTALLER_DOWNLOADED" "$BRIDGE_INSTALLER_FILE"
 printf '#!/usr/bin/env bash\nexec /usr/bin/python3 "%s" "$@"\n' "$APP_FILE" > "$BIN_FILE"
 chmod 0755 "$BIN_FILE"
@@ -204,6 +218,16 @@ if [ "$NO_NATIVE" -eq 0 ]; then
     fi
 else
     log "Skipped NVIDIA's Flatpak because --no-native was selected."
+fi
+
+if [ "$NO_NATIVE" -eq 0 ] && command -v flatpak >/dev/null 2>&1 && flatpak info "$APP_ID" >/dev/null 2>&1; then
+    log "Integrating NVIDIA's own GeForce NOW menu entry with automatic FLASH network tuning and Gamescope FSR."
+    if NATIVE_MENU_OUTPUT="$(python3 "$NATIVE_INTEGRATION_FILE" --install --launcher "$BIN_FILE" 2>&1)"; then
+        printf '%s\n' "$NATIVE_MENU_OUTPUT"
+    else
+        printf '%s\n' "$NATIVE_MENU_OUTPUT" >&2
+        warn "The native GeForce NOW app-menu entry was left unchanged; inspect the reported integration error."
+    fi
 fi
 
 log "Installation complete. Start from the FLASH GeForce NOW desktop shortcut."
