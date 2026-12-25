@@ -1253,10 +1253,12 @@ apply_xfce_appearance() {
   # These are desktop application entries and a keyboard shortcut, not panel items.
   write_windows10_xfce_launchers
   apply_xfce_desktop_icons
-  apply_windows10_start_menu
   [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set light GTK theme $gtk_theme."
   [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set light icon theme $icon_theme."
   [[ -z "$cursor_theme" ]] || xfconf_set xsettings /Gtk/CursorThemeName "$cursor_theme" || warn "Could not set cursor theme $cursor_theme."
+  # Apply the Start icon only after the FLASH icon theme is selected, so GTK
+  # resolves start-here from the four-pane Windows 10 SVG artwork immediately.
+  apply_windows10_start_menu
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
   xfconf_set xfwm4 /general/double_click_action maximize string || warn "Could not set title-bar double-click maximize."
