@@ -60,6 +60,7 @@ jobs:
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags libdrm) flash-intel-kms-ctm.c -o /tmp/flash-intel-kms-ctm $(pkg-config --libs libdrm) -lm
           bash -n flash-intel-color.sh
           bash -n flash-oled-dark-mode-kali.sh
+          bash -n install-flash-windows10-xfce.sh
           bash -n flash-elliot-desktop-widgets.sh
           bash -n flash-kali-animated-wallpaper.sh third_party/lowpaper/lowpaper
           bash -n flash-oled-dark-mode-android.sh
