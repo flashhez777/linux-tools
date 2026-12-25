@@ -382,7 +382,7 @@ markers = {
     "flash_media_player.py": "FLASH_WINDOWS10_MEDIA_PLAYER_V1",
     "flash_photo_viewer.py": "FLASH_WINDOWS10_PHOTO_VIEWER_V1",
 }
-filename = url.rsplit("/", 1)[-1]
+filename = url.split("?", 1)[0].rsplit("/", 1)[-1]
 if filename in markers:
     target.write_text(
         "#!/usr/bin/env python3\\n# " + markers[filename] + "\\nprint('FLASH test stub')\\n",
@@ -457,6 +457,7 @@ else:
             env = os.environ.copy()
             env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
                         "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE",
+                        "GH_TOKEN": "test-token-with-contents-read",
                         "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", "")})
 
             installed = subprocess.run([ "bash", str(SCRIPT), "install", "--motion", "full"], env=env,
