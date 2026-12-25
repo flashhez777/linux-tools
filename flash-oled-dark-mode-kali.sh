@@ -10,7 +10,7 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
-WINDOWS10_THEME_VERSION=3
+WINDOWS10_THEME_VERSION=4
 WINDOWS10_RELEASE="22H2"
 WINDOWS10_DESKTOP_IDENTITY_MARKER="FLASH_WINDOWS10_DESKTOP_IDENTITY_V1"
 WINDOWS10_TASKBAR_SIZE=40
@@ -174,10 +174,13 @@ Desktop selection:
 
 Design language:
   Windows 10 icons: FLASH-authored Metro-style icons for apps, folders, devices, MIME types, actions and status; no Kali icon-theme inheritance.
-  Start logo: four white Windows panes on a solid Windows blue (#0078D7) tile; all existing Start-menu aliases are regenerated on every apply.
+  Start logo: original Windows 10 four-pane dark mark on a transparent light-taskbar surface; all Start-menu aliases are regenerated on every apply.
   Sounds: local Windows 10 Media WAVs mapped into the FLASH XDG sound theme; startup plays at login.
   Thunar: GTK activation/navigation sound hook is scoped to Thunar and requires a new Xfce login.
   Windows-style cursor: 24px.
+  Terminal: Windows Terminal-inspired tabs, I-beam caret, white console canvas, 100x30 geometry and bounded 10,000-line scrollback.
+  Mousepad: Notepad-style light editor, source color scheme, Cascadia Code/Consolas preference, status bar and four-column soft tabs.
+  DWM: full Xfwm4 compositor, VBlank, opacity, focus, shadow, snap and switcher controls via flash-dwm.
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
   Desktop icons: This PC, Recycle Bin and attached drives; the Linux Home/File System/Trash labels are hidden.
   Kali Undercover's desktop appearance toggle is hidden through a reversible per-user menu override.
@@ -648,7 +651,21 @@ gsettings_appearance_targets() {
     'org.mate.background|picture-options' \
     'org.mate.background|primary-color' \
     'org.mate.background|secondary-color' \
-    'org.mate.background|color-shading-type'
+    'org.mate.background|color-shading-type' \
+    'org.xfce.mousepad.preferences.view|font-name' \
+    'org.xfce.mousepad.preferences.view|use-default-monospace-font' \
+    'org.xfce.mousepad.preferences.view|auto-indent' \
+    'org.xfce.mousepad.preferences.view|insert-spaces' \
+    'org.xfce.mousepad.preferences.view|tab-width' \
+    'org.xfce.mousepad.preferences.view|word-wrap' \
+    'org.xfce.mousepad.preferences.view|match-braces' \
+    'org.xfce.mousepad.preferences.view|show-right-margin' \
+    'org.xfce.mousepad.preferences.view|right-margin-position' \
+    'org.xfce.mousepad.preferences.window|always-show-tabs' \
+    'org.xfce.mousepad.preferences.window|statusbar-visible' \
+    'org.xfce.mousepad.preferences.window|toolbar-visible' \
+    'org.xfce.mousepad.preferences.window|client-side-decorations' \
+    'org.xfce.mousepad.preferences.file|add-last-end-of-line'
 }
 
 gsettings_backup_path() {
@@ -688,7 +705,7 @@ choose_fonts() {
   for candidate in "Segoe UI" "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
     if font_available "$candidate"; then UI_FONT="$candidate"; break; fi
   done
-  for candidate in "JetBrains Mono" "Hack" "Fira Code" "Source Code Pro" "Cascadia Code" "DejaVu Sans Mono" "Liberation Mono"; do
+  for candidate in "Cascadia Code" "Consolas" "JetBrains Mono" "Hack" "Fira Code" "Source Code Pro" "DejaVu Sans Mono" "Liberation Mono"; do
     if font_available "$candidate"; then MONO_FONT="$candidate"; break; fi
   done
 }
@@ -720,6 +737,36 @@ xfconf_targets() {
     'xfwm4|/general/inactive_opacity' \
     'xfwm4|/general/frame_opacity' \
     'xfwm4|/general/shadow_opacity' \
+    'xfwm4|/general/vblank_mode' \
+    'xfwm4|/general/unredirect_overlays' \
+    'xfwm4|/general/mousewheel_rollup' \
+    'xfwm4|/general/click_to_focus' \
+    'xfwm4|/general/focus_new' \
+    'xfwm4|/general/focus_hint' \
+    'xfwm4|/general/prevent_focus_stealing' \
+    'xfwm4|/general/focus_delay' \
+    'xfwm4|/general/raise_on_focus' \
+    'xfwm4|/general/show_app_icon' \
+    'xfwm4|/general/full_width_title' \
+    'xfwm4|/general/cycle_draw_frame' \
+    'xfwm4|/general/cycle_hidden' \
+    'xfwm4|/general/cycle_minimized' \
+    'xfwm4|/general/cycle_preview' \
+    'xfwm4|/general/cycle_apps_only' \
+    'xfwm4|/general/cycle_workspaces' \
+    'xfwm4|/general/wrap_cycle' \
+    'xfwm4|/general/wrap_windows' \
+    'xfwm4|/general/wrap_workspaces' \
+    'xfwm4|/general/scroll_workspaces' \
+    'xfwm4|/general/snap_width' \
+    'xfwm4|/general/snap_resist' \
+    'xfwm4|/general/placement_mode' \
+    'xfwm4|/general/placement_ratio' \
+    'xfwm4|/general/double_click_time' \
+    'xfwm4|/general/double_click_distance' \
+    'xfwm4|/general/move_opacity' \
+    'xfwm4|/general/resize_opacity' \
+    'xfwm4|/general/popup_opacity' \
     'thunar|/last-view' \
     'thunar|/last-location-bar' \
     'thunar|/last-side-pane' \
@@ -739,6 +786,22 @@ xfconf_targets() {
     'xfce4-terminal|/color-cursor-use-default' \
     'xfce4-terminal|/font-name' \
     'xfce4-terminal|/font-use-system' \
+    'xfce4-terminal|/misc-always-show-tabs' \
+    'xfce4-terminal|/misc-menubar-default' \
+    'xfce4-terminal|/misc-toolbar-default' \
+    'xfce4-terminal|/misc-borders-default' \
+    'xfce4-terminal|/misc-tab-position' \
+    'xfce4-terminal|/misc-cursor-blinks' \
+    'xfce4-terminal|/misc-cursor-shape' \
+    'xfce4-terminal|/misc-mouse-autohide' \
+    'xfce4-terminal|/misc-confirm-close' \
+    'xfce4-terminal|/misc-default-geometry' \
+    'xfce4-terminal|/scrolling-lines' \
+    'xfce4-terminal|/scrolling-on-output' \
+    'xfce4-terminal|/scrolling-on-keystroke' \
+    'xfce4-terminal|/scrolling-unlimited' \
+    'xfce4-terminal|/title-mode' \
+    'xfce4-terminal|/title-initial' \
     'xfce4-panel|/panels/panel-1/position' \
     'xfce4-panel|/panels/panel-1/length' \
     'xfce4-panel|/panels/panel-1/size' \
@@ -977,7 +1040,9 @@ write_windows10_svg_icon() {
   local target="$1" kind="$2" artwork
   case "$kind" in
     start)
-      artwork='<rect x="3" y="3" width="58" height="58" rx="5" fill="#0078D7"/><g fill="#FFFFFF"><path d="M10 15 29 12v17H10z"/><path d="M34 11 54 8v21H34z"/><path d="M10 34h19v18l-19-3z"/><path d="M34 34h20v22l-20-3z"/></g>'
+      # Original Windows 10 taskbar mark: four white perspective panes on a
+      # transparent surface. The blue square is not part of the taskbar glyph.
+      artwork='<g fill="#1F1F1F"><path d="M4 13 28 9v20H4z"/><path d="M34 8 60 4v25H34z"/><path d="M4 35h24v20L4 51z"/><path d="M34 35h26v25l-26-5z"/></g>'
       ;;
     folder|folder-open)
       artwork='<path d="M4 13a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v27a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#F4B400"/><path d="M4 21h56v25a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#FFD65A"/><path d="M4 21h56" stroke="#E09A00" stroke-width="2"/>'
@@ -2547,6 +2612,38 @@ apply_xfce_appearance() {
   xfconf_set xfwm4 /general/inactive_opacity 96 int || warn "Could not set inactive-window opacity."
   xfconf_set xfwm4 /general/frame_opacity 100 int || warn "Could not set frame opacity."
   xfconf_set xfwm4 /general/shadow_opacity 55 int || warn "Could not set frame-shadow opacity."
+  # Extended Xfwm4 behavior and compositor tuning. VBlank mode supports
+  # auto/glx/xpresent/off; changing it takes effect after a later Xfwm4 restart.
+  xfconf_set xfwm4 /general/vblank_mode auto string || warn "Could not set Xfwm VBlank mode."
+  xfconf_set xfwm4 /general/unredirect_overlays true bool || warn "Could not set full-screen compositor unredirect behavior."
+  xfconf_set xfwm4 /general/mousewheel_rollup false bool || warn "Could not disable accidental titlebar roll-up."
+  xfconf_set xfwm4 /general/click_to_focus true bool || warn "Could not enable click-to-focus."
+  xfconf_set xfwm4 /general/focus_new true bool || warn "Could not focus newly created application windows."
+  xfconf_set xfwm4 /general/focus_hint true bool || warn "Could not enable focus hints."
+  xfconf_set xfwm4 /general/prevent_focus_stealing true bool || warn "Could not prevent background applications from stealing focus."
+  xfconf_set xfwm4 /general/focus_delay 250 int || warn "Could not set the Xfwm focus delay."
+  xfconf_set xfwm4 /general/raise_on_focus true bool || warn "Could not raise focused windows."
+  xfconf_set xfwm4 /general/show_app_icon true bool || warn "Could not show application icons in titlebars."
+  xfconf_set xfwm4 /general/full_width_title true bool || warn "Could not enable full-width titlebars."
+  xfconf_set xfwm4 /general/cycle_draw_frame true bool || warn "Could not enable window-switcher frame drawing."
+  xfconf_set xfwm4 /general/cycle_hidden false bool || warn "Could not include hidden windows in the switcher."
+  xfconf_set xfwm4 /general/cycle_minimized true bool || warn "Could not include minimized windows in the switcher."
+  xfconf_set xfwm4 /general/cycle_preview true bool || warn "Could not enable window-switcher previews."
+  xfconf_set xfwm4 /general/cycle_apps_only false bool || warn "Could not restrict the switcher to one application."
+  xfconf_set xfwm4 /general/cycle_workspaces false bool || warn "Could not cycle through other workspaces by default."
+  xfconf_set xfwm4 /general/wrap_cycle true bool || warn "Could not enable window-cycle wrapping."
+  xfconf_set xfwm4 /general/wrap_windows true bool || warn "Could not enable window wrapping."
+  xfconf_set xfwm4 /general/wrap_workspaces false bool || warn "Could not wrap across workspaces."
+  xfconf_set xfwm4 /general/scroll_workspaces false bool || warn "Could not disable accidental workspace changes while scrolling."
+  xfconf_set xfwm4 /general/snap_width 10 int || warn "Could not set window snap distance."
+  xfconf_set xfwm4 /general/snap_resist true bool || warn "Could not enable snap resistance."
+  xfconf_set xfwm4 /general/placement_mode center string || warn "Could not set centered window placement."
+  xfconf_set xfwm4 /general/placement_ratio 50 int || warn "Could not set the window placement ratio."
+  xfconf_set xfwm4 /general/double_click_time 250 int || warn "Could not set titlebar double-click timing."
+  xfconf_set xfwm4 /general/double_click_distance 5 int || warn "Could not set titlebar double-click distance."
+  xfconf_set xfwm4 /general/move_opacity 100 int || warn "Could not set window move opacity."
+  xfconf_set xfwm4 /general/resize_opacity 100 int || warn "Could not set window resize opacity."
+  xfconf_set xfwm4 /general/popup_opacity 100 int || warn "Could not set popup opacity."
 
   # Xfce Terminal 1.1+ stores settings in this Xfconf channel. Older versions
   # continue to read terminalrc, which is also managed below.
@@ -2559,6 +2656,22 @@ apply_xfce_appearance() {
   xfconf_set xfce4-terminal /color-cursor-use-default false bool || warn "Could not set Xfce Terminal cursor mode."
   xfconf_set xfce4-terminal /font-name "$MONO_FONT 10" || warn "Could not set Xfce Terminal font."
   xfconf_set xfce4-terminal /font-use-system false bool || warn "Could not set Xfce Terminal font mode."
+  xfconf_set xfce4-terminal /misc-always-show-tabs true bool || warn "Could not enable Windows Terminal-style tabs."
+  xfconf_set xfce4-terminal /misc-menubar-default false bool || warn "Could not hide the legacy terminal menubar."
+  xfconf_set xfce4-terminal /misc-toolbar-default false bool || warn "Could not hide the legacy terminal toolbar."
+  xfconf_set xfce4-terminal /misc-borders-default false bool || warn "Could not remove legacy terminal borders."
+  xfconf_set xfce4-terminal /misc-tab-position 2 int || warn "Could not set terminal tabs to the top."
+  xfconf_set xfce4-terminal /misc-cursor-blinks false bool || warn "Could not set a steady terminal cursor."
+  xfconf_set xfce4-terminal /misc-cursor-shape 1 int || warn "Could not set the terminal I-beam cursor."
+  xfconf_set xfce4-terminal /misc-mouse-autohide true bool || warn "Could not enable terminal mouse auto-hide."
+  xfconf_set xfce4-terminal /misc-confirm-close true bool || warn "Could not enable terminal close confirmation."
+  xfconf_set xfce4-terminal /misc-default-geometry 100x30 || warn "Could not set terminal default geometry."
+  xfconf_set xfce4-terminal /scrolling-lines 10000 int || warn "Could not set terminal scrollback."
+  xfconf_set xfce4-terminal /scrolling-on-output false bool || warn "Could not auto-scroll on command output."
+  xfconf_set xfce4-terminal /scrolling-on-keystroke true bool || warn "Could not enable key-triggered terminal scrolling."
+  xfconf_set xfce4-terminal /scrolling-unlimited false bool || warn "Could not set bounded terminal scrollback."
+  xfconf_set xfce4-terminal /title-mode 0 int || warn "Could not set terminal title mode."
+  xfconf_set xfce4-terminal /title-initial "Command Prompt" || warn "Could not set terminal initial title."
   if [[ -z "$xfwm_theme" ]]; then
     warn "No installed light Xfwm4 theme (Greybird, Adwaita, Default, Mint-Y or Yaru) was found; native window borders remain on the existing theme."
   fi
@@ -4198,15 +4311,37 @@ GTK2
 
 write_xfce_terminal() {
   local file="$HOME/.config/xfce4/terminal/terminalrc"
-  # Preserve unrelated Terminal settings while applying a legible grayscale palette.
+  # Windows 10 Terminal-inspired light console: title/tab strip at the top,
+  # steady I-beam caret, Segoe/Cascadia-family typography, white canvas and
+  # the classic Windows console color set. All values remain per-user.
   ini_set "$file" Configuration ColorForeground '#1F1F1F'
   ini_set "$file" Configuration ColorBackground '#FFFFFF'
+  ini_set "$file" Configuration ColorBold '#000000'
+  ini_set "$file" Configuration ColorBoldUseDefault 'FALSE'
   ini_set "$file" Configuration ColorCursor '#0078D7'
+  ini_set "$file" Configuration ColorCursorForeground '#FFFFFF'
   ini_set "$file" Configuration ColorSelection '#CDE8FF'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
   ini_set "$file" Configuration ColorPalette '#FFFFFF;#C50F1F;#13A10E;#C19C00;#0078D7;#881798;#3A96DD;#1F1F1F;#767676;#E74856;#16C60C;#F9F1A5;#3B78FF;#B4009E;#61D6D6;#000000'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
   ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
+  ini_set "$file" Configuration MiscDefaultGeometry '100x30'
+  ini_set "$file" Configuration MiscAlwaysShowTabs 'TRUE'
+  ini_set "$file" Configuration MiscMenubarDefault 'FALSE'
+  ini_set "$file" Configuration MiscToolbarDefault 'FALSE'
+  ini_set "$file" Configuration MiscBordersDefault 'FALSE'
+  ini_set "$file" Configuration MiscTabPosition 'GTK_POS_TOP'
+  ini_set "$file" Configuration MiscCursorBlinks 'FALSE'
+  ini_set "$file" Configuration MiscCursorShape 'TERMINAL_CURSOR_SHAPE_IBEAM'
+  ini_set "$file" Configuration MiscMouseAutohide 'TRUE'
+  ini_set "$file" Configuration MiscConfirmClose 'TRUE'
+  ini_set "$file" Configuration MiscRightClickAction 'TERMINAL_RIGHT_CLICK_ACTION_CONTEXT_MENU'
+  ini_set "$file" Configuration ScrollingLines '10000'
+  ini_set "$file" Configuration ScrollingOnOutput 'FALSE'
+  ini_set "$file" Configuration ScrollingOnKeystroke 'TRUE'
+  ini_set "$file" Configuration ScrollingUnlimited 'FALSE'
+  ini_set "$file" Configuration TitleMode 'TERMINAL_TITLE_REPLACE'
+  ini_set "$file" Configuration TitleInitial 'Command Prompt'
 }
 
 write_mousepad_colorscheme() {
@@ -4296,7 +4431,24 @@ MOUSEPAD
       gsettings set "$schema" highlight-current-line true ||
         warn "Could not enable Mousepad current-line highlighting."
     fi
-    info "Mousepad editor set to Windows 10 Light OLED with a readable light syntax hierarchy."
+    # Mousepad is configured as a Windows 10 Notepad-style editor while
+    # retaining useful source-editing behavior and its GTK SourceView palette.
+    gsettings_set_if_available "$schema" font-name "$MONO_FONT 10"
+    gsettings_set_if_available "$schema" use-default-monospace-font false
+    gsettings_set_if_available "$schema" auto-indent true
+    gsettings_set_if_available "$schema" insert-spaces true
+    gsettings_set_if_available "$schema" tab-width 4
+    gsettings_set_if_available "$schema" word-wrap true
+    gsettings_set_if_available "$schema" match-braces true
+    gsettings_set_if_available "$schema" show-right-margin false
+    gsettings_set_if_available "$schema" right-margin-position 100
+    local window_schema='org.xfce.mousepad.preferences.window'
+    gsettings_set_if_available "$window_schema" always-show-tabs false
+    gsettings_set_if_available "$window_schema" statusbar-visible true
+    gsettings_set_if_available "$window_schema" toolbar-visible false
+    gsettings_set_if_available "$window_schema" client-side-decorations true
+    gsettings_set_if_available org.xfce.mousepad.preferences.file add-last-end-of-line true
+    info "Mousepad configured with Windows 10 light surfaces, Cascadia/Consolas-style editor font, status bar and Notepad-like editing preferences."
   else
     warn "Mousepad GSettings schema is not installed; its Windows 10 Light OLED style file is staged for selection in Edit > Preferences > View."
   fi
@@ -5227,6 +5379,9 @@ status() {
     active_xfwm_theme="$(xfconf-query -c xfwm4 -p /general/theme 2>/dev/null || printf 'unavailable')"
     printf '  Active GTK theme: %s\n' "$active_gtk_theme"
     printf '  Active Xfwm4 theme: %s\n' "$active_xfwm_theme"
+    printf '  Xfwm4 compositor: %s\n' "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || printf 'unavailable')"
+    printf '  Xfwm4 VBlank mode: %s\n' "$(xfconf-query -c xfwm4 -p /general/vblank_mode 2>/dev/null || printf 'auto/default')"
+    printf '  FLASH DWM controls: %s\n' "$( [[ -x "$HOME/.local/bin/flash-dwm" ]] && echo installed || echo missing )"
     taskbar_pid_file="${XDG_RUNTIME_DIR:-$HOME/.local/state/flash-oled-dark-mode}/flash-windows10-tint2.pid"
     taskbar_status="not running"
     if [[ -r "$taskbar_pid_file" ]]; then

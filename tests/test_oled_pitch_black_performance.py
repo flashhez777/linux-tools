@@ -28,7 +28,7 @@ class Windows10LightOLEDPerformanceTests(unittest.TestCase):
     def test_windows10_light_oled_theme_uses_white_canvas_and_blue_tokens(self):
         source = SCRIPT.read_text(encoding="utf-8")
         for token in (
-            "WINDOWS10_THEME_VERSION=3",
+            "WINDOWS10_THEME_VERSION=4",
             'WINDOWS10_RELEASE="22H2"',
             "#FFFFFF",
             "#F6F6F6",
