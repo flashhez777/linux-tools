@@ -1056,6 +1056,8 @@ static void flash_gfn_register_work(struct work_struct *work)
 	if (error) {
 		pr_err("flash_gfn_input: cannot register virtual gamepad: %d\n",
 		       error);
+		state->virtual = NULL;
+		input_free_device(virtual);
 		atomic_set(&state->stopping, 1);
 		WRITE_ONCE(state->ready, false);
 		flash_detach_source(state);
