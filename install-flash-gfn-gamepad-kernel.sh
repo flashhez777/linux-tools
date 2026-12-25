@@ -108,6 +108,17 @@ command -v dkms >/dev/null 2>&1 || {
 
 if [ "$UNINSTALL" -eq 1 ]; then
     [ ! -L "$SOURCE_DIR" ] || fail "DKMS source directory is a symbolic link; refusing removal."
+    preserve_manager=0
+    for legacy_service_file in /etc/systemd/system/flash-geforce-now-controller.service /etc/systemd/system/flash-geforce-now-controller-bridge.service; do
+        if [ -e "$legacy_service_file" ]; then preserve_manager=1; fi
+    done
+    if [ "$preserve_manager" -eq 0 ]; then
+        systemctl disable --now "$HID_MANAGER_SERVICE_NAME" 2>/dev/null || true
+        if [ -f "$HID_MANAGER_SERVICE_FILE" ] && grep -Fq '# FLASH_HID_KERNEL_MANAGER_SERVICE_V1' "$HID_MANAGER_SERVICE_FILE"; then rm -f -- "$HID_MANAGER_SERVICE_FILE"; fi
+        if [ -f "$HID_MANAGER_UDEV_FILE" ] && grep -Fq '# FLASH_HID_KERNEL_MANAGER_UDEV_V1' "$HID_MANAGER_UDEV_FILE"; then rm -f -- "$HID_MANAGER_UDEV_FILE"; fi
+        if [ -f "$HID_MANAGER_FILE" ] && grep -Fq 'FLASH_HID_KERNEL_MANAGER_V1' "$HID_MANAGER_FILE"; then rm -f -- "$HID_MANAGER_FILE"; fi
+        if [ -f "$SOURCE_REF_FILE" ]; then rm -f -- "$SOURCE_REF_FILE"; fi
+    fi
     if lsmod | awk '{print $1}' | grep -Fxq "$MODULE_NAME"; then
         log "Unloading the FLASH gamepad module."
         modprobe -r "$MODULE_NAME" || fail "Module is busy; close games/browser sessions using the virtual controller, then retry."
@@ -163,13 +174,31 @@ fetch_repo_file "udev/72-flash-gfn-gamepad.rules" "$TEMP_DIR/72-flash-gfn-gamepa
     || fail "Could not read the gamepad profile udev rule from the local checkout or ref $RAW_BRANCH."
 fetch_repo_file "config/flash-gfn-gamepad-profiles.json" "$TEMP_DIR/profiles.json" \
     || fail "Could not read the default gamepad profile config from the local checkout or ref $RAW_BRANCH."
+fetch_repo_file "flash_hid_kernel_manager.py" "$TEMP_DIR/flash_hid_kernel_manager.py" \
+    || fail "Could not read the USB/HID kernel manager from the local checkout or ref $RAW_BRANCH."
+fetch_repo_file "systemd/flash-hid-kernel-manager.service" "$TEMP_DIR/flash-hid-kernel-manager.service" \
+    || fail "Could not read the USB/HID manager systemd service from the local checkout or ref $RAW_BRANCH."
+fetch_repo_file "udev/71-flash-hid-kernel.rules" "$TEMP_DIR/71-flash-hid-kernel.rules" \
+    || fail "Could not read the USB/HID manager udev rule from the local checkout or ref $RAW_BRANCH."
 
 [ -s "$TEMP_DIR/flash_gfn_gamepad_profiles.py" ] || fail "Controller profile manager download is empty."
 [ -s "$TEMP_DIR/72-flash-gfn-gamepad.rules" ] || fail "Controller profile udev rule download is empty."
 [ -s "$TEMP_DIR/profiles.json" ] || fail "Controller profile config template download is empty."
+[ -s "$TEMP_DIR/flash_hid_kernel_manager.py" ] || fail "USB/HID kernel manager source is empty."
+[ -s "$TEMP_DIR/flash-hid-kernel-manager.service" ] || fail "USB/HID manager systemd unit is empty."
+[ -s "$TEMP_DIR/71-flash-hid-kernel.rules" ] || fail "USB/HID manager udev rule is empty."
+grep -Fq 'FLASH_HID_KERNEL_MANAGER_V1' "$TEMP_DIR/flash_hid_kernel_manager.py" || fail "USB/HID kernel manager identity marker missing."
+grep -Fq '# FLASH_HID_KERNEL_MANAGER_SERVICE_V1' "$TEMP_DIR/flash-hid-kernel-manager.service" || fail "USB/HID manager service ownership marker missing."
+grep -Fq '# FLASH_HID_KERNEL_MANAGER_UDEV_V1' "$TEMP_DIR/71-flash-hid-kernel.rules" || fail "USB/HID manager udev ownership marker missing."
+grep -Fq 'BTN_TRIGGER_HAPPY40' "$TEMP_DIR/flash_gfn_gamepad.c" || fail "Extended gamepad button mapping marker missing."
+grep -Fq 'auto_button_map' "$TEMP_DIR/flash_gfn_gamepad.c" || fail "Automatic extended button mapping marker missing."
 grep -Fq '# FLASH_GFN_GAMEPAD_PROFILES_V1' "$TEMP_DIR/flash_gfn_gamepad_profiles.py" || fail "Controller profile manager identity marker missing."
 grep -Fq '# FLASH_GFN_GAMEPAD_UDEV_V1' "$TEMP_DIR/72-flash-gfn-gamepad.rules" || fail "Controller profile udev rule identity marker missing."
-python3 -m py_compile "$TEMP_DIR/flash_gfn_gamepad_profiles.py" || fail "Controller profile manager failed Python syntax validation."
+python3 -m py_compile "$TEMP_DIR/flash_gfn_gamepad_profiles.py" "$TEMP_DIR/flash_hid_kernel_manager.py" || fail "Controller profile or USB/HID manager failed Python syntax validation."
+python3 "$TEMP_DIR/flash_hid_kernel_manager.py" --self-test || fail "USB/HID kernel manager self-test failed."
+if command -v systemd-analyze >/dev/null 2>&1; then
+    systemd-analyze verify "$TEMP_DIR/flash-hid-kernel-manager.service" || fail "USB/HID manager systemd unit validation failed."
+fi
 python3 "$TEMP_DIR/flash_gfn_gamepad_profiles.py" --validate --config "$TEMP_DIR/profiles.json" || fail "Downloaded controller profile config is invalid."
 
 grep -Fq '#define FLASH_GFN_VERSION' "$TEMP_DIR/flash_gfn_gamepad.c" || fail "Kernel module identity marker missing."
