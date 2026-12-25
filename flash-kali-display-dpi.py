@@ -93,6 +93,7 @@ def new_state(dpi: int = DEFAULT_DPI) -> dict[str, Any]:
         "xfconf": {},
         "gsettings": {},
         "kconfig": {},
+        "kscreen": {},
         "x11": {},
     }
 
@@ -108,7 +109,7 @@ def load_state() -> dict[str, Any]:
         raise RuntimeError(f"Saved display DPI state is unreadable: {exc}") from exc
     if not isinstance(state, dict) or state.get("version") != 1 or state.get("marker") != STATE_MARKER:
         raise RuntimeError("Saved display DPI state has an unsupported format.")
-    for group in ("xfconf", "gsettings", "kconfig", "x11"):
+    for group in ("xfconf", "gsettings", "kconfig", "kscreen", "x11"):
         if not isinstance(state.get(group), dict):
             state[group] = {}
     return state
@@ -188,12 +189,12 @@ def desktop_exec_escape(value: str) -> str:
     return escaped
 
 
-def install_autostart() -> list[str]:
+def install_autostart(dpi: int = DEFAULT_DPI) -> list[str]:
     wrapper_content = (
         "#!/usr/bin/env bash\n"
         f"# {AUTOSTART_MARKER}\n"
         "set -Eeuo pipefail\n"
-        f"exec {shlex.quote(sys.executable)} {shlex.quote(str(SCRIPT_PATH))} apply --quiet\n"
+        f"exec {shlex.quote(sys.executable)} {shlex.quote(str(SCRIPT_PATH))} apply --dpi {validate_dpi(dpi)} --quiet\n"
     )
     wrapper_ok, wrapper_message = write_managed_file(
         AUTOSTART_WRAPPER, AUTOSTART_MARKER, wrapper_content, 0o755
@@ -317,6 +318,7 @@ def gsettings_profile(dpi: int) -> dict[tuple[str, str], str]:
     return {
         ("org.gnome.desktop.interface", "scaling-factor"): "1",
         ("org.gnome.desktop.interface", "text-scaling-factor"): "1.0",
+        ("org.cinnamon.desktop.interface", "scaling-factor"): "1",
         ("org.cinnamon.desktop.interface", "text-scaling-factor"): "1.0",
         ("org.mate.interface", "gtk-xft-dpi"): str(dpi * 1024),
     }
@@ -425,6 +427,95 @@ def restore_kconfig(state: dict[str, Any]) -> list[str]:
     return messages
 
 
+
+def kscreen_outputs() -> list[dict[str, Any]]:
+    """Read connected KDE outputs from kscreen-doctor's documented JSON output."""
+    executable = shutil.which("kscreen-doctor")
+    if not executable:
+        return []
+    result = run([executable, "--json"], timeout=8)
+    if not result or result.returncode != 0:
+        return []
+    try:
+        payload = json.loads(result.stdout)
+    except (json.JSONDecodeError, TypeError):
+        return []
+    outputs = payload.get("outputs", []) if isinstance(payload, dict) else []
+    if not isinstance(outputs, list):
+        return []
+    valid: list[dict[str, Any]] = []
+    for output in outputs:
+        if not isinstance(output, dict):
+            continue
+        name = str(output.get("name", "")).strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", name):
+            continue
+        if output.get("connected", True) is False or output.get("enabled", True) is False:
+            continue
+        try:
+            scale = float(output.get("scale", 1.0))
+        except (TypeError, ValueError):
+            continue
+        if 0.25 <= scale <= 4.0:
+            valid.append({"name": name, "scale": scale})
+    return valid
+
+
+def apply_kscreen(state: dict[str, Any]) -> list[str]:
+    executable = shutil.which("kscreen-doctor")
+    if not executable:
+        return []
+    outputs = kscreen_outputs()
+    if not outputs:
+        return ["KDE display scaling was not changed; kscreen-doctor returned no connected outputs."]
+    messages: list[str] = []
+    for output in outputs:
+        name, current = output["name"], float(output["scale"])
+        entry = state["kscreen"].setdefault(
+            name, {"original": current, "applied": 1.0}
+        )
+        entry["applied"] = 1.0
+        if abs(current - 1.0) <= 0.001:
+            messages.append(f"KDE output {name} is already at 100% scaling.")
+            save_state(state)
+            continue
+        changed = run([executable, f"output.{name}.scale.1"], timeout=8)
+        if changed and changed.returncode == 0:
+            messages.append(f"Set KDE output {name} to 100% scaling.")
+            save_state(state)
+        else:
+            messages.append(f"Could not set KDE output {name} to 100% scaling.")
+    return messages
+
+
+def restore_kscreen(state: dict[str, Any]) -> list[str]:
+    entries = state.get("kscreen", {})
+    if not entries:
+        return []
+    executable = shutil.which("kscreen-doctor")
+    if not executable:
+        return ["KScreen restore skipped; kscreen-doctor is unavailable."]
+    current_outputs = {item["name"]: float(item["scale"]) for item in kscreen_outputs()}
+    messages: list[str] = []
+    for name, entry in entries.items():
+        current = current_outputs.get(name)
+        applied = float(entry.get("applied", 1.0))
+        if current is None:
+            messages.append(f"Preserved KDE output {name}; it is not currently connected.")
+            continue
+        if abs(current - applied) > 0.001:
+            messages.append(f"Preserved KDE output {name}; its scale changed after FLASH.")
+            continue
+        original = float(entry.get("original", 1.0))
+        result = run([executable, f"output.{name}.scale.{original:g}"], timeout=8)
+        messages.append(
+            f"Restored KDE output {name} to {original:g}x scaling."
+            if result and result.returncode == 0
+            else f"Could not restore KDE output {name} scaling."
+        )
+    return messages
+
+
 def resource_value(output: str, resource: str) -> str | None:
     pattern = re.compile(rf"^\s*{re.escape(resource)}\s*:\s*(.*?)\s*$", re.MULTILINE)
     match = pattern.search(output)
@@ -494,6 +585,7 @@ def apply_dpi(dpi: int = DEFAULT_DPI, quiet: bool = False) -> int:
     messages.extend(apply_xfconf(xfconf_profile(dpi), state))
     messages.extend(apply_gsettings(gsettings_profile(dpi), state))
     messages.extend(apply_kconfig(dpi, state))
+    messages.extend(apply_kscreen(state))
     session = detect_session()
     if session in ("x11", "wayland") and os.environ.get("DISPLAY"):
         messages.extend(apply_x11(dpi, state))
@@ -522,7 +614,7 @@ def install(dpi: int = DEFAULT_DPI) -> int:
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    messages = install_autostart()
+    messages = install_autostart(dpi)
     result = apply_dpi(dpi, quiet=True)
     for message in messages:
         print(message)
@@ -581,6 +673,7 @@ def restore() -> int:
     messages.extend(restore_xfconf(state))
     messages.extend(restore_gsettings(state))
     messages.extend(restore_kconfig(state))
+    messages.extend(restore_kscreen(state))
     messages.extend(restore_x11(state))
     messages.append(remove_managed_file(AUTOSTART_FILE, AUTOSTART_MARKER))
     messages.append(remove_managed_file(AUTOSTART_WRAPPER, AUTOSTART_MARKER))
