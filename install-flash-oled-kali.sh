@@ -127,7 +127,7 @@ package_installed() {
 
 install_missing_packages() {
   (($# > 0)) || return 0
-  command -v apt-get >/dev/null 2>&1 || fail "apt-get is unavailable; install prerequisites manually: $*"
+  command -v sudo >/dev/null 2>&1 || fail "sudo is required only to add missing prerequisites: $*"
   log "Installing missing prerequisites: $*"
   sudo -v || fail "Administrator authentication was not granted."
   if [[ -r /etc/debian_version ]]; then
