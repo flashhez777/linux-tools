@@ -662,7 +662,9 @@ install_self() {
   [[ -f "$source" ]] || fail "Cannot locate downloaded profile source."
   if [[ "$(readlink -m "$source")" == "$(readlink -m "$INSTALL_PATH")" ]]; then chmod 0755 "$INSTALL_PATH"; return 0; fi
   [[ ! -L "$INSTALL_PATH" ]] || fail "Refusing to replace symbolic-link profile path: $INSTALL_PATH"
-  if [[ -e "$INSTALL_PATH" ]] && ! grep -Fqx "$PROFILE_MARKER" "$INSTALL_PATH"; then
+  if [[ -e "$INSTALL_PATH" ]] &&
+     ! grep -Fqx "$PROFILE_MARKER" "$INSTALL_PATH" &&
+     ! grep -Fqx "# FLASH_OLED_DARK_MODE_KALI_V1" "$INSTALL_PATH"; then
     fail "Refusing to replace an unowned file at $INSTALL_PATH."
   fi
   install -d -m 0755 "$(dirname "$INSTALL_PATH")"
