@@ -349,13 +349,13 @@ function Install-Windows10Launcher {
 
     $launcherLog = Invoke-Adb -Arguments @('logcat', '-d', '-s', 'FLASHWin10Launcher:I', '*:S') -AllowFailure
     if ($launcherLog -match 'WALLPAPER_APPLIED_HOME_AND_LOCK') {
-        ok 'Windows 10 wallpaper applied to Home and Lock screens.'
+        Write-Ok 'Windows 10 wallpaper applied to Home and Lock screens.'
     }
     elseif ($launcherLog -match 'WALLPAPER_APPLY_FAILED|WALLPAPER_NOT_ALLOWED|WALLPAPER_SET_RETURNED_ZERO') {
-        warn 'The launcher opened, but Android reported a wallpaper application error. Inspect: adb logcat -d -s FLASHWin10Launcher:I'
+        Write-Warn 'The launcher opened, but Android reported a wallpaper application error. Inspect: adb logcat -d -s FLASHWin10Launcher:I'
     }
     else {
-        warn 'Launcher installation and Home selection succeeded; wallpaper status was not found in the current log buffer.'
+        Write-Warn 'Launcher installation and Home selection succeeded; wallpaper status was not found in the current log buffer.'
     }
 }
 
@@ -377,10 +377,10 @@ function Restore-Profile {
         Start-Sleep -Seconds 2
         $wallpaperLog = Invoke-Adb -Arguments @('logcat', '-d', '-s', 'FLASHWin10Launcher:I', '*:S') -AllowFailure
         if ($wallpaperLog -match 'ORIGINAL_WALLPAPER_RESTORED_HOME_AND_LOCK') {
-            ok 'The saved original Home wallpaper was restored to Home and Lock screens.'
+            Write-Ok 'The saved original Home wallpaper was restored to Home and Lock screens.'
         }
         else {
-            warn 'Original wallpaper restoration could not be verified. Keep the launcher installed until you inspect the phone.'
+            Write-Warn 'Original wallpaper restoration could not be verified. Keep the launcher installed until you inspect the phone.'
         }
     }
 
@@ -459,6 +459,7 @@ try {
             Write-Host ''
             Write-Ok 'Windows 10 appearance profile stage completed.'
             Write-Info 'The launcher APK sets the Windows 10-style Home UI and Home/Lock wallpapers automatically. Android protected System UI remains CUBOT/AOSP.'
+            Write-Info 'This does not replace Android protected status bar, notification shade, Settings, Recents or lock-screen framework components.'
             Write-Info 'No root, bootloader unlock, fastboot flash, firmware write or partition change is performed.'
             Write-Host "Restore backed-up settings: .\flash-win10-android11-cubot-note9.bat -Mode Restore"
         }
