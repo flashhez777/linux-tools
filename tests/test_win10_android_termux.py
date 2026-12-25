@@ -63,7 +63,25 @@ esac
         stub('wm', 'echo "Physical size: 360x800"')
         stub('termux-open-url', 'echo "open-url $*" >> "$FLASH_COMMAND_LOG"')
         stub('termux-open', 'echo "termux-open $*" >> "$FLASH_COMMAND_LOG"; exit 0')
-        stub('pm', 'case "$1" in path) exit 1 ;; *) exit 0 ;; esac')
+        stub('pm', r'''
+case "$1" in
+  path)
+    count=0
+    [[ -f "$FLASH_MAGISK_QUERY_COUNT" ]] && count="$(cat "$FLASH_MAGISK_QUERY_COUNT")"
+    count=$((count + 1))
+    printf '%s' "$count" > "$FLASH_MAGISK_QUERY_COUNT"
+    if [[ "${FLASH_MAGISK_INSTALL_AFTER_QUERIES:-0}" =~ ^[0-9]+$ ]] &&
+       [ "${FLASH_MAGISK_INSTALL_AFTER_QUERIES:-0}" -gt 0 ] &&
+       [ "$count" -ge "$FLASH_MAGISK_INSTALL_AFTER_QUERIES" ]; then
+      echo 'package:/data/app/com.topjohnwu.magisk/base.apk'
+      exit 0
+    fi
+    exit 1
+    ;;
+  *) exit 0 ;;
+esac
+''')
+        stub('am', 'echo "am $*" >> "$FLASH_COMMAND_LOG"; exit 0')
         stub('curl', r'''
 out=""; url=""
 args=("$@")
@@ -115,6 +133,9 @@ echo 'Wallpaper set successfully!'
             'FLASH_WALLPAPER_LOCK': str(wallpaper_lock),
             'FLASH_MAGISK_RELEASE_JSON': '',
             'FLASH_MAGISK_APK_PAYLOAD': '',
+            'FLASH_MAGISK_QUERY_COUNT': str(base / 'magisk-query-count'),
+            'FLASH_MAGISK_INSTALL_AFTER_QUERIES': '0',
+            'FLASH_MAGISK_INSTALL_TIMEOUT': '1',
         })
         return temp, env, log, settings_state, wallpaper_home, wallpaper_lock, home
 
@@ -236,6 +257,70 @@ echo 'Wallpaper set successfully!'
         self.assertIn('Bootloader locked property: 1', result.stdout)
         self.assertIn('does NOT install root', result.stdout)
         self.assertNotIn('su_probe', log.read_text(), 'Magisk APK preparation must not request root')
+
+    def test_magisk_prepare_waits_for_android_install_and_opens_magisk_after_confirmation(self):
+        payload = 'test-official-magisk-apk-payload'
+        digest = hashlib.sha256(payload.encode()).hexdigest()
+        release = {
+            'tag_name': 'v31.1',
+            'assets': [{
+                'name': 'Magisk-v31.1.apk',
+                'browser_download_url': 'https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk',
+                'digest': 'sha256:' + digest,
+                'size': len(payload),
+            }],
+        }
+        temp, env, log, _state, _home_png, _lock_png, home = self.make_fake_termux(root_access=False)
+        self.addCleanup(temp.cleanup)
+        env['FLASH_MAGISK_RELEASE_JSON'] = json.dumps(release)
+        env['FLASH_MAGISK_APK_PAYLOAD'] = payload
+        env['FLASH_MAGISK_INSTALL_AFTER_QUERIES'] = '2'
+
+        result = self.run_script(env, '--magisk-prepare')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        commands = log.read_text()
+        self.assertIn('termux-open ', commands, 'Android package installer was not opened')
+        self.assertIn('am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.topjohnwu.magisk', commands)
+        self.assertIn('Magisk app installation was detected', result.stdout)
+        self.assertIn('Magisk app opened', result.stdout)
+
+    def test_magisk_prepare_reports_pending_approval_without_claiming_installation(self):
+        payload = 'test-official-magisk-apk-payload'
+        digest = hashlib.sha256(payload.encode()).hexdigest()
+        release = {
+            'tag_name': 'v31.1',
+            'assets': [{
+                'name': 'Magisk-v31.1.apk',
+                'browser_download_url': 'https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk',
+                'digest': 'sha256:' + digest,
+                'size': len(payload),
+            }],
+        }
+        temp, env, log, _state, _home_png, _lock_png, _home = self.make_fake_termux(root_access=False)
+        self.addCleanup(temp.cleanup)
+        env['FLASH_MAGISK_RELEASE_JSON'] = json.dumps(release)
+        env['FLASH_MAGISK_APK_PAYLOAD'] = payload
+        env['FLASH_MAGISK_INSTALL_TIMEOUT'] = '0'
+
+        result = self.run_script(env, '--magisk-prepare')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('installer was opened but Android has not confirmed installation', result.stdout.lower())
+        self.assertIn('--magisk-resume', result.stdout)
+        self.assertNotIn('am start ', log.read_text())
+
+    def test_magisk_resume_opens_only_after_package_install_is_detected(self):
+        temp, env, log, _state, _home_png, _lock_png, _home = self.make_fake_termux(root_access=False)
+        self.addCleanup(temp.cleanup)
+        result = self.run_script(env, '--magisk-resume')
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('Magisk app is not installed', result.stdout)
+        self.assertNotIn('am start ', log.read_text() if log.exists() else '')
+
+        env['FLASH_MAGISK_INSTALL_AFTER_QUERIES'] = '1'
+        result = self.run_script(env, '--magisk-resume')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('Magisk app opened', result.stdout)
+        self.assertIn('am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.topjohnwu.magisk', log.read_text())
 
     def test_magisk_prepare_rejects_apk_digest_mismatch_and_never_opens_it(self):
         payload = 'tampered-magisk-apk-payload'
