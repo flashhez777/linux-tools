@@ -1,35 +1,44 @@
 #!/usr/bin/env bash
-# FLASH_ROOT_TERMINAL_INSTALLER_V1
+# FLASH_ROOT_TERMINAL_INSTALLER_V2
 set -Eeuo pipefail
 
 RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"
 RAW_BASE="${RAW_BASE%/}"
-BIN_DIR="${HOME:-}/.local/bin"
-COMMAND_PATH="$BIN_DIR/flash-root-terminal"
-UNINSTALL=0
+INSTALL_DIR="/usr/local/libexec/flash-root-terminal"
+CLI_PATH="$INSTALL_DIR/flash-root-terminal.py"
+WRAPPER_SOURCE="$INSTALL_DIR/flash-root-login-shell.py"
+LAUNCHER_PATH="/usr/local/bin/flash-root-terminal"
 STATUS=0
+UNINSTALL=0
 TMP_DIR=""
 
 log() { printf '[FLASH][INFO] %s\n' "$*"; }
+warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
 fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat <<'USAGE'
-FLASH // Root Terminal Profile for Kali XFCE
+FLASH // Universal Root Terminal Default
 
 Install (run as your normal desktop user):
   curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
     https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-root-terminal-kali.sh | bash
 
 Options:
-  --status      Show whether the root-terminal profile is active.
-  --uninstall   Restore the previous XFCE Terminal settings.
+  --status      Inspect the current account's root-terminal default.
+  --uninstall   Restore the account's original login shell.
   --help        Show this help.
 
-For an unpublished branch, set FLASH_RAW_BASE to that branch's raw GitHub URL.
-This changes only the current user's XFCE Terminal profile. Each new terminal
-runs `sudo -i` and requests normal sudo authentication; /etc/sudoers, system
-ownership and system-wide file permissions are not changed.
+The installer changes the selected account's default login shell to a FLASH
+adapter. New interactive terminal sessions using that account shell run sudo -i
+across terminal emulators; non-interactive shell commands use the original
+shell. Interactive SSH and local TTY logins for this account also elevate.
+Use 'flash-root-terminal user-shell' from the root terminal for a normal shell.
+
+The adapter keeps normal sudo authentication enabled. It does not edit sudoers,
+grant passwordless sudo, modify other accounts, or change system-wide ownership
+or permissions. The manager remains installed after --uninstall for status and
+future re-installation.
 USAGE
 }
 
@@ -41,19 +50,30 @@ trap cleanup EXIT
 parse_args() {
     while (($#)); do
         case "$1" in
-            --uninstall) UNINSTALL=1 ;;
             --status) STATUS=1 ;;
+            --uninstall) UNINSTALL=1 ;;
             --help|-h) usage; exit 0 ;;
             *) fail "Unknown option: $1 (use --help)." ;;
         esac
         shift
     done
-    (( UNINSTALL + STATUS <= 1 )) || fail "--uninstall and --status cannot be combined."
+    (( STATUS + UNINSTALL <= 1 )) || fail "--status and --uninstall cannot be combined."
 }
 
-require_user() {
-    [[ $EUID -ne 0 ]] || fail "Run this installer as your normal desktop user, not with sudo."
-    [[ -n "${HOME:-}" && -d "$HOME" ]] || fail "HOME is missing or invalid."
+resolve_target_uid() {
+    if [[ $EUID -eq 0 ]]; then
+        [[ "${SUDO_UID:-}" =~ ^[1-9][0-9]*$ ]] ||
+            fail "Run as the target user or through sudo with SUDO_UID set; do not target the root account."
+        TARGET_UID="$SUDO_UID"
+    else
+        TARGET_UID="$EUID"
+    fi
+    [[ "$TARGET_UID" =~ ^[1-9][0-9]*$ ]] || fail "Could not resolve a non-root target account."
+    command -v getent >/dev/null 2>&1 || fail "getent is required."
+    getent passwd "$TARGET_UID" >/dev/null || fail "No account exists for UID $TARGET_UID."
+}
+
+require_os() {
     [[ -r /etc/os-release ]] || fail "Cannot identify the operating system."
     # shellcheck disable=SC1091
     . /etc/os-release
@@ -66,76 +86,94 @@ require_user() {
     command -v python3 >/dev/null 2>&1 || fail "Python 3 is required."
     command -v install >/dev/null 2>&1 || fail "GNU install is required."
     command -v mktemp >/dev/null 2>&1 || fail "mktemp is required."
-    if (( ! UNINSTALL && ! STATUS )); then
-        command -v sudo >/dev/null 2>&1 || fail "sudo is required for root terminal sessions."
-        command -v xfce4-terminal >/dev/null 2>&1 || fail "xfce4-terminal is not installed; this installer targets Kali XFCE."
-    fi
+    command -v sudo >/dev/null 2>&1 || [[ $EUID -eq 0 ]] || fail "sudo is required."
 }
 
 validate_raw_base() {
     [[ "$RAW_BASE" =~ ^https://raw\.githubusercontent\.com/flashhez777/linux-tools/[A-Za-z0-9._/-]+$ ]] ||
         fail "FLASH_RAW_BASE must be a branch path under raw.githubusercontent.com/flashhez777/linux-tools/."
-    [[ "$RAW_BASE" != *"/../"* && "$RAW_BASE" != */.. ]] || fail "FLASH_RAW_BASE may not contain parent-directory segments."
+    [[ "$RAW_BASE" != *"/../"* && "$RAW_BASE" != */.. ]] ||
+        fail "FLASH_RAW_BASE may not contain parent-directory segments."
 }
 
-fetch_cli() {
-    local destination="$1"
+fetch_component() {
+    local relative_path="$1"
+    local destination="$2"
     curl --fail --location --silent --show-error \
         --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \
         --proto '=https' --tlsv1.2 \
         -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
-        "$RAW_BASE/flash-root-terminal.py?flash-installer=20261225-1" \
+        "$RAW_BASE/$relative_path?flash-installer=20261225-2" \
         --output "$destination"
-    [[ -s "$destination" ]] || fail "Downloaded root-terminal CLI is empty."
-    grep -Fq 'INSTALL_ID = "FLASH_ROOT_TERMINAL_V1"' "$destination" || 
-        fail "Root-terminal CLI identity check failed."
-    python3 -m py_compile "$destination" || fail "Root-terminal CLI Python validation failed."
-    python3 "$destination" --help >/dev/null || fail "Root-terminal CLI argument validation failed."
+    [[ -s "$destination" ]] || fail "Downloaded component is empty: $relative_path"
+}
+
+run_manager() {
+    sudo python3 "$CLI_PATH" "$1" --uid "$TARGET_UID"
 }
 
 main() {
     parse_args "$@"
-    require_user
+    resolve_target_uid
+    require_os
     validate_raw_base
+
+    if (( STATUS || UNINSTALL )); then
+        [[ -x "$CLI_PATH" && -f "$CLI_PATH" ]] ||
+            fail "FLASH manager is not installed at $CLI_PATH. Run the installer without --status/--uninstall first."
+        if (( STATUS )); then run_manager status; else run_manager uninstall; fi
+        return
+    fi
+
     TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-root-terminal.XXXXXX")"
-    fetch_cli "$TMP_DIR/flash-root-terminal.py"
+    fetch_component "flash-root-terminal.py" "$TMP_DIR/flash-root-terminal.py"
+    fetch_component "flash-root-login-shell.py" "$TMP_DIR/flash-root-login-shell.py"
 
-    if (( STATUS )); then
-        if [[ -f "$COMMAND_PATH" && ! -L "$COMMAND_PATH" ]] &&
-           grep -Fq 'INSTALL_ID = "FLASH_ROOT_TERMINAL_V1"' "$COMMAND_PATH"; then
-            python3 "$COMMAND_PATH" status
-        else
-            python3 "$TMP_DIR/flash-root-terminal.py" status
-        fi
-        return
+    grep -Fq 'INSTALL_ID = "FLASH_ROOT_TERMINAL_V2"' "$TMP_DIR/flash-root-terminal.py" ||
+        fail "Root-terminal manager identity check failed."
+    grep -Fq 'INSTALL_ID = "FLASH_ROOT_TERMINAL_V2"' "$TMP_DIR/flash-root-login-shell.py" ||
+        fail "Root login-shell adapter identity check failed."
+    python3 -m py_compile "$TMP_DIR/flash-root-terminal.py" "$TMP_DIR/flash-root-login-shell.py" ||
+        fail "Downloaded Python validation failed."
+    python3 "$TMP_DIR/flash-root-terminal.py" --help >/dev/null ||
+        fail "Root-terminal manager argument validation failed."
+    python3 - "$TMP_DIR" <<'PY'
+import ast
+import pathlib
+import sys
+root = pathlib.Path(sys.argv[1])
+for name in ("flash-root-terminal.py", "flash-root-login-shell.py"):
+    ast.parse((root / name).read_text(encoding="utf-8"), filename=name)
+PY
+
+    if [[ $EUID -ne 0 ]]; then sudo -v || fail "Administrator authorization was not granted."; fi
+    [[ ! -L "$INSTALL_DIR" ]] || fail "Refusing to install through symbolic-link directory: $INSTALL_DIR"
+    if [[ -e "$LAUNCHER_PATH" || -L "$LAUNCHER_PATH" ]]; then
+        [[ ! -L "$LAUNCHER_PATH" ]] || fail "Refusing to replace symbolic-link command: $LAUNCHER_PATH"
+        grep -Fq 'FLASH_ROOT_TERMINAL_LAUNCHER_V2' "$LAUNCHER_PATH" ||
+            fail "A non-FLASH command already exists at $LAUNCHER_PATH; preserving it."
     fi
 
-    if (( UNINSTALL )); then
-        python3 "$TMP_DIR/flash-root-terminal.py" uninstall
-        if [[ -e "$COMMAND_PATH" || -L "$COMMAND_PATH" ]]; then
-            [[ ! -L "$COMMAND_PATH" ]] || fail "Refusing to remove a symbolic-link command: $COMMAND_PATH"
-            grep -Fq 'INSTALL_ID = "FLASH_ROOT_TERMINAL_V1"' "$COMMAND_PATH" ||
-                fail "Existing command is not FLASH-owned; preserving it: $COMMAND_PATH"
-            rm -f -- "$COMMAND_PATH"
-            log "Removed FLASH root-terminal command."
-        fi
-        log "Root-terminal profile uninstalled."
-        return
-    fi
+    sudo install -d -o root -g root -m 0755 "$INSTALL_DIR"
+    sudo install -o root -g root -m 0755 "$TMP_DIR/flash-root-terminal.py" "$CLI_PATH.new"
+    sudo install -o root -g root -m 0755 "$TMP_DIR/flash-root-login-shell.py" "$WRAPPER_SOURCE.new"
+    sudo mv -f -- "$CLI_PATH.new" "$CLI_PATH"
+    sudo mv -f -- "$WRAPPER_SOURCE.new" "$WRAPPER_SOURCE"
 
-    [[ ! -L "$BIN_DIR" ]] || fail "Refusing to install through symbolic-link directory: $BIN_DIR"
-    install -d -m 0755 "$BIN_DIR"
-    if [[ -e "$COMMAND_PATH" || -L "$COMMAND_PATH" ]]; then
-        [[ ! -L "$COMMAND_PATH" ]] || fail "Refusing to replace symbolic-link command: $COMMAND_PATH"
-        grep -Fq 'INSTALL_ID = "FLASH_ROOT_TERMINAL_V1"' "$COMMAND_PATH" ||
-            fail "A non-FLASH command already exists at $COMMAND_PATH; preserving it."
-    fi
-    install -m 0755 "$TMP_DIR/flash-root-terminal.py" "$COMMAND_PATH.new"
-    mv -f -- "$COMMAND_PATH.new" "$COMMAND_PATH"
-    "$COMMAND_PATH" install
-    log "Installed command: $COMMAND_PATH"
-    log "Open a new XFCE Terminal window; it will start a root login shell."
-    log "To restore the previous profile: $COMMAND_PATH uninstall"
+    cat > "$TMP_DIR/flash-root-terminal-launcher" <<'LAUNCHER'
+#!/usr/bin/env bash
+# FLASH_ROOT_TERMINAL_LAUNCHER_V2
+exec /usr/bin/python3 /usr/local/libexec/flash-root-terminal/flash-root-terminal.py "$@"
+LAUNCHER
+    sudo install -o root -g root -m 0755 "$TMP_DIR/flash-root-terminal-launcher" "$LAUNCHER_PATH.new"
+    sudo mv -f -- "$LAUNCHER_PATH.new" "$LAUNCHER_PATH"
+
+    run_manager install
+    log "Universal root-terminal default is installed for UID $TARGET_UID."
+    log "Close and reopen terminal windows in XFCE, GNOME, KDE, XTerm, Kitty, Alacritty, or other apps using the account's default shell."
+    log "Status: flash-root-terminal status"
+    log "Normal user shell: flash-root-terminal user-shell"
+    log "Uninstall: flash-root-terminal uninstall"
 }
 
 main "$@"
