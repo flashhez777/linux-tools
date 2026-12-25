@@ -749,8 +749,6 @@ xfconf_targets() {
     'xfwm4|/general/borderless_maximize' \
     'xfwm4|/general/show_app_icon' \
     'xfwm4|/general/full_width_title' \
-    'xfwm4|/general/title_shadow_active' \
-    'xfwm4|/general/title_shadow_inactive' \
     'xfwm4|/general/cycle_draw_frame' \
     'xfwm4|/general/cycle_hidden' \
     'xfwm4|/general/cycle_minimized' \
@@ -2629,8 +2627,6 @@ apply_xfce_appearance() {
   xfconf_set xfwm4 /general/borderless_maximize true bool || warn "Could not enable borderless maximization."
   xfconf_set xfwm4 /general/show_app_icon true bool || warn "Could not show application icons in titlebars."
   xfconf_set xfwm4 /general/full_width_title true bool || warn "Could not enable full-width titlebars."
-  xfconf_set xfwm4 /general/title_shadow_active false bool || warn "Could not disable active-title text shadow."
-  xfconf_set xfwm4 /general/title_shadow_inactive false bool || warn "Could not disable inactive-title text shadow."
   xfconf_set xfwm4 /general/cycle_draw_frame true bool || warn "Could not enable window-switcher frame drawing."
   xfconf_set xfwm4 /general/cycle_hidden false bool || warn "Could not include hidden windows in the switcher."
   xfconf_set xfwm4 /general/cycle_minimized true bool || warn "Could not include minimized windows in the switcher."
@@ -4346,7 +4342,6 @@ write_xfce_terminal() {
   ini_set "$file" Configuration ScrollingOnOutput 'FALSE'
   ini_set "$file" Configuration ScrollingOnKeystroke 'TRUE'
   ini_set "$file" Configuration ScrollingUnlimited 'FALSE'
-  ini_set "$file" Configuration TabPosition 'GTK_POS_TOP'
   ini_set "$file" Configuration TitleMode 'TERMINAL_TITLE_REPLACE'
   ini_set "$file" Configuration TitleInitial 'Command Prompt'
 }
