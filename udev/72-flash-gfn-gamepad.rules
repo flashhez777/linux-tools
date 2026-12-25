@@ -1,0 +1,6 @@
+# FLASH_GFN_GAMEPAD_UDEV_V1
+# Grant the active desktop seat access only to FLASH's synthetic gamepad event node.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="FLASH Steam Input Compatible Xbox 360 Gamepad", TAG+="uaccess"
+
+# Apply a saved per-controller profile when the virtual inputN device is created.
+SUBSYSTEM=="input", KERNEL=="input[0-9]*", ATTR{name}=="FLASH Steam Input Compatible Xbox 360 Gamepad", RUN+="/usr/bin/python3 /usr/local/lib/flash-geforce-now-gamepad/flash_gfn_gamepad_profiles.py --apply-device /sys%p"

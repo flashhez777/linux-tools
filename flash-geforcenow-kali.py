@@ -46,11 +46,13 @@ QOS_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/m
 QOS_UNINSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-qos-scheduler-uninstall.sh"
 QOS_INSTALLER_MARKER = "FLASH_QOS_SCHEDULER_INSTALLER_V1"
 QOS_UNINSTALLER_MARKER = "FLASH_QOS_SCHEDULER_UNINSTALLER_V1"
-CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-geforce-now-controller-bridge.sh"
-CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh"
+CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-gfn-gamepad-kernel.sh"
+CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-gfn-gamepad-kernel.sh"
+FLASH_KERNEL_GAMEPAD_NAME = "FLASH Steam Input Compatible Xbox 360 Gamepad"
+FLASH_UHID_GAMEPAD_NAME = "FLASH GeForce NOW HID Controller"
 CONTROLLER_BRIDGE_INFO = (
-    "[FLASH][WARN] Unified controller HID service is not active. "
-    "Use --install-controller-bridge to install the kernel UHID-backed controller service."
+    "[FLASH][WARN] Native FLASH Xbox-compatible kernel gamepad driver is not loaded. "
+    "Use --install-controller-bridge to install the DKMS driver and USB/HID manager."
 )
 CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
 
@@ -382,16 +384,41 @@ def format_ultimate_features() -> str:
     ])
 
 
+def _controller_gamepad_source_ref() -> str:
+    """Resolve the pinned helper ref saved by the main installer."""
+    ref = os.environ.get("FLASH_GFN_GAMEPAD_REF", "").strip()
+    if not ref:
+        try:
+            ref = Path("/etc/flash-geforce-now-kali/source-ref").read_text(encoding="utf-8").strip()
+        except OSError:
+            ref = "main"
+    if (
+        not ref
+        or len(ref) > 128
+        or not re.fullmatch(r"[A-Za-z0-9._/-]+", ref)
+        or any(part in {"", ".", ".."} for part in ref.split("/"))
+    ):
+        return "main"
+    return ref
+
+
 def controller_bridge_install_command(uninstall: bool = False) -> str:
     suffix = " --uninstall" if uninstall else ""
+    ref = _controller_gamepad_source_ref()
     local_installer = Path(__file__).with_name(CONTROLLER_BRIDGE_INSTALLER_NAME)
     if local_installer.is_file() and not local_installer.is_symlink():
-        return "bash " + shlex.quote(str(local_installer)) + suffix
+        return (
+            "sudo env FLASH_GFN_GAMEPAD_REF=" + shlex.quote(ref)
+            + " bash " + shlex.quote(str(local_installer)) + suffix
+        )
+    url = (
+        "https://raw.githubusercontent.com/flashhez777/linux-tools/"
+        + ref + "/install-flash-gfn-gamepad-kernel.sh"
+    )
     return (
-        "curl -fsSL --retry 3 "
-        + CONTROLLER_BRIDGE_INSTALLER_URL
-        + " | bash -s --"
-        + suffix
+        "curl -fsSL --retry 3 " + shlex.quote(url)
+        + " | sudo env FLASH_GFN_GAMEPAD_REF=" + shlex.quote(ref)
+        + " bash -s --" + suffix
     )
 
 
@@ -400,7 +427,10 @@ def parse_flash_virtual_gamepads(contents: str) -> list[dict[str, list[str] | st
     found: list[dict[str, list[str] | str]] = []
     for block in re.split(r"\n\s*\n", contents):
         name_match = re.search(r'^N:\s*Name="([^"]*)"\s*$', block, re.MULTILINE)
-        if not name_match or name_match.group(1) != "FLASH GeForce NOW HID Controller":
+        if not name_match or name_match.group(1) not in {
+            FLASH_UHID_GAMEPAD_NAME,
+            FLASH_KERNEL_GAMEPAD_NAME,
+        }:
             continue
         handlers_match = re.search(r"^H:\s*Handlers=(.*)$", block, re.MULTILINE)
         handlers = handlers_match.group(1).split() if handlers_match else []
@@ -441,12 +471,23 @@ def controller_kernel_sync_status(
             "Check flash-hid-kernel-manager.service and its USB/HID event monitor."
         )
 
-    if not report.get("ready"):
+    kernel_driver_loaded = bool(report.get("flash_kernel_gamepad_loaded"))
+    uhid_available = bool(report.get("uhid_device"))
+    if not report.get("ready") or not (kernel_driver_loaded or uhid_available):
         modules = report.get("modules", {})
         missing = [
-            name for name in ("uhid", "evdev", "joydev")
+            name for name in ("evdev", "joydev")
             if not isinstance(modules, dict) or modules.get(name) == "unavailable"
         ]
+        # UHID is optional when the native FLASH input-core driver is loaded.
+        # Without that native route, report an unavailable UHID module even if
+        # a stale /dev/uhid node happens to exist.
+        if (
+            not kernel_driver_loaded
+            and isinstance(modules, dict)
+            and modules.get("uhid") == "unavailable"
+        ):
+            missing.append("uhid")
         handlers = report.get("input_handlers", {})
         absent_handlers = [
             name for name in ("evdev", "joydev")
@@ -457,8 +498,8 @@ def controller_kernel_sync_status(
             details.append("module(s): " + ", ".join(missing))
         if absent_handlers:
             details.append("handler(s): " + ", ".join(absent_handlers))
-        if not report.get("uhid_device"):
-            details.append("/dev/uhid is missing")
+        if not kernel_driver_loaded and not uhid_available:
+            details.append("uhid (/dev/uhid) and the FLASH kernel gamepad module are both unavailable")
         return (
             "[FLASH][WARN] Linux HID kernel manager is not ready"
             + (": " + "; ".join(details) if details else ".")
@@ -482,15 +523,62 @@ def controller_kernel_sync_status(
         "; ".join(detected)
         if detected else "No physical gamepad is currently attached; hot-plug monitoring is active"
     )
+    route = "native FLASH Xbox-compatible kernel driver" if kernel_driver_loaded else "UHID virtual controller"
     return (
-        f"[FLASH][OK] Linux HID kernel manager ready; report age={age}s; "
-        f"{report.get('controller_count', len(detected))} gamepad(s): {summary}. "
-        "NVIDIA Flatpak receives the virtual evdev/joydev devices through --device=input."
+        f"[FLASH][OK] Linux HID kernel manager ready via {route}; report age={age}s; "
+        f"{report.get('controller_count', len(detected))} physical gamepad(s): {summary}. "
+        "GeForce NOW receives the virtual evdev/joydev devices through --device=input."
     )
 
 
 def controller_bridge_startup_message() -> str:
-    """Verify service state, virtual kernel publication and active-seat device access."""
+    """Verify the native kernel path first, then retain the legacy UHID fallback."""
+    kernel_driver_loaded = Path("/sys/module/flash_gfn_gamepad").is_dir()
+    if kernel_driver_loaded:
+        manager_status = controller_kernel_sync_status()
+        if not manager_status.startswith("[FLASH][OK]"):
+            return manager_status
+        try:
+            devices = Path("/proc/bus/input/devices").read_text(encoding="utf-8")
+        except OSError as exc:
+            return (
+                "[FLASH][WARN] Native kernel gamepad driver and HID manager are ready, "
+                f"but Linux input enumeration could not be read: {exc}."
+            )
+        gamepads = parse_flash_virtual_gamepads(devices)
+        if not gamepads:
+            return (
+                "[FLASH][WARN] Native kernel gamepad driver and USB/HID manager are ready, "
+                "but no virtual Xbox-style gamepad is published yet. Connect or wake a physical controller."
+            )
+        unreadable = []
+        missing_joydev = []
+        for gamepad in gamepads:
+            if not gamepad["js_nodes"]:
+                missing_joydev.append(str(gamepad["name"]))
+            for node in [*gamepad["event_nodes"], *gamepad["js_nodes"]]:
+                device_path = Path("/dev/input") / node
+                if not os.access(device_path, os.R_OK):
+                    unreadable.append(str(device_path))
+        if missing_joydev:
+            return (
+                "[FLASH][WARN] Kernel gamepad is published, but joydev did not create a joystick node for "
+                + ", ".join(missing_joydev)
+                + ". Check CONFIG_INPUT_JOYDEV and /proc/bus/input/handlers."
+            )
+        if unreadable:
+            return (
+                "[FLASH][WARN] Virtual Xbox-style gamepad node(s) are not readable by this desktop session: "
+                + ", ".join(unreadable)
+                + ". Reload the FLASH udev rules and reconnect the controller."
+            )
+        return (
+            f"[FLASH][OK] Native FLASH kernel gamepad driver active; {len(gamepads)} virtual Xbox-style "
+            "controller(s) are published through readable evdev/joydev nodes. "
+            + manager_status
+            + " NVIDIA Flatpak is granted only --device=input."
+        )
+
     systemctl = shutil.which("systemctl")
     if not systemctl:
         return CONTROLLER_BRIDGE_INFO
@@ -519,11 +607,9 @@ def controller_bridge_startup_message() -> str:
     missing_joydev = []
     unreadable = []
     for gamepad in gamepads:
-        event_nodes = gamepad["event_nodes"]
-        js_nodes = gamepad["js_nodes"]
-        if not js_nodes:
+        if not gamepad["js_nodes"]:
             missing_joydev.append(str(gamepad["name"]))
-        for node in [*event_nodes, *js_nodes]:
+        for node in [*gamepad["event_nodes"], *gamepad["js_nodes"]]:
             device_path = Path("/dev/input") / node
             if not os.access(device_path, os.R_OK):
                 unreadable.append(str(device_path))
@@ -1596,7 +1682,7 @@ class FlashApp:
             ("Controller profiles / browser input test", self._launch_gamepad_test),
             ("Ultimate streaming profiles", self._show_ultimate_profiles),
             ("Linux Ultimate feature matrix", lambda: self._write(format_ultimate_features())),
-            ("Controller bridge setup", self._show_controller_bridge_instructions),
+            ("Kernel gamepad driver / HID manager", self._show_controller_bridge_instructions),
             ("Install adaptive CAKE QoS", lambda: self._background(run_qos_installer, "QoS install")),
             ("QoS scheduler status", lambda: self._background(qos_scheduler_status, "QoS status")),
             ("Remove / restore QoS", self._remove_qos_with_confirmation),
@@ -1722,8 +1808,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
     parser.add_argument("--gamepad-test", action="store_true", help="open the browser Gamepad API tester")
-    parser.add_argument("--install-controller-bridge", action="store_true", help="install the FLASH unified UHID controller service")
-    parser.add_argument("--remove-controller-bridge", action="store_true", help="uninstall the FLASH unified UHID controller service")
+    parser.add_argument("--install-controller-bridge", action="store_true", help="install the FLASH Xbox-compatible DKMS gamepad driver and USB/HID manager")
+    parser.add_argument("--remove-controller-bridge", action="store_true", help="uninstall the FLASH Xbox-compatible DKMS gamepad driver")
     parser.add_argument("--ultimate-profile", choices=tuple(ULTIMATE_STREAMING_PROFILES), help="print a bandwidth/eligibility preflight for an Ultimate streaming target")
     parser.add_argument("--ultimate-features", action="store_true", help="print the NVIDIA native Linux Ultimate feature and compatibility matrix")
     parser.add_argument("--install-qos-scheduler", action="store_true", help="install the optional FLASH adaptive CAKE/fq_codel system service")

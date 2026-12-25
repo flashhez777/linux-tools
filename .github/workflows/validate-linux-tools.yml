@@ -47,11 +47,12 @@ jobs:
           bash -n install-flash-igpu-control-panel.sh
           bash -n install-flash-geforce-now-kali.sh
           bash -n install-flash-geforce-now-controller-bridge.sh
+          bash -n install-flash-gfn-gamepad-kernel.sh
           systemd-analyze verify systemd/flash-geforce-now-controller.service systemd/flash-hid-kernel-manager.service
           bash -n install-flash-windows-gaming-kali.sh
           python3 -m py_compile flash-windows-gaming-kali.py flash-windows-gaming-kali-ui.py
           python3 -m py_compile flash_audio_control_center.py
-          python3 -m py_compile flash-geforcenow-kali.py
+          python3 -m py_compile flash-geforcenow-kali.py flash_gfn_gamepad_profiles.py
           python3 -m py_compile flash_gfn_native_integration.py flash_gfn_hid_service.py flash_hid_kernel_manager.py
           python3 -m py_compile flash_gfn_native_integration.py
           python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash_vain_hardware_access.py flash_vain_safe_controls.py flash_intel_kernel_backend.py flash_intel_autotune.py flash_intel_autotune_service.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_gpu_color_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
@@ -227,6 +228,15 @@ jobs:
       - name: Run FLASH GeForce NOW QoS integration tests
         run: python3 -m unittest discover -s tests -p test_flash_gfn_qos_integration.py -v
 
+      - name: Run FLASH kernel gamepad mapping regressions
+        run: python3 -m unittest discover -s tests -p test_flash_gfn_gamepad_kernel.py -v
+
+      - name: Run FLASH persistent kernel controller profile tests
+        run: python3 -m unittest discover -s tests -p test_flash_gfn_gamepad_profiles.py -v
+
+      - name: Run FLASH kernel gamepad DKMS installer contract tests
+        run: python3 -m unittest discover -s tests -p test_flash_gfn_gamepad_kernel_install.py -v
+
       - name: Run FLASH GeForce NOW controller, installer and Ultimate tests
         run: |
           python3 -m unittest discover -s tests -p test_flash_gfn_unified_hid.py -v
@@ -255,6 +265,8 @@ jobs:
           test -n "$KERNEL_HEADERS"
           make -C "$KERNEL_HEADERS" M="$GITHUB_WORKSPACE/drivers/flash-vain-ro" modules
           modinfo "$GITHUB_WORKSPACE/drivers/flash-vain-ro/flash_vain_ro.ko"
+          make -C "$KERNEL_HEADERS" M="$GITHUB_WORKSPACE/drivers/flash-gfn-gamepad" modules
+          modinfo "$GITHUB_WORKSPACE/drivers/flash-gfn-gamepad/flash_gfn_gamepad.ko"
           ! nm "$GITHUB_WORKSPACE/drivers/flash-vain-ro/flash_vain_ro.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)$'
 
   validate-flash-gfn-uhid-controller-service:

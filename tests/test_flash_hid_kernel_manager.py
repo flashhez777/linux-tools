@@ -223,6 +223,8 @@ class KernelHidIdentificationTests(unittest.TestCase):
 
     def test_manager_readiness_does_not_require_uhid_for_the_native_kernel_input_driver(self):
         with tempfile.TemporaryDirectory() as temporary:
+            module_root = Path(temporary) / "module"
+            (module_root / "flash_gfn_gamepad").mkdir(parents=True)
             with patch.object(manager, "discover_usb_devices", return_value=[]):
                 with patch.object(manager, "discover_gamepads", return_value=[]):
                     with patch.object(manager, "load_kernel_modules",
@@ -232,7 +234,7 @@ class KernelHidIdentificationTests(unittest.TestCase):
                             with patch.object(manager.shutil, "which", return_value=None):
                                 report = manager.synchronize(
                                     input_root=Path(temporary) / "input",
-                                    module_root=Path(temporary) / "module",
+                                    module_root=module_root,
                                     handlers_path=Path(temporary) / "handlers",
                                     usb_root=Path(temporary) / "usb",
                                     uhid_path=Path(temporary) / "dev" / "uhid",
@@ -241,6 +243,8 @@ class KernelHidIdentificationTests(unittest.TestCase):
 
         self.assertTrue(report["ready"])
         self.assertFalse(report["uhid_device"])
+        self.assertTrue(report["flash_kernel_gamepad_loaded"])
+        self.assertEqual(report["controller_route"], "kernel")
 
 
 if __name__ == "__main__":
