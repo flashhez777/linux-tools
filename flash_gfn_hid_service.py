@@ -60,39 +60,33 @@ BTN_JOYSTICK, BTN_DEAD = 0x120, 0x12F
 KEY_COUNT = 0x300
 EV_COUNT = 0x20
 
-# Linux input key codes in the order used by Chromium's XInput-style joydev
-# mapping. HID_BUTTON_USAGES below is sparse because the HID Button usage page
-# maps usage N directly to BTN_GAMEPAD + N - 1; contiguous usages would expose
-# BTN_C, BTN_Z, BTN_TL2/BTN_TR2 and BTN_THUMB in the wrong browser-facing slots.
-HID_BUTTON_CODES = (
+# Keep the first 11 XInput-standard positions stable. Button-page usages 1..15
+# are sparse to avoid BTN_C/BTN_Z/BTN_TL2/BTN_TR2 shifting browser indices.
+# Usages 17..56 map to Linux BTN_TRIGGER_HAPPY1..40: 40 additional buttons.
+STANDARD_BUTTON_CODES = (
     BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR,
     BTN_SELECT, BTN_START, BTN_MODE, BTN_THUMBL, BTN_THUMBR,
-    BTN_TRIGGER_HAPPY1, BTN_TRIGGER_HAPPY1 + 1,
-    BTN_TRIGGER_HAPPY1 + 2, BTN_TRIGGER_HAPPY1 + 3,
 )
+EXTENDED_BUTTON_CODES = tuple(BTN_TRIGGER_HAPPY1 + index for index in range(40))
+HID_BUTTON_CODES = STANDARD_BUTTON_CODES + EXTENDED_BUTTON_CODES
 BUTTON_INDEX = {code: index for index, code in enumerate(HID_BUTTON_CODES)}
 DPAD_CODES = {BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT}
 SONY_PRODUCTS = {0x05C4, 0x09CC, 0x0CE6, 0x0DF2}
 
-# Xbox-compatible Generic Desktop / Game Pad report. Input report ID 1:
-# 15 face/shoulder/menu/thumb/paddle buttons, 4-bit hat, LX/LY, LT,
-# RX/RY, RT. Output report ID 2 provides two motor magnitudes and two
-# reserved bytes; UHID_OUTPUT is consumed by this same service.
-HID_BUTTON_USAGES = (1, 2, 4, 5, 7, 8, 11, 12, 13, 14, 15, 17, 18, 19, 20)
+# Generic Desktop / Game Pad, numbered input report 1. The first 11 buttons
+# retain the standard layout; usages 17..56 map to BTN_TRIGGER_HAPPY1..40.
+# 51 button bits plus 13 padding bits form a 64-bit field, followed by hat,
+# sticks and triggers.
+HID_BUTTON_USAGES = (1, 2, 4, 5, 7, 8, 11, 12, 13, 14, 15) + tuple(range(17, 57))
 
 HID_REPORT_DESCRIPTOR = bytes((
     0x05,0x01, 0x09,0x05, 0xA1,0x01, 0x85,0x01,
     0x05,0x09, 0x15,0x00, 0x25,0x01,
-    # The explicit usage IDs are intentional. hid-input maps Button-page
-    # usages by numeric ID into BTN_GAMEPAD + usage-1, so a contiguous 1..16
-    # range would accidentally create BTN_C, BTN_Z, BTN_TL2/BTN_TR2 and BTN_THUMB
-    # in the joydev button array. Sparse usages preserve the expected Xbox order.
-    0x09,0x01, 0x09,0x02, 0x09,0x04, 0x09,0x05,
-    0x09,0x07, 0x09,0x08, 0x09,0x0B, 0x09,0x0C,
-    0x09,0x0D, 0x09,0x0E, 0x09,0x0F,
-    0x09,0x11, 0x09,0x12, 0x09,0x13, 0x09,0x14,
-    0x75,0x01, 0x95,0x0F, 0x81,0x02,
-    0x75,0x01, 0x95,0x01, 0x81,0x03,
+    # Sparse usage IDs preserve the first 11 standard buttons; 17..56
+    # expose 40 additional button slots using the kernel's trigger-happy map.
+    *tuple(byte for usage in HID_BUTTON_USAGES for byte in (0x09, usage)),
+    0x75,0x01, 0x95,0x33, 0x81,0x02,
+    0x75,0x01, 0x95,0x0D, 0x81,0x03,
     # Generic Desktop Hat Switch: Chromium maps the resulting Linux
     # ABS_HAT0X/ABS_HAT0Y axes into the four standard Gamepad D-pad buttons.
     # The source EV_KEY D-pad is merged into this hat state by report_bytes().
@@ -295,12 +289,16 @@ def _default_axis_map(abs_info: dict[int, tuple[int, int, int]]) -> dict[int, in
 
 
 def _is_supported_source_button(code: int) -> bool:
+    """Accept every valid EV_KEY code emitted by a discovered controller node."""
+    return 0 < code < KEY_COUNT
+
+
+def _is_gamepad_source_button(code: int) -> bool:
+    """Recognize controller button classes without treating keyboards as gamepads."""
     return (
         code in BUTTON_INDEX
         or code in DPAD_CODES
-        or BTN_0 <= code <= 0x10F
-        or BTN_JOYSTICK <= code <= BTN_DEAD
-        or 0x140 <= code <= 0x15F
+        or 0x100 <= code <= 0x15F
         or BTN_TRIGGER_HAPPY1 <= code <= BTN_TRIGGER_HAPPY1 + 39
     )
 
@@ -312,7 +310,7 @@ def _has_gamepad_capabilities(key_bits: bytes | bytearray,
         return True
     button_count = sum(
         1 for code in range(KEY_COUNT)
-        if _has_bit(key_bits, code) and _is_supported_source_button(code)
+        if _has_bit(key_bits, code) and _is_gamepad_source_button(code)
     )
     has_axes = any(_has_bit(abs_bits, code) for code in (
         ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_THROTTLE,
@@ -587,7 +585,7 @@ class Controller:
             axis_targets[target] = source
 
     def _automatic_button_map(self, profile: dict[str, Any]) -> dict[int, int]:
-        """Map every advertised physical button into the canonical 15-button HID."""
+        """Map every advertised EV_KEY control into the 51-button virtual HID."""
         result: dict[int, int] = {}
         preset = self._effective_preset(profile)
         mode = profile.get("mode", "auto")
@@ -691,7 +689,7 @@ class Controller:
         rx = max(-32768, min(32767, axes_out[ABS_RX]))
         ry = max(-32768, min(32767, axes_out[ABS_RY]))
         rt = max(0, min(255, axes_out[ABS_RZ]))
-        return b"\x01" + struct.pack("<HBhhBhhB",
+        return b"\x01" + struct.pack("<QBhhBhhB",
                                      button_bits, _hat_value(hat_x, hat_y),
                                      lx, ly, lt, rx, ry, rt)
 
@@ -1035,7 +1033,7 @@ def list_devices() -> int:
 
 def self_test() -> int:
     assert len(HID_REPORT_DESCRIPTOR) < 4096
-    assert len(HID_BUTTON_CODES) == 15
+    assert len(HID_BUTTON_CODES) == 51
     assert _normalise_stick(-32768, -32768, 32767, 0) == -32768
     assert _normalise_stick(0, -32768, 32767, 0) == 0
     assert _normalise_stick(0, -32768, 32767, 3) == 0
@@ -1043,8 +1041,8 @@ def self_test() -> int:
     assert _normalise_trigger(0, 0, 255) == 0
     assert _normalise_trigger(255, 0, 255) == 255
     assert [_hat_value(x, y) for x, y in ((0,-1),(1,-1),(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1),(0,0))] == list(range(9))
-    report = b"\x01" + struct.pack("<HBhhBhhB", 0xFFFF, 8, 0, 0, 0, 0, 0, 0)
-    assert len(report) == 14
+    report = b"\x01" + struct.pack("<QBhhBhhB", (1 << 51) - 1, 8, 0, 0, 0, 0, 0, 0)
+    assert len(report) == 20
     assert len(_create2.__name__) > 0
     print("[FLASH][HID] Static HID descriptor, report packing and mapping self-tests passed.")
     return 0
