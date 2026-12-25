@@ -347,11 +347,14 @@ static void flash_report_button(struct flash_gfn_state *state,
 
 	if (override != FLASH_BUTTON_NONE) {
 		target = override;
-	} else if (state->family == FLASH_PROFILE_XBOX360) {
+	} else if (state->family == FLASH_PROFILE_DUALSHOCK4 ||
+		   state->family == FLASH_PROFILE_DUALSENSE ||
+		   state->family == FLASH_PROFILE_DUALSENSE_EDGE) {
 		/*
-		 * Older xpad-compatible controllers label the left/top face
-		 * positions with legacy X/Y aliases. Normalize the physical
-		 * positions to BTN_WEST/BTN_NORTH for browser-standard mapping.
+		 * Linux xpad reports Xbox X/Y in its native BTN_X/BTN_Y
+		 * positions (BTN_NORTH/BTN_WEST aliases). Sony reports Square
+		 * on BTN_WEST and Triangle on BTN_NORTH. Convert only Sony's
+		 * layout to the Xbox virtual pad's left/top X/Y positions.
 		 */
 		if (source_code == BTN_NORTH)
 			target = BTN_WEST;
@@ -589,7 +592,8 @@ static ssize_t flash_button_map_store(struct device *dev,
 		}
 		if (source >= KEY_CNT || target >= KEY_CNT ||
 		    !test_bit(source, state->source->keybit) ||
-		    !flash_supported_button(target)) {
+		    !flash_supported_button(target) ||
+		    !test_bit(target, state->virtual->keybit)) {
 			error = -ERANGE;
 			goto out;
 		}
@@ -666,7 +670,8 @@ static ssize_t flash_axis_map_store(struct device *dev,
 		}
 		if (source >= ABS_CNT || target >= ABS_CNT ||
 		    !flash_has_axis(state->source, source) ||
-		    !flash_supported_axis(target)) {
+		    !flash_supported_axis(target) ||
+		    !test_bit(target, state->virtual->absbit)) {
 			error = -ERANGE;
 			goto out;
 		}
