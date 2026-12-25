@@ -2,7 +2,7 @@
 # FLASH_GEFORCE_NOW_KALI_INSTALLER_V1
 set -Eeuo pipefail
 
-RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
+RAW_BASE="${FLASH_GFN_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"
 APP_ID="com.nvidia.geforcenow"
 DATA_HOME="$HOME/.local/share"
 if printenv XDG_DATA_HOME >/dev/null 2>&1; then DATA_HOME="$(printenv XDG_DATA_HOME)"; fi
@@ -207,7 +207,7 @@ if [ "$INSTALL_CONTROLLER_BRIDGE" -eq 1 ]; then
         log "FLASH kernel-native controller mapper and per-device profile manager are already active."
     else
         log "Building and installing the FLASH kernel-native controller mapper through DKMS."
-        bash "$BRIDGE_INSTALLER_FILE" || fail "Kernel controller driver installation failed. Fix the reported kernel/header/signing issue and rerun this installer."
+        FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE" || fail "Kernel controller driver installation failed. Fix the reported kernel/header/signing issue and rerun this installer."
         [ -d /sys/module/flash_gfn_input ] || fail "DKMS installer returned but flash_gfn_input is not loaded."
         systemctl is-active --quiet flash-gfn-input-profiles.service || fail "Kernel mapper loaded but its per-controller profile manager is not active."
         log "FLASH kernel-native controller mapper and profile manager are active."
