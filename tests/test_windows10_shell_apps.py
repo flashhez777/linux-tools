@@ -512,9 +512,10 @@ class Windows10ShellAppsTests(unittest.TestCase):
             "flash-windows10-start.desktop",
             "flash-windows10-search.desktop",
             "flash-windows10-task-view.desktop",
-            "Exec=xfce4-popup-whiskermenu",
+            "Exec=flash-start-menu",
             "Exec=xfce4-appfinder --collapsed",
             "flash-task-view",
+            "flash-start-menu",
             "stop_windows10_tint2_taskbar",
         ):
             self.assertIn(value, self.profile)
@@ -525,15 +526,20 @@ class Windows10ShellAppsTests(unittest.TestCase):
             ".config/autostart/flash-windows10-taskbar.desktop",
             ".local/bin/flash-windows10-taskbar",
             ".local/bin/flash-task-view",
+            ".local/bin/flash-start-menu",
             ".local/share/applications/flash-windows10-start.desktop",
             ".local/share/applications/flash-windows10-search.desktop",
             ".local/share/applications/flash-windows10-task-view.desktop",
+            ".local/share/applications/flash-windows10-browser.desktop",
+            ".local/share/applications/flash-windows10-terminal-pinned.desktop",
         ):
             self.assertIn(value, self.profile)
-        for package in ("tint2", "wmctrl", "xfce4-whiskermenu-plugin"):
+        for package in ("tint2", "wmctrl"):
             self.assertIn(package, self.installer)
         self.assertIn("tint2", self.profile)
-        self.assertIn("pkill -x tint2", self.profile)
+        self.assertIn("kill -TERM", self.profile)
+        self.assertIn("valid_owned_pid", self.profile)
+        self.assertIn("xfce4-panel --quit", self.profile)
 
     def test_custom_xfwm_theme_preserves_panel_plugins_while_applying_taskbar(self):
         start = self.profile.index("apply_xfce_windows10_taskbar() {")
