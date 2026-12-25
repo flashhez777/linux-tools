@@ -3116,6 +3116,7 @@ install_windows10_shell_apps() {
     "flash_windows10_run.py|FLASH_WINDOWS10_RUN_DIALOG_V1"
     "flash_windows10_snipping_tool.py|FLASH_WINDOWS10_SNIPPING_TOOL_V1"
     "flash_windows10_shortcuts.py|FLASH_WINDOWS10_SHORTCUT_MANAGER_V1"
+    "flash_windows10_task_view.py|FLASH_WINDOWS10_TASK_VIEW_V1"
   )
 
   command -v python3 >/dev/null 2>&1 || {
@@ -3221,6 +3222,7 @@ EOF
   write_wrapper flash-run flash_windows10_run.py || true
   write_wrapper flash-snipping-tool flash_windows10_snipping_tool.py || true
   write_wrapper flash-windows10-experience flash_windows10_shortcuts.py || true
+  write_wrapper flash-task-view flash_windows10_task_view.py || true
 
   write_desktop_entry() {
     local desktop_id="$1" name="$2" comment="$3" command_name="$4"
@@ -3333,6 +3335,9 @@ EOF
   write_desktop_entry flash-windows10-snipping-tool.desktop \
     "Snipping Tool" "Capture a region, window or full screen" \
     flash-snipping-tool applets-screenshooter "Graphics;Utility;" "" "" || true
+  write_desktop_entry flash-windows10-task-view.desktop \
+    "Task View" "Switch between open windows and virtual desktops" \
+    flash-task-view view-grid "System;Utility;" "" "" || true
 
   write_windows10_exo_file_manager_helper
   if command -v xdg-mime >/dev/null 2>&1; then
@@ -3353,7 +3358,7 @@ EOF
   xfconf_set xfce4-keyboard-shortcuts \
     '/commands/custom/<Primary><Shift>Escape' "$bin_dir/flash-task-manager" string ||
     warn "Could not bind Ctrl+Shift+Esc to FLASH Task Manager."
-  info "Installed FLASH Explorer, Task Manager, Settings, Run, Snipping Tool, winver, DWM controls, Windows Media Player, and Photos as user applications."
+  info "Installed FLASH Explorer, Task Manager, Task View, Settings, Run, Snipping Tool, winver, DWM controls, Windows Media Player, and Photos as user applications."
 }
 
 write_windows10_xfce_launchers() {
