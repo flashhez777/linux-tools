@@ -3417,13 +3417,6 @@ write_windows10_tint2_taskbar() {
       return 0
     }
   done
-  start_exec="$(command -v xfce4-popup-whiskermenu 2>/dev/null || true)"
-  if [[ -z "$start_exec" ]]; then
-    warn "Whisker popup command is unavailable; using Xfce App Finder for the Start button."
-    start_exec="$(command -v xfce4-appfinder)"
-    start_exec+=" --collapsed"
-  fi
-
   for directory in "$HOME/.config" "$config_dir" "$autostart_dir" "$applications" "$bin_dir"; do
     if [[ -L "$directory" ]]; then
       warn "Refusing to install the Windows 10 taskbar through a symbolic-link directory: $directory"
