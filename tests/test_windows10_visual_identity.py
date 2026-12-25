@@ -273,8 +273,9 @@ class Windows10VisualIdentityTests(unittest.TestCase):
         self.assertIn('"$root/default-category" 0 int', modern)
         self.assertNotIn('"$root/display-recent-default"', modern)
 
-        legacy_start = self.source.index("WHISKERSETTINGS")
-        legacy_end = self.source.index("WHISKERSETTINGS", legacy_start + 1)
+        legacy_marker = "done <<'WHISKERSETTINGS'\\n"
+        legacy_start = self.source.index(legacy_marker) + len(legacy_marker)
+        legacy_end = self.source.index("\\nWHISKERSETTINGS", legacy_start)
         legacy = self.source[legacy_start:legacy_end]
         self.assertIn("default-category|0", legacy)
         self.assertIn("display-recent-default|false", legacy)
