@@ -7,10 +7,10 @@ RAW_BASE="${RAW_BASE%/}"
 FLASH_GFN_GAMEPAD_REF="${FLASH_GFN_GAMEPAD_REF:-${RAW_BASE##*/}}"
 case "$RAW_BASE" in
     https://raw.githubusercontent.com/flashhez777/linux-tools/*) ;;
-    *) printf "[FLASH][ERROR] FLASH_GFN_RAW_BASE must use this repository over HTTPS.\\n" >&2; exit 2 ;;
+    *) printf "[FLASH][ERROR] FLASH_GFN_RAW_BASE must use this repository over HTTPS.\n" >&2; exit 2 ;;
 esac
 case "$FLASH_GFN_GAMEPAD_REF" in
-    ""|/*|*/../*|../*|*/..|*[!A-Za-z0-9._/-]*) printf "[FLASH][ERROR] Invalid FLASH_GFN_GAMEPAD_REF.\\n" >&2; exit 2 ;;
+    ""|/*|*/../*|../*|*/..|*[!A-Za-z0-9._/-]*) printf "[FLASH][ERROR] Invalid FLASH_GFN_GAMEPAD_REF.\n" >&2; exit 2 ;;
 esac
 export FLASH_GFN_RAW_BASE="$RAW_BASE" FLASH_GFN_GAMEPAD_REF
 APP_ID="com.nvidia.geforcenow"
