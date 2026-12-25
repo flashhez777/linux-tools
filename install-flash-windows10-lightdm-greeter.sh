@@ -5,9 +5,9 @@
 set -Eeuo pipefail
 
 readonly MARKER="FLASH_WINDOWS10_LIGHTDM_GREETER_V1"
-SYSTEM_ROOT="\${FLASH_SYSTEM_ROOT:-/}"
+SYSTEM_ROOT="${FLASH_SYSTEM_ROOT:-/}"
 STATE_REL="var/lib/flash-windows10-lightdm-greeter"
-STATE_DIR="\${SYSTEM_ROOT%/}/\${STATE_REL}"
+STATE_DIR="${SYSTEM_ROOT%/}/${STATE_REL}"
 BACKUP_DIR="$STATE_DIR/original"
 MANIFEST="$STATE_DIR/manifest"
 CONFIG_REL="etc/lightdm/lightdm-gtk-greeter.conf"
@@ -24,7 +24,7 @@ warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
 fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
 target_path() {
-  printf '%s/%s' "\${SYSTEM_ROOT%/}" "$1"
+  printf '%s/%s' "${SYSTEM_ROOT%/}" "$1"
 }
 
 usage() {
@@ -60,7 +60,7 @@ HELP
 }
 
 test_mode() {
-  [[ "\${FLASH_TEST_MODE:-0}" == "1" ]]
+  [[ "${FLASH_TEST_MODE:-0}" == "1" ]]
 }
 
 require_privilege() {
@@ -74,10 +74,10 @@ require_privilege() {
 
 safe_path_chain() {
   local relative="$1" current part
-  current="\${SYSTEM_ROOT%/}"
+  current="${SYSTEM_ROOT%/}"
   [[ -n "$current" ]] || current="/"
   IFS='/' read -r -a _parts <<< "$relative"
-  for part in "\${_parts[@]}"; do
+  for part in "${_parts[@]}"; do
     [[ -n "$part" ]] || continue
     if [[ "$current" == "/" ]]; then current="/$part"; else current="$current/$part"; fi
     [[ ! -L "$current" ]] || fail "Refusing to follow a symbolic-link system path: $current"
@@ -100,10 +100,10 @@ assert_safe_source_tree() {
 resolve_source_home() {
   local candidate="$SOURCE_HOME"
   if [[ -z "$candidate" ]]; then
-    if [[ -n "\${SUDO_USER:-}" ]]; then
+    if [[ -n "${SUDO_USER:-}" ]]; then
       candidate="$(getent passwd "$SUDO_USER" | awk -F: 'NR == 1 {print $6}')"
     else
-      candidate="\${HOME:-}"
+      candidate="${HOME:-}"
     fi
   fi
   [[ -n "$candidate" && -d "$candidate" ]] || fail "Cannot resolve the desktop user's home directory; pass --source-home /home/USER."
@@ -260,13 +260,13 @@ choose_system_font() {
   fi
   for candidate in "Segoe UI" "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
     result="$(fc-match -f '%{family[0]}|%{file}' "$candidate" 2>/dev/null | head -n 1 || true)"
-    family="\${result%%|*}"
-    font_file="\${result#*|}"
+    family="${result%%|*}"
+    font_file="${result#*|}"
     case "$font_file" in
       /usr/share/fonts/*|/usr/local/share/fonts/*) ;;
       *) continue ;;
     esac
-    [[ "\${family,,}" == "\${candidate,,}" ]] || continue
+    [[ "${family,,}" == "${candidate,,}" ]] || continue
     printf '%s 10\n' "$candidate"
     return
   done
@@ -373,8 +373,8 @@ install_profile() {
   [[ -d "$copy_source_cursors" ]] || fail "The generated Windows 10 cursor theme is missing: $copy_source_cursors. Run the main profile first."
 
   wallpaper_record="$(source_wallpaper)"
-  wallpaper_source="\${wallpaper_record%%|*}"
-  wallpaper_relative="\${wallpaper_record#*|}"
+  wallpaper_source="${wallpaper_record%%|*}"
+  wallpaper_relative="${wallpaper_record#*|}"
   wallpaper_destination="$(target_path "$wallpaper_relative")"
 
   create_backup
@@ -431,12 +431,12 @@ status() {
   printf '  GTK theme: %s\n' "$([[ -d "$theme" ]] && echo present || echo missing)"
   printf '  Icon theme: %s\n' "$([[ -d "$icons" ]] && echo present || echo missing)"
   printf '  Cursor theme: %s\n' "$([[ -d "$cursors" ]] && echo present || echo missing)"
-  printf '  Wallpaper: %s\n' "\${wallpaper:-missing}"
+  printf '  Wallpaper: %s\n' "${wallpaper:-missing}"
   printf '  First-run backup: %s\n' "$([[ -f "$MANIFEST" ]] && echo present || echo absent)"
 }
 
 main() {
-  local command="\${1:-install}"
+  local command="${1:-install}"
   if (($#)); then shift; fi
   case "$command" in
     help|-h|--help)
