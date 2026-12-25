@@ -789,7 +789,7 @@ On Kali/Xfce the profile keeps the existing **Xfce panel, panel plug-in order, K
 
 The appearance layer covers GTK 2/3/4, Xfce Terminal and Mousepad. It selects a Kali, Mint, Arc or Adwaita dark GTK theme only when that theme is already installed. Icon and cursor themes are similarly chosen from installed options; FLASH does not install a competing icon pack or replace Kali's icon identity. KDE Plasma receives a matching color scheme, and GNOME/Cinnamon/MATE dark preferences are applied only when their native settings schemas are available.
 
-Xfce continues to use **Xfwm4 and its built-in compositor**. The profile enables the native compositor, uses automatic VBlank selection, and applies conservative window shadows, focus and snapping settings. It does not start Picom/Compton or a second compositor. A subtle 3840 × 2160 OLED-black hybrid wallpaper completes the look.
+Xfce continues to use **Xfwm4 and its built-in compositor**. The profile enables the native compositor, uses automatic VBlank selection, and applies conservative window shadows, focus and snapping settings. It does not start Picom/Compton or a second compositor. The advanced **Xfwm4 Compositor Tuning** panel is installed as `flash-dwm` when the GTK3/PyGObject runtime is available; it exposes the supported compositor, VBlank, opacity, focus, window placement and Alt+Tab controls from Kali's application menu. A subtle 3840 × 2160 OLED-black hybrid wallpaper completes the look.
 
 ### Automated installer
 
