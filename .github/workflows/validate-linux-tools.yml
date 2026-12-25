@@ -248,6 +248,13 @@ jobs:
           nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -q 'input_register_handler'
           nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -q 'input_grab_device'
           ! nm "$GITHUB_WORKSPACE/drivers/flash-gfn-input/flash_gfn_input.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)
+      - name: Run focused GeForce NOW controller and performance tests
+        run: |
+          bash -n install-flash-geforce-now-kali.sh install-flash-geforce-now-controller-bridge.sh
+          python3 -m py_compile flash-geforcenow-kali.py flash_gfn_input_profiles.py
+          python3 -m unittest discover -s tests -p test_flash_gfn_kernel_input_driver.py -v
+          python3 -m unittest discover -s tests -p test_flash_geforcenow_kali.py -v
+          python3 -m unittest discover -s tests -p test_flash_geforcenow_kali_install.py -v
   validate-android-windows-installer:
     runs-on: windows-latest
     steps:
@@ -266,13 +273,6 @@ jobs:
           }
           Write-Host 'PowerShell parser accepted the installer.'
 
-      - name: Run focused GeForce NOW controller and performance tests
-        run: |
-          bash -n install-flash-geforce-now-kali.sh install-flash-geforce-now-controller-bridge.sh
-          python3 -m py_compile flash-geforcenow-kali.py flash_gfn_input_profiles.py
-          python3 -m unittest discover -s tests -p test_flash_gfn_kernel_input_driver.py -v
-          python3 -m unittest discover -s tests -p test_flash_geforcenow_kali.py -v
-          python3 -m unittest discover -s tests -p test_flash_geforcenow_kali_install.py -v
   validate-android-windows-installer:
     runs-on: windows-latest
     steps:
