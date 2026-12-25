@@ -148,7 +148,7 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             "3840×2160",
             "Windows 10 icon theme",
             "Windows-style pointer",
-            "cursor size 24",
+            "24px",
             "Recycle Bin",
             "This PC",
             "Microsoft",
