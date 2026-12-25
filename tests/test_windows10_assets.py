@@ -8,8 +8,8 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE = ROOT / "flash-oled-dark-mode-kali.sh"
-INSTALLER = ROOT / "install-flash-windows10-xfce.sh"
+PROFILE = ROOT / "flash-windows10-light-oled-legacy.sh"
+INSTALLER = ROOT / "install-flash-windows10-xfce-legacy.sh"
 THUNAR_MODULE = ROOT / "assets" / "flash_thunar_sound.c"
 
 
