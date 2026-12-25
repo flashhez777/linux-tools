@@ -98,11 +98,14 @@ What it does:
   5. Configures an already-existing Whisker/Applications Menu button with the
      Windows 10 four-pane Start icon and verifies the result.
 
-Panel safety:
-  Existing panel geometry, plugin IDs, item order, launchers, tray and clock are
-  preserved. This installer never creates, deletes, moves, reorders or restarts
-  a panel item. If no menu item exists, the Whisker package may be installed,
-  but the installer will not add a new item to the panel.
+Windows 10 taskbar:
+  The panel containing Start becomes a bottom, full-width, 40px taskbar.
+  Additional Xfce panels auto-hide. Existing panel IDs, plug-ins, launcher
+  entries, tray, clock and plug-in order remain in place. Original panel
+  geometry and visibility are backed up for explicit rollback. When no
+  supported Start menu exists, the profile asks Xfce to add the Whisker plug-in.
+  The desktop gets This PC and Recycle Bin shortcuts; Kali Undercover's
+  appearance toggle is hidden through a reversible per-user menu override.
 
 Options:
   --skip-dependencies  Do not use apt/sudo; fail when a prerequisite is missing.
@@ -203,7 +206,7 @@ ensure_dependencies() {
       fail "The Whisker plugin package is missing. Re-run without --skip-dependencies."
     }
     install_missing_packages xfce4-whiskermenu-plugin
-    log "The Whisker package is installed, but no panel item was created; existing panel items remain untouched."
+    log "Whisker is installed; the profile will add its Start-menu plug-in if the current panel has none."
   fi
 }
 
@@ -222,6 +225,12 @@ download_profile() {
     fail "Downloaded profile is missing Xfce menu detection."
   grep -Fq 'apply_windows10_start_menu() {' "$downloaded" ||
     fail "Downloaded profile is missing Windows 10 Start-menu configuration."
+  grep -Fq 'apply_xfce_windows10_taskbar() {' "$downloaded" ||
+    fail "Downloaded profile is missing the Windows 10 taskbar replacement."
+  grep -Fq 'WINDOWS10_TASKBAR_POSITION="p=8;x=0;y=0"' "$downloaded" ||
+    fail "Downloaded profile is missing the bottom Windows 10 taskbar position."
+  grep -Fq 'write_windows10_desktop_identity() {' "$downloaded" ||
+    fail "Downloaded profile is missing the Windows desktop identity shortcuts."
   grep -Fq 'xfconf_set xfce4-panel "$root/button-icon" "start-here" string' "$downloaded" ||
     fail "Downloaded profile is missing the Windows 10 Start icon."
   grep -Fq 'xfconf_set xfce4-panel "$root/default-category" 0 int' "$downloaded" ||
@@ -270,7 +279,7 @@ verify_start_menu() {
   fi
   if [[ -z "$(xfce_menu_plugins)" ]]; then
     warn "No existing Whisker/Applications Menu item was found."
-    warn "The desktop profile is installed, but no panel item was created. Add Whisker Menu once from Xfce Panel > Add New Items if you want a visible Start button."
+    warn "No Start-menu plug-in was detected after profile application; the taskbar was styled, but the Start button may need to be added from Xfce Panel > Add New Items."
     return 0
   fi
   fail "The existing menu item did not report the Windows 10 Start icon after configuration. Check the Xfce panel and ~/.local/state/flash-oled-dark-mode/."
