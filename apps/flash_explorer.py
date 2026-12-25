@@ -356,6 +356,7 @@ class FileExplorerWindow(Gtk.Window):
                             "directory": is_directory,
                             "symlink": is_symlink,
                             "date": self._format_date(info.st_mtime),
+                            "modified_timestamp": info.st_mtime,
                             "type": "File folder" if is_directory else file_kind(entry.path, False),
                             "size": "" if is_directory else human_size(size),
                             "size_bytes": size,
@@ -374,7 +375,7 @@ class FileExplorerWindow(Gtk.Window):
         visible = 0
         sort_functions = {
             "name": lambda item: item["name"].casefold(),
-            "modified": lambda item: item["date"],
+            "modified": lambda item: item["modified_timestamp"],
             "type": lambda item: item["type"].casefold(),
             "size": lambda item: item["size_bytes"],
         }
@@ -632,6 +633,32 @@ class FileExplorerWindow(Gtk.Window):
     def _menu_separator(menu: Gtk.Menu) -> None:
         menu.append(Gtk.SeparatorMenuItem())
 
+    def _open_context_selection(self) -> None:
+        paths = self._selected_paths()
+        if not paths:
+            return
+        if len(paths) == 1:
+            self._open_current_selection()
+            return
+
+        errors = []
+        for path in paths:
+            try:
+                if os.path.isdir(path):
+                    subprocess.Popen(
+                        [sys.executable, str(Path(__file__).resolve()), path],
+                        close_fds=True,
+                        start_new_session=True,
+                    )
+                else:
+                    Gio.AppInfo.launch_default_for_uri(
+                        Gio.File.new_for_path(path).get_uri(), None
+                    )
+            except (OSError, GLib.Error) as error:
+                errors.append(f"{os.path.basename(path)}: {error}")
+        if errors:
+            self._show_error("Some items could not be opened", "\n".join(errors))
+
     def _open_in_new_window(self) -> None:
         paths = self._selected_paths()
         if len(paths) != 1:
@@ -734,6 +761,11 @@ class FileExplorerWindow(Gtk.Window):
         self._menu_separator(submenu)
         self._menu_item(
             submenu,
+            "Ascending",
+            lambda: self.set_sort_order(self.sort_key, False),
+        )
+        self._menu_item(
+            submenu,
             "Descending",
             lambda: self.set_sort_order(self.sort_key, True),
         )
@@ -776,15 +808,18 @@ class FileExplorerWindow(Gtk.Window):
         menu.get_style_context().add_class("windows10-context-menu")
 
         if not background and paths:
-            self._menu_item(menu, "Open", self._open_current_selection)
+            self._menu_item(menu, "Open", self._open_context_selection)
             if len(paths) == 1:
                 selected = paths[0]
+                is_directory = os.path.isdir(selected)
                 self._menu_item(
                     menu,
                     "Open in new window",
                     self._open_in_new_window,
-                    os.path.isdir(selected),
+                    is_directory,
                 )
+                if is_directory:
+                    self._menu_item(menu, "Open in Terminal", self._open_terminal_here)
             open_with = Gtk.MenuItem.new_with_label("Open with")
             open_with.set_submenu(self._build_open_with_submenu(paths))
             menu.append(open_with)
@@ -799,7 +834,7 @@ class FileExplorerWindow(Gtk.Window):
                 self._menu_item(menu, "Rename", self.rename_selected)
             self._menu_item(menu, "Move to Recycle Bin", self.trash_selected)
             self._menu_separator(menu)
-            self._menu_item(menu, "Properties", self.show_properties)
+            self._menu_item(menu, "Properties", self.show_properties, len(paths) == 1)
         else:
             view = Gtk.MenuItem.new_with_label("View")
             view_submenu = Gtk.Menu()
