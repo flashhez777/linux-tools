@@ -1007,7 +1007,7 @@ sudo bash "$HOME/.local/bin/flash-windows10-lightdm-greeter.sh" install --source
 Check or roll back the greeter separately:
 
 ```bash
-bash "$HOME/.local/bin/flash-windows10-lightdm-greeter.sh" status
+sudo bash "$HOME/.local/bin/flash-windows10-lightdm-greeter.sh" status
 sudo bash "$HOME/.local/bin/flash-windows10-lightdm-greeter.sh" restore
 ```
 
