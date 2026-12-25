@@ -51,6 +51,10 @@ class IntelColorTunerTests(unittest.TestCase):
         ):
             self.assertIn(value, self.source)
 
+    def test_colord_icc_guard_runs_before_any_gamma_helper_write(self):
+        apply = self.source.split("apply_current() {", 1)[1].split("apply_saved_output_colors()", 1)[0]
+        self.assertLess(apply.index("has_active_colord_display_profile"), apply.index("ensure_helper"))
+
     def test_does_not_change_kernel_or_device_permissions(self):
         for forbidden in ("modprobe -r", "rmmod ", "chmod 666 /dev/dri",
                           "setfacl -m", "setcap "):
