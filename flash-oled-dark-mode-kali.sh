@@ -22,6 +22,8 @@ THUNAR_SOUND_MODULE="$HOME/.local/lib/gtk-3.0/modules/libflash-thunar-sound.so"
 WINDOWS10_SOUND_THEME="FLASH-Windows10"
 WINDOWS10_SOUND_THEME_DIR="$HOME/.local/share/sounds/$WINDOWS10_SOUND_THEME"
 WINDOWS10_STARTUP_SOUND_AUTOSTART="$AUTOSTART_DIR/flash-windows10-startup-sound.desktop"
+WINDOWS10_APPS_BASE_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/apps"
+WINDOWS10_APPS_DIR="$HOME/.local/lib/flash-windows10/apps"
 WINDOWS10_DEFAULT_WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows10-default-hero-4k.jpg"
 WINDOWS10_DEFAULT_WALLPAPER_URL="https://www.sunjw.us/blog/wp-content/uploads/2018/11/img0_3840x2160.jpg"
 WINDOWS10_DEFAULT_WALLPAPER_MIRROR="https://www.deskmodder.de/blog/wp-content/uploads/2017/03/win10.jpg"
@@ -209,6 +211,18 @@ target_files() {
     '.local/share/applications/flash-windows10-file-manager.desktop' \
     '.local/share/applications/flash-windows10-task-manager.desktop' \
     '.local/share/applications/flash-windows10-terminal.desktop' \
+    '.local/share/applications/flash-windows10-winver.desktop' \
+    '.local/share/applications/flash-windows10-dwm.desktop' \
+    '.local/share/applications/flash-windows10-media-player.desktop' \
+    '.local/share/applications/flash-windows10-photo-viewer.desktop' \
+    '.config/mimeapps.list' \
+    '.local/lib/flash-windows10/apps' \
+    '.local/bin/flash-explorer' \
+    '.local/bin/flash-task-manager' \
+    '.local/bin/winver' \
+    '.local/bin/flash-dwm' \
+    '.local/bin/flash-media-player' \
+    '.local/bin/flash-photo-viewer' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
@@ -523,6 +537,7 @@ xfconf_targets() {
     'xsettings|/Net/EnableInputFeedbackSounds' \
     'xsettings|/Net/SoundThemeName' \
     'xsettings|/Gtk/Modules' \
+    'xfce4-keyboard-shortcuts|/commands/custom/<Primary><Shift>Escape' \
     'xfwm4|/general/theme' \
     'xfwm4|/general/title_font' \
     'xfwm4|/general/use_compositing' \
@@ -2452,59 +2467,195 @@ restart_xfce_panel() {
   fi
 }
 
+desktop_exec_escape() {
+  local value="$1"
+  value="\${value//\\\\/\\\\\\\\}"
+  value="\${value//\\"/\\\\\\"}"
+  value="\${value// /\\\\ }"
+  value="\${value//%/%%}"
+  printf '%s' "$value"
+}
+
+install_windows10_shell_apps() {
+  local apps_dir="$WINDOWS10_APPS_DIR"
+  local bin_dir="$HOME/.local/bin"
+  local applications="$HOME/.local/share/applications"
+  local temporary filename marker target wrapper command escaped_command desktop_id
+  local icon categories mime extra_args
+  local -a app_files=(
+    "flash_explorer.py|FLASH_WINDOWS10_EXPLORER_V1"
+    "flash_task_manager.py|FLASH_WINDOWS10_TASK_MANAGER_V1"
+    "flash_winver.py|FLASH_WINDOWS10_WINVER_V1"
+    "flash_dwm.py|FLASH_WINDOWS10_DWM_CONTROL_V1"
+    "flash_media_player.py|FLASH_WINDOWS10_MEDIA_PLAYER_V1"
+    "flash_photo_viewer.py|FLASH_WINDOWS10_PHOTO_VIEWER_V1"
+  )
+
+  command -v python3 >/dev/null 2>&1 || {
+    warn "python3 is unavailable; FLASH Windows 10 shell applications were not installed."
+    return 0
+  }
+  if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+    warn "curl or wget is unavailable; FLASH Windows 10 shell application sources could not be downloaded."
+    return 0
+  fi
+  for directory in "$HOME/.local" "$HOME/.local/lib" "$HOME/.local/share" "$apps_dir" "$bin_dir" "$applications"; do
+    [[ ! -L "$directory" ]] || {
+      warn "Refusing to install shell applications through a symbolic-link directory: $directory"
+      return 0
+    }
+  done
+  install -d -m 0755 "$apps_dir" "$bin_dir" "$applications"
+  temporary="$(mktemp -d "\${TMPDIR:-/tmp}/flash-windows10-apps.XXXXXX")" || {
+    warn "Could not create a temporary shell-app download directory."
+    return 0
+  }
+
+  for entry in "\${app_files[@]}"; do
+    filename="\${entry%%|*}"
+    marker="\${entry#*|}"
+    target="$apps_dir/$filename"
+    if [[ -L "$target" ]] ||
+       { [[ -e "$target" ]] && ! grep -Fq "$marker" "$target" 2>/dev/null; }; then
+      warn "Refusing to replace an unowned shell application: $target"
+      continue
+    fi
+
+    if command -v curl >/dev/null 2>&1; then
+      curl --fail --location --silent --show-error --retry 3 \
+        --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 \
+        -H 'Cache-Control: no-cache' "$WINDOWS10_APPS_BASE_URL/$filename" \
+        -o "$temporary/$filename" || {
+          warn "Could not download $filename; other shell applications will still be processed."
+          continue
+        }
+    else
+      wget --https-only --tries=3 --timeout=45 \
+        -O "$temporary/$filename" "$WINDOWS10_APPS_BASE_URL/$filename" || {
+          warn "Could not download $filename; other shell applications will still be processed."
+          continue
+        }
+    fi
+
+    if ! grep -Fq "$marker" "$temporary/$filename" ||
+       ! python3 -m py_compile "$temporary/$filename"; then
+      warn "Shell application identity or Python syntax validation failed: $filename"
+      continue
+    fi
+
+    install -m 0644 "$temporary/$filename" "$temporary/$filename.new" || {
+      warn "Could not stage $filename."
+      continue
+    }
+    mv -f -- "$temporary/$filename.new" "$target" || {
+      warn "Could not install $filename."
+      continue
+    }
+  done
+  rm -rf -- "$temporary"
+
+  write_wrapper() {
+    local command_name="$1" script_name="$2" path="$bin_dir/$command_name"
+    if [[ -L "$path" ]] ||
+       { [[ -e "$path" ]] && ! grep -Fq '# FLASH_WINDOWS10_APP_LAUNCHER_V1' "$path" 2>/dev/null; }; then
+      warn "Refusing to replace an unowned launcher: $path"
+      return 1
+    fi
+    cat > "$path" <<EOF
+#!/usr/bin/env bash
+# FLASH_WINDOWS10_APP_LAUNCHER_V1
+set -Eeuo pipefail
+app="$apps_dir/$script_name"
+[[ -r "\$app" ]] || { printf 'FLASH application not installed: %s\\n' "\$app" >&2; exit 127; }
+exec /usr/bin/python3 "\$app" "\$@"
+EOF
+    chmod 0755 "$path"
+  }
+
+  write_wrapper flash-explorer flash_explorer.py || true
+  write_wrapper flash-task-manager flash_task_manager.py || true
+  write_wrapper winver flash_winver.py || true
+  write_wrapper flash-dwm flash_dwm.py || true
+  write_wrapper flash-media-player flash_media_player.py || true
+  write_wrapper flash-photo-viewer flash_photo_viewer.py || true
+
+  write_desktop_entry() {
+    local desktop_id="$1" name="$2" comment="$3" command_name="$4"
+    local icon_name="$5" category_list="$6" mime_types="$7" field_codes="$8"
+    local desktop_path="$applications/$desktop_id"
+    local launcher="$bin_dir/$command_name"
+    if [[ -L "$desktop_path" ]] ||
+       { [[ -e "$desktop_path" ]] && ! grep -Fq 'FLASH_WINDOWS10_SHELL_APP_V1' "$desktop_path" 2>/dev/null; }; then
+      warn "Refusing to replace an unowned desktop entry: $desktop_path"
+      return 1
+    fi
+    escaped_command="$(desktop_exec_escape "$launcher")"
+    cat > "$desktop_path" <<EOF
+[Desktop Entry]
+# FLASH_WINDOWS10_SHELL_APP_V1
+Type=Application
+Name=$name
+Comment=$comment
+Exec=$escaped_command $field_codes
+Icon=$icon_name
+Terminal=false
+StartupNotify=true
+Categories=$category_list
+MimeType=$mime_types
+EOF
+    chmod 0644 "$desktop_path"
+  }
+
+  write_desktop_entry flash-windows10-file-manager.desktop \
+    "File Explorer" "Windows 10-style file and folder manager" \
+    flash-explorer system-file-manager "System;FileTools;" \
+    "inode/directory;" "%U" || true
+  write_desktop_entry flash-windows10-task-manager.desktop \
+    "Task Manager" "Processes, performance, startup and services" \
+    flash-task-manager utilities-system-monitor "System;Monitor;" \
+    "" "" || true
+  write_desktop_entry flash-windows10-winver.desktop \
+    "About Windows" "Windows 10-style system information" \
+    winver computer "System;" "" "" || true
+  write_desktop_entry flash-windows10-dwm.desktop \
+    "Desktop Window Manager" "Windows 10 window composition and effects" \
+    flash-dwm preferences-system "Settings;System;" \
+    "" "" || true
+  write_desktop_entry flash-windows10-media-player.desktop \
+    "Movies & TV" "FLASH Windows 10 audio and video player" \
+    flash-media-player applications-multimedia "AudioVideo;Player;" \
+    "video/mp4;video/x-matroska;video/x-msvideo;video/quicktime;video/webm;audio/mpeg;audio/mp4;audio/flac;audio/wav;audio/ogg;audio/x-opus+ogg;" "%U" || true
+  write_desktop_entry flash-windows10-photo-viewer.desktop \
+    "Photos" "FLASH Windows 10 picture viewer" \
+    flash-photo-viewer applications-graphics "Graphics;Viewer;" \
+    "image/jpeg;image/png;image/gif;image/bmp;image/webp;image/tiff;image/svg+xml;" "%U" || true
+
+  if command -v xdg-mime >/dev/null 2>&1; then
+    xdg-mime default flash-windows10-file-manager.desktop inode/directory ||
+      warn "Could not register FLASH File Explorer as the directory default."
+    xdg-mime default flash-windows10-media-player.desktop \
+      video/mp4 video/x-matroska video/x-msvideo video/quicktime video/webm \
+      audio/mpeg audio/mp4 audio/flac audio/wav audio/ogg audio/x-opus+ogg ||
+      warn "Could not register every audio/video MIME type to FLASH Media Player."
+    xdg-mime default flash-windows10-photo-viewer.desktop \
+      image/jpeg image/png image/gif image/bmp image/webp image/tiff image/svg+xml ||
+      warn "Could not register every picture MIME type to FLASH Photos."
+  fi
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$applications" >/dev/null 2>&1 ||
+      warn "Could not refresh the per-user desktop application database."
+  fi
+  xfconf_set xfce4-keyboard-shortcuts \
+    '/commands/custom/<Primary><Shift>Escape' "$bin_dir/flash-task-manager" string ||
+    warn "Could not bind Ctrl+Shift+Esc to FLASH Task Manager."
+  info "Installed FLASH Explorer, Task Manager, winver, DWM controls, Movies & TV, and Photos as user applications."
+}
+
 write_windows10_xfce_launchers() {
   local applications="$HOME/.local/share/applications"
-  local file_manager_cmd task_manager_cmd task_manager_exec terminal_cmd
-  install -d -m 0700 "$applications"
-
-  file_manager_cmd="$(command -v thunar || command -v xdg-open || true)"
-  if [[ -n "$file_manager_cmd" ]]; then
-    cat > "$applications/flash-windows10-file-manager.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=File Explorer
-Comment=Open files and folders
-Exec=$file_manager_cmd %U
-Icon=system-file-manager
-Terminal=false
-StartupNotify=true
-Categories=System;FileTools;
-EOF
-    chmod 0644 "$applications/flash-windows10-file-manager.desktop"
-  else
-    warn "No file-manager was found; the File Explorer desktop application entry was skipped."
-  fi
-
-  task_manager_cmd="$(command -v xfce4-taskmanager || command -v gnome-system-monitor || command -v mate-system-monitor || true)"
-  if [[ -n "$task_manager_cmd" ]]; then
-    task_manager_exec="$task_manager_cmd"
-  else
-    terminal_cmd="$(command -v xfce4-terminal || command -v x-terminal-emulator || command -v xterm || true)"
-    if [[ -n "$terminal_cmd" ]] && command -v htop >/dev/null 2>&1; then
-      task_manager_exec="$terminal_cmd -e $(command -v htop)"
-    elif [[ -n "$terminal_cmd" ]] && command -v top >/dev/null 2>&1; then
-      task_manager_exec="$terminal_cmd -e $(command -v top)"
-    else
-      task_manager_exec=""
-      warn "No graphical task manager or terminal process viewer was found; the Task Manager desktop entry was skipped."
-    fi
-  fi
-  if [[ -n "$task_manager_exec" ]]; then
-    cat > "$applications/flash-windows10-task-manager.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Task Manager
-Comment=Inspect and manage running processes
-Exec=$task_manager_exec
-Icon=utilities-system-monitor
-Terminal=false
-StartupNotify=true
-Categories=System;Monitor;
-EOF
-    chmod 0644 "$applications/flash-windows10-task-manager.desktop"
-    xfconf_set xfce4-keyboard-shortcuts '/commands/custom/<Primary><Shift>Escape' "$task_manager_exec" string ||
-      warn "Could not bind Ctrl+Shift+Esc to Task Manager."
-  fi
+  local terminal_cmd
+  install_windows10_shell_apps
+  install -d -m 0755 "$applications"
 
   terminal_cmd="$(command -v xfce4-terminal || command -v x-terminal-emulator || true)"
   if [[ -n "$terminal_cmd" ]]; then
@@ -3762,7 +3913,7 @@ apply_theme() {
   write_windows10_light_oled_shell
   apply_motion_profile
 
-  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, square-corner controls and classic blue accents."
+  info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, native Explorer/Task Manager/Photos/Media Player/winver apps, square-corner controls and classic blue accents."
   info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: Windows 10 GTK/Qt styling, native window manager, Explorer-equivalent file manager, icons, pointer, wallpaper and terminal/editor colors; Xfce panel layout/order are preserved and existing menu-owned settings are managed."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
