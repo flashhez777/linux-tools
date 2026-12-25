@@ -631,6 +631,7 @@ class GamescopeUpscalingTests(unittest.TestCase):
                  "returncode": 0, "stdout": "Flatpak 1.16.2", "stderr": ""
              })()), \
              patch.object(app, "detect_display_resolution", return_value=(2560, 1440)), \
+             patch.object(app, "open_native_client_log", return_value=(Path("/tmp/native-client.log"), __import__("io").BytesIO())), \
              patch.object(app.subprocess, "Popen") as popen:
             message = app.launch_native(upscaler_filter="nis")
         args = popen.call_args.args[0]
@@ -665,6 +666,7 @@ class GamescopeUpscalingTests(unittest.TestCase):
              patch.object(app, "run_command", return_value=type("R", (), {
                  "returncode": 0, "stdout": "Flatpak 1.16.2", "stderr": ""
              })()), \
+             patch.object(app, "open_native_client_log", return_value=(Path("/tmp/native-client.log"), __import__("io").BytesIO())), \
              patch.object(app.subprocess, "Popen") as popen:
             app.launch_native()
         self.assertEqual(
