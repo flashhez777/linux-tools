@@ -1242,6 +1242,8 @@ def status() -> int:
         print(f"DWM OLED fragment: {'present' if DWM_FRAGMENT.is_file() else 'not generated'} (manual config.h integration required)")
     print(f"Fallen Angelcore appearance engine: {'installed' if OLED_THEME_COMMAND.is_file() and not OLED_THEME_COMMAND.is_symlink() else 'not installed'}")
     print(f"Animated wallpaper controller: {'installed' if ANIMATED_WALLPAPER_COMMAND.is_file() and not ANIMATED_WALLPAPER_COMMAND.is_symlink() and 'FLASH_KALI_ANIMATED_WALLPAPER_V1' in read_text(ANIMATED_WALLPAPER_COMMAND) else 'not installed'}")
+    for animation_status in desktop_animation_status():
+        print(animation_status)
     print(f"Full OLED appearance backup: {'present' if OLED_STATE_MANIFEST.is_file() and not OLED_STATE_MANIFEST.is_symlink() else 'not created'}")
     state_exists = STATE_FILE.is_file() and not STATE_FILE.is_symlink()
     print(f"Restore snapshot: {'present' if state_exists else 'not created'}")
@@ -1254,6 +1256,8 @@ def restore(args: argparse.Namespace) -> int:
         return 2
     state = load_state()
     messages = restore_animated_wallpaper()
+    messages.extend(stop_desktop_animation_engine(state))
+    messages.extend(remove_animation_autostart())
     messages.extend(restore_oled_appearance())
     messages.extend(restore_gsettings(state))
     messages.extend(restore_xfconf(state))
