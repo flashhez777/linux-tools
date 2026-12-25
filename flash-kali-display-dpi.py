@@ -393,7 +393,7 @@ def kconfig_set(group: str, key: str, value: str | None) -> bool:
 def apply_kconfig(dpi: int, state: dict[str, Any]) -> list[str]:
     if not kde_tools()[1]:
         return []
-    updates = {("Xft", "DPI"): str(validate_dpi(dpi)), ("KScreen", "ScaleFactor"): "1"}
+    updates = {("Xft", "DPI"): str(validate_dpi(dpi))}
     messages: list[str] = []
     for (group, key), wanted in updates.items():
         current = kconfig_get(group, key)
@@ -430,6 +430,9 @@ def restore_kconfig(state: dict[str, Any]) -> list[str]:
 
 def kscreen_outputs() -> list[dict[str, Any]]:
     """Read connected KDE outputs from kscreen-doctor's documented JSON output."""
+    session_name = f"{os.environ.get('XDG_CURRENT_DESKTOP', '')} {os.environ.get('DESKTOP_SESSION', '')}".lower()
+    if "kde" not in session_name and "plasma" not in session_name:
+        return []
     executable = shutil.which("kscreen-doctor")
     if not executable:
         return []
