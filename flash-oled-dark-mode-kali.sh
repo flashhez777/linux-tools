@@ -915,7 +915,7 @@ write_windows10_cursor_theme() {
   if [[ -s "$cursor_dir/default" && -e "$cursor_dir/left_ptr" &&
         -e "$cursor_dir/text" && -e "$cursor_dir/watch" &&
         -e "$cursor_dir/hand2" && -e "$cursor_dir/bottom_right_corner" ]]; then
-    cursor_count="$(find "$cursor_dir" -mindepth 1 -maxdepth 1 \\( -type f -o -type l \\) -print | wc -l | tr -d '[:space:]')"
+    cursor_count="$(find "$cursor_dir" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -print | wc -l | tr -d '[:space:]')"
     [[ "$cursor_count" =~ ^[0-9]+$ ]] && (( cursor_count >= 80 )) && cursor_pack_ready=1
   fi
 
@@ -927,7 +927,7 @@ write_windows10_cursor_theme() {
       source_root="$download_dir/source"
       install -d -m 0700 "$source_root"
       if command -v curl >/dev/null 2>&1; then
-        curl -fsSL --retry 2 --connect-timeout 10 --max-time 120 \\
+        curl -fsSL --retry 2 --connect-timeout 10 --max-time 120 \
           --proto '=https' --tlsv1.2 "$WINDOWS10_CURSOR_SOURCE_URL" -o "$archive" >/dev/null 2>&1 || true
       else
         wget --https-only --tries=2 --timeout=45 -O "$archive" "$WINDOWS10_CURSOR_SOURCE_URL" >/dev/null 2>&1 || true
@@ -941,7 +941,7 @@ write_windows10_cursor_theme() {
             -e "$source_root/dist/cursors/watch" &&
             -e "$source_root/dist/cursors/hand2" &&
             -e "$source_root/dist/cursors/bottom_right_corner" ]]; then
-        cursor_count="$(find "$source_root/dist/cursors" -mindepth 1 -maxdepth 1 \\( -type f -o -type l \\) -print | wc -l | tr -d '[:space:]')"
+        cursor_count="$(find "$source_root/dist/cursors" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -print | wc -l | tr -d '[:space:]')"
         if [[ "$cursor_count" =~ ^[0-9]+$ ]] && (( cursor_count >= 80 )); then
           # Refuse archive symlinks that resolve outside the cursor directory.
           cursor_pack_ready=1
@@ -970,7 +970,7 @@ write_windows10_cursor_theme() {
   if [[ -s "$cursor_dir/default" && -e "$cursor_dir/left_ptr" &&
         -e "$cursor_dir/text" && -e "$cursor_dir/watch" &&
         -e "$cursor_dir/hand2" && -e "$cursor_dir/bottom_right_corner" ]]; then
-    cursor_count="$(find "$cursor_dir" -mindepth 1 -maxdepth 1 \\( -type f -o -type l \\) -print | wc -l | tr -d '[:space:]')"
+    cursor_count="$(find "$cursor_dir" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -print | wc -l | tr -d '[:space:]')"
     [[ "$cursor_count" =~ ^[0-9]+$ ]] && (( cursor_count >= 80 )) && cursor_pack_ready=1
   fi
 
@@ -1009,7 +1009,7 @@ Xcursor.size: $WINDOWS10_CURSOR_SIZE
 EOF
     merge_managed_block "$HOME/.Xresources" "$xrdb_tmp" "! FLASH_WINDOWS10_CURSOR_BEGIN" "! FLASH_WINDOWS10_CURSOR_END"
     if command -v xrdb >/dev/null 2>&1; then
-      printf 'Xcursor.theme: %s\\nXcursor.size: %s\\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE" |
+      printf 'Xcursor.theme: %s\nXcursor.size: %s\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE" |
         xrdb -merge - >/dev/null 2>&1 ||
           warn "Xresources cursor preferences were saved but could not be loaded into this X11 session."
     fi
