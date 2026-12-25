@@ -5,6 +5,7 @@ from pathlib import Path
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "drivers" / "flash-gfn-input"
@@ -77,6 +78,84 @@ class FlashGfnKernelProfileManagerTests(unittest.TestCase):
             self.assertEqual((device / "flash_axis_map").read_text().strip(), "")
             self.assertEqual((device / "flash_invert_axes").read_text().strip(), "")
 
+    def test_profile_file_rejects_colliding_button_and_axis_targets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "profiles.json"
+            path.write_text(json.dumps({
+                "version": 1,
+                "controllers": {
+                    "0123456789abcdef": {
+                        "button_map": {"304": 305, "306": 305}
+                    }
+                }
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "button_map targets must be unique"):
+                profiles.load_config(path)
+            path.write_text(json.dumps({
+                "version": 1,
+                "controllers": {
+                    "0123456789abcdef": {
+                        "axis_map": {"0": 3, "1": 3}
+                    }
+                }
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "axis_map targets must be unique"):
+                profiles.load_config(path)
+
+    def test_failed_sysfs_profile_write_rolls_back_prior_attribute_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            device = self.make_device(root, "input8", "0123456789abcdef", "dualsense")
+            config = {
+                "version": 1,
+                "controllers": {
+                    "0123456789abcdef": {
+                        "deadzone": 0.12,
+                        "button_map": {"304": 305},
+                        "axis_map": {"0": 3},
+                        "invert_axes": [1],
+                    }
+                },
+            }
+            real_write = profiles.write_attribute
+
+            def fail_on_axis(device_dir, name, value):
+                if name == "flash_axis_map":
+                    raise OSError("synthetic sysfs failure")
+                real_write(device_dir, name, value)
+
+            with patch.object(profiles, "write_attribute", side_effect=fail_on_axis):
+                messages = profiles.apply_profiles(config, root=root)
+
+            self.assertEqual((device / "flash_deadzone").read_text().strip(), "")
+            self.assertEqual((device / "flash_button_map").read_text().strip(), "")
+            self.assertEqual((device / "flash_axis_map").read_text().strip(), "")
+            self.assertTrue(any("not applied atomically" in item for item in messages))
+
+    def test_profile_is_reapplied_if_same_sysfs_path_is_recreated(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            device = self.make_device(root, "input9", "0123456789abcdef", "xbox360")
+            config = {
+                "version": 1,
+                "controllers": {
+                    "0123456789abcdef": {
+                        "deadzone": 0.08,
+                        "button_map": {"304": 305},
+                        "axis_map": {},
+                        "invert_axes": [],
+                    }
+                },
+            }
+            cache = {}
+            profiles.apply_profiles(config, root=root, applied=cache)
+            self.assertEqual((device / "flash_deadzone").read_text().strip(), "8")
+            # A hot-unplug/replug can reuse inputN; kernel defaults then differ
+            # even though the same profile ID and sysfs path have returned.
+            (device / "flash_deadzone").write_text("3\n", encoding="ascii")
+            profiles.apply_profiles(config, root=root, applied=cache)
+            self.assertEqual((device / "flash_deadzone").read_text().strip(), "8")
+
     def test_profile_file_rejects_bad_identity_and_out_of_range_deadzone(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "profiles.json"
@@ -142,6 +221,35 @@ class FlashGfnKernelInputDriverTests(unittest.TestCase):
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.source.lower())
+
+    def test_face_button_mapping_keeps_xpad_and_normalizes_only_sony_layout(self):
+        start = self.source.index("static unsigned int flash_default_button_target")
+        end = self.source.index("static void flash_report_button", start)
+        mapping = self.source[start:end]
+        self.assertIn("FLASH_PROFILE_DUALSHOCK4", mapping)
+        self.assertIn("FLASH_PROFILE_DUALSENSE", mapping)
+        self.assertIn("source_code == BTN_NORTH", mapping)
+        self.assertIn("return BTN_WEST", mapping)
+        self.assertIn("source_code == BTN_WEST", mapping)
+        self.assertIn("return BTN_NORTH", mapping)
+        self.assertIn("return source_code", mapping)
+        self.assertNotIn("FLASH_PROFILE_XBOX360", mapping)
+
+    def test_startup_snapshot_is_reported_before_source_event_lock_is_released(self):
+        start = self.source.index("static void flash_prime_virtual_state")
+        end = self.source.index("static void flash_gfn_event", start)
+        function = self.source[start:end]
+        self.assertLess(function.index("spin_lock_irqsave"), function.index("flash_report_button"))
+        self.assertLess(function.index("flash_report_axis"), function.index("spin_unlock_irqrestore"))
+        self.assertIn("input_sync(state->virtual)", function)
+
+    def test_custom_map_targets_must_be_unique_and_supported_by_virtual_device(self):
+        self.assertIn("bitmap_zero(output_targets, KEY_CNT)", self.source)
+        self.assertIn("test_bit(mapped_target, output_targets)", self.source)
+        self.assertIn("bitmap_zero(output_axes, ABS_CNT)", self.source)
+        self.assertIn("test_bit(target, output_axes)", self.source)
+        self.assertIn("test_bit(target, state->virtual->keybit)", self.source)
+        self.assertIn("test_bit(target, state->virtual->absbit)", self.source)
 
     def test_profile_controls_are_kernel_sysfs_attributes(self):
         for marker in (
