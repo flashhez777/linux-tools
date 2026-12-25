@@ -152,7 +152,6 @@ class Windows10ExperienceTests(unittest.TestCase):
         shortcuts = load_app("flash_windows10_shortcuts.py")
         root = Path("/tmp/flash-shortcut-test-home")
         available = {
-            "xfce4-appfinder": "/usr/bin/xfce4-appfinder",
             "xfce4-clipman-history": "/usr/bin/xfce4-clipman-history",
         }
         specs = shortcuts.binding_specs(home=root, which=lambda name: available.get(name))
@@ -160,7 +159,7 @@ class Windows10ExperienceTests(unittest.TestCase):
             (
                 "xfce4-keyboard-shortcuts",
                 "/commands/custom/<Super>s",
-                available["xfce4-appfinder"],
+                f"{root / '.local/bin/flash-start-menu'} --search",
                 "Search",
             ),
             specs,
