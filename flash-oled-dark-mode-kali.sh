@@ -762,7 +762,7 @@ EOF
 write_windows10_icon_theme() {
   local root="$HOME/.local/share/icons/$WINDOWS10_ICON_THEME"
   local name kind group target
-  if [[ -L "$root" || -L "$root/index.theme" ]]; then
+  if [[ -L "$root" || -L "$root/scalable" || -L "$root/index.theme" ]]; then
     warn "Refusing to overwrite a symbolic-link Windows 10 icon theme path: $root"
     return 0
   fi
@@ -886,46 +886,50 @@ WINDOWS10ICONLIST
 
 write_windows10_cursor_theme() {
   local root="$HOME/.local/share/icons/$WINDOWS10_CURSOR_THEME"
-  local env_file="$HOME/.config/environment.d/90-flash-windows10-cursor.conf"
+  local env_dir="$HOME/.config/environment.d"
+  local env_file="$env_dir/90-flash-windows10-cursor.conf"
   local xrdb_tmp
-  install -d -m 0700 "$root" "$HOME/.config/environment.d"
+
+  # Do not follow user-controlled symlinks while writing theme or session files.
+  if [[ -L "$root" || -L "$root/index.theme" ]]; then
+    warn "Refusing to overwrite a symbolic-link Windows 10 cursor theme path: $root"
+    return 0
+  fi
+  if [[ -L "$env_dir" || -L "$env_file" ]]; then
+    warn "Refusing to overwrite a symbolic-link cursor environment path: $env_file"
+    return 0
+  fi
+
+  install -d -m 0700 "$root" "$env_dir"
   cat > "$root/index.theme" <<'WINDOWS10CURSORS'
 [Icon Theme]
 Name=FLASH Windows 10 Cursors
 Comment=Windows-style white pointer with dark outline, using installed DMZ/Adwaita cursor assets
 Inherits=DMZ-White,Adwaita
 WINDOWS10CURSORS
-  [[ ! -L "$root" && ! -L "$root/index.theme" ]] || { warn "Refusing to overwrite a symbolic-link Windows 10 cursor theme path: $root"; return 0; }
-  [[ ! -L "$env_file" ]] || { warn "Refusing to overwrite symbolic-link cursor environment settings: $env_file"; return 0; }
   chmod 0644 "$root/index.theme"
   cat > "$env_file" <<EOF
 XCURSOR_THEME=$WINDOWS10_CURSOR_THEME
 XCURSOR_SIZE=$WINDOWS10_CURSOR_SIZE
 EOF
   chmod 0644 "$env_file"
+
   if [[ -L "$HOME/.Xresources" ]]; then
     warn "The existing .Xresources is a symbolic link; cursor settings remain in environment.d and Xfconf."
-    export XCURSOR_THEME="$WINDOWS10_CURSOR_THEME"
-    export XCURSOR_SIZE="$WINDOWS10_CURSOR_SIZE"
-    return 0
-  fi
-  if [[ -L "$HOME/.Xresources" ]]; then
-    warn "The existing .Xresources is a symbolic link; cursor settings remain in environment.d and Xfconf."
-    export XCURSOR_THEME="$WINDOWS10_CURSOR_THEME"
-    export XCURSOR_SIZE="$WINDOWS10_CURSOR_SIZE"
-    return 0
-  fi
-  xrdb_tmp="$(mktemp "$HOME/.Xresources.flash-XXXXXX")" || die "Could not create Xresources cursor settings."
-  cat > "$xrdb_tmp" <<EOF
+  else
+    xrdb_tmp="$(mktemp "$HOME/.Xresources.flash-XXXXXX")" || die "Could not create Xresources cursor settings."
+    cat > "$xrdb_tmp" <<EOF
 Xcursor.theme: $WINDOWS10_CURSOR_THEME
 Xcursor.size: $WINDOWS10_CURSOR_SIZE
 EOF
-  merge_managed_block "$HOME/.Xresources" "$xrdb_tmp" "! FLASH_WINDOWS10_CURSOR_BEGIN" "! FLASH_WINDOWS10_CURSOR_END"
-  if command -v xrdb >/dev/null 2>&1; then
-    printf 'Xcursor.theme: %s\nXcursor.size: %s\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE" |
-      xrdb -merge - >/dev/null 2>&1 ||
-        warn "Xresources cursor preferences were saved but could not be loaded into this X11 session."
+    merge_managed_block "$HOME/.Xresources" "$xrdb_tmp" "! FLASH_WINDOWS10_CURSOR_BEGIN" "! FLASH_WINDOWS10_CURSOR_END"
+    if command -v xrdb >/dev/null 2>&1; then
+      printf 'Xcursor.theme: %s\nXcursor.size: %s\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE" |
+        xrdb -merge - >/dev/null 2>&1 ||
+          warn "Xresources cursor preferences were saved but could not be loaded into this X11 session."
+    fi
   fi
+
   export XCURSOR_THEME="$WINDOWS10_CURSOR_THEME"
   export XCURSOR_SIZE="$WINDOWS10_CURSOR_SIZE"
   info "Windows-style cursor preference installed (theme=$WINDOWS10_CURSOR_THEME, size=$WINDOWS10_CURSOR_SIZE)."
@@ -1498,7 +1502,7 @@ Categories=System;FileTools;
 EOF
     chmod 0644 "$applications/flash-windows10-file-manager.desktop"
   else
-    warn "No file-manager launcher was found; the File Explorer taskbar pin was skipped."
+    warn "No file-manager was found; the File Explorer desktop application entry was skipped."
   fi
 
   task_manager_cmd="$(command -v xfce4-taskmanager || command -v gnome-system-monitor || command -v mate-system-monitor || true)"
@@ -1512,7 +1516,7 @@ EOF
       task_manager_exec="$terminal_cmd -e $(command -v top)"
     else
       task_manager_exec=""
-      warn "No graphical task manager or terminal process viewer was found; the Task Manager pin was skipped."
+      warn "No graphical task manager or terminal process viewer was found; the Task Manager desktop entry was skipped."
     fi
   fi
   if [[ -n "$task_manager_exec" ]]; then
