@@ -34,7 +34,12 @@ def build_capture_command(
         if clipboard:
             command.append("--clipboard")
     elif name == "gnome-screenshot":
-        command.append({"region": "--area", "window": "--window", "screen": "--file=/tmp/flash-windows10-screenshot.png"}[mode])
+        if mode == "region":
+            command.append("--area")
+        elif mode == "window":
+            command.append("--window")
+        # Full-screen capture is gnome-screenshot's default. Do not write to a
+        # fixed /tmp path that could overwrite an earlier capture.
         if delay:
             command.extend(["--delay", str(delay)])
         if clipboard:
