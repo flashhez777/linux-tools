@@ -44,6 +44,8 @@ class Windows10ExperienceTests(unittest.TestCase):
             "flash_windows10_run.py": "FLASH_WINDOWS10_RUN_DIALOG_V1",
             "flash_windows10_snipping_tool.py": "FLASH_WINDOWS10_SNIPPING_TOOL_V1",
             "flash_windows10_shortcuts.py": "FLASH_WINDOWS10_SHORTCUT_MANAGER_V1",
+            "flash_windows10_task_view.py": "FLASH_WINDOWS10_TASK_VIEW_V1",
+            "flash_windows10_start.py": "FLASH_WINDOWS10_START_MENU_V1",
         }
         for filename, marker in expected.items():
             path = APP_DIR / filename
