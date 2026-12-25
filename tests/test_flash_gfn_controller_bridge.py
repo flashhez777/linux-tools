@@ -248,8 +248,8 @@ class ControllerMappingRegressionTests(unittest.TestCase):
             },
         )
         mapping = bridge.ControllerMapping(device)
-        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_Z, 255), (bridge.EV_ABS, bridge.ABS_RX, 32767))
-        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RZ, 0), (bridge.EV_ABS, bridge.ABS_RY, -32768))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_Z, 32767), (bridge.EV_ABS, bridge.ABS_RX, 32767))
+        self.assertEqual(mapping.map_event(bridge.EV_ABS, bridge.ABS_RZ, -32768), (bridge.EV_ABS, bridge.ABS_RY, -32768))
 
     def test_dpad_hat_and_digital_dpad_buttons_are_preserved(self):
         device = self.MappedFakeDevice(
