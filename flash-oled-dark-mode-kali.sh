@@ -3403,7 +3403,7 @@ apply_xfce_windows10_taskbar() {
     [[ -n "$plugin_id" ]] || continue
     for panel_id in "${panel_ids[@]}"; do
       panel_plugins="$(xfconf-query -c xfce4-panel -p "/panels/panel-$panel_id/plugin-ids" 2>/dev/null || true)"
-      if printf '%s\n' "$panel_plugins" | grep -Eq "(^|[[:space:]=])${plugin_id}([[:space:]]|$)"; then
+      if printf '%s\n' "$panel_plugins" | grep -Eq "^[[:space:]]*[0-9]+[[:space:]]*=[[:space:]]*${plugin_id}[[:space:]]*$"; then
         primary_panel="$panel_id"
         break 2
       fi
