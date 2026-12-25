@@ -123,6 +123,21 @@ grep -A8 -B1 -F 'FLASH GeForce NOW HID Controller' /proc/bus/input/devices
 
 A connected physical controller should appear in the manager inventory with its bus and USB IDs, then in the UHID bridge inventory, and finally as a FLASH virtual device with \`event*\` and \`js*\` handlers. The NVIDIA Flatpak retains only the narrow \`--device=input\` permission. A healthy host device does not override NVIDIA client, sandbox, game or account compatibility limitations.
 
+### Chromium Gamepad API enumeration
+
+The FLASH Chromium launcher always passes `--enable-gamepad`; Chromium also exposes the matching manual switch at `chrome://flags/#enable-gamepad`. This enables the Gamepad API, but it does not bypass Linux device discovery or browser sandbox permissions.
+
+The unified controller's udev rules explicitly mark both `/dev/input/event*` and `/dev/input/js*` nodes with `ID_INPUT_JOYSTICK=1` and `TAG+="uaccess"`. Chromium's Linux gamepad backend uses the joystick classification and Linux input nodes; the active desktop session receives access through udev's seat ACL. The installer verifies that the `evdev` and `joydev` handlers are registered and refuses to report success if either is missing.
+
+To inspect a live virtual node, first get its node name from `/proc/bus/input/devices`, then run:
+
+```bash
+udevadm info --query=property --name=/dev/input/eventX | grep -E 'ID_INPUT_JOYSTICK|TAGS'
+getfacl /dev/input/eventX
+```
+
+Open the GeForce NOW page in the foreground and press a controller button or move a stick once. For a pad that was already connected when the page loaded, Chromium may dispatch `gamepadconnected` only after that input. This is Gamepad API exposure behavior, not a Linux driver failure. If the OS nodes exist but Chromium still does not expose a pad, check the page's Gamepad Permissions Policy and Chromium's device access before changing sandbox security settings.
+
 The service also consumes `UHID_OUTPUT` events from the kernel HID transport, so the virtual HID has a defined reverse report channel. The current descriptor's output report is a FLASH vendor-page extension; it is not yet a Linux HID PID force-feedback descriptor and the service does not currently expose `EV_FF` to Chromium. Browser/game vibration and physical rumble forwarding are therefore not claimed as working features in this release.
 
 The service detects unplug events and removes the corresponding virtual HID device, releases the physical grab and closes the device handles. If evdev reports `SYN_DROPPED`, it re-queries the physical key/axis state before publishing another virtual report, preventing an old pressed-button state from remaining stuck. A profile edit is loaded by the same service and the current physical state is replayed with the new mapping. There is no second profile daemon racing it.
