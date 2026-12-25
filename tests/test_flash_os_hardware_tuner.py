@@ -208,6 +208,8 @@ class HardwareTunerTests(unittest.TestCase):
             (sysroot / "class/drm/card0/device").symlink_to(sysroot / "bus/pci/devices/0000:01:00.0")
             self.write(sysroot, "class/thermal/thermal_zone0/type", "x86_pkg_temp")
             self.write(sysroot, "class/thermal/thermal_zone0/temp", "43000")
+            self.write(sysroot, "class/thermal/thermal_zone0/trip_point_0_temp", "95000")
+            self.write(sysroot, "class/thermal/thermal_zone0/trip_point_0_type", "critical")
             self.write(procroot, "cpuinfo", "vendor_id : GenuineIntel\nmodel name : Example CPU\n")
             self.write(procroot, "meminfo", "MemTotal: 16384000 kB\nMemAvailable: 8192000 kB\nSwapTotal: 2048000 kB\nSwapFree: 1024000 kB\n")
             self.write(procroot, "pressure/cpu", "some avg10=0.10 avg60=0.20 avg300=0.30 total=42\n")
@@ -222,6 +224,8 @@ class HardwareTunerTests(unittest.TestCase):
         self.assertEqual(inv["pci"][0]["bdf"], "0000:01:00.0")
         self.assertEqual(inv["network"][0]["interface"], "eth0")
         self.assertEqual(inv["thermal_power"]["thermal_zones"][0]["temperature_c"], 43.0)
+        self.assertEqual(inv["thermal_power"]["thermal_zones"][0]["trip_points_read_only"][0]["type"], "critical")
+        self.assertEqual(inv["thermal_power"]["thermal_zones"][0]["trip_points_read_only"][0]["temperature_millic"], 95000)
 
     def test_journal_parent_symlink_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
