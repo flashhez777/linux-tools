@@ -89,9 +89,9 @@ class Windows10XfceInstallerTests(unittest.TestCase):
 
     def test_installer_runs_persistent_windows10_xfce_profile_and_checks_start_icon(self):
         self.assertIn('"$PROFILE_PATH" install --desktop xfce', self.source)
-        self.assertIn("button-icon", self.source)
-        self.assertIn("start-here", self.source)
-        self.assertIn("Start-menu configuration verified", self.source)
+        self.assertIn("Exec=flash-start-menu", self.source)
+        self.assertIn("WINDOWS10_TINT2_MARKER", self.source)
+        self.assertIn("Windows 10 Tint2 taskbar and custom FLASH Start menu verified", self.source)
 
     def test_installer_does_not_overwrite_foreign_profile_or_follow_symlink(self):
         self.assertIn('[[ ! -L "$PROFILE_PATH" ]]', self.source)
