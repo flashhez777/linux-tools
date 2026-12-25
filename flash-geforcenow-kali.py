@@ -1077,7 +1077,7 @@ def launch_native_optimized(upscaler_filter: str = "fsr") -> str:
         launch_message = launch_native()
 
     messages.append(launch_message)
-    return "\\n".join(messages)
+    return "\n".join(messages)
 
 
 def gamepad_tester_html() -> str:
