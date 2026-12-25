@@ -1545,6 +1545,11 @@ WINDOWS10SOUNDTHEME
   else
     warn "The Windows 10 sound generator is unavailable; existing sound files and freedesktop fallback remain available."
   fi
+  if [[ -f "$root/stereo/desktop-login.wav" ]]; then
+    info "Windows 10 startup sound asset is ready: desktop-login.wav"
+  else
+    warn "The Windows 10 startup sound asset is not available in the active sound theme."
+  fi
 
   if media="$(find_windows_media_dir 2>/dev/null)"; then
     info "Importing original Windows WAV event sounds from: $media"
