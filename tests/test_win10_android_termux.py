@@ -253,7 +253,7 @@ echo 'Wallpaper set successfully!'
         self.assertEqual(result.returncode, 0, result.stdout)
         apk = home / '.cache/flash-win10-android/Magisk-v31.1.apk'
         self.assertEqual(apk.read_bytes(), payload.encode())
-        self.assertIn('termux-open ' + str(apk), log.read_text())
+        self.assertIn('termux-open --view --content-type application/vnd.android.package-archive ' + str(apk), log.read_text())
         self.assertIn('Bootloader locked property: 1', result.stdout)
         self.assertIn('does NOT install root', result.stdout)
         self.assertNotIn('su_probe', log.read_text(), 'Magisk APK preparation must not request root')
