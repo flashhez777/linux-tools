@@ -67,7 +67,7 @@ class InstallerContractTests(unittest.TestCase):
     def test_installer_downloads_and_validates_reversible_native_menu_integration(self):
         self.assertIn('flash_gfn_native_integration.py', self.source)
         self.assertIn('# FLASH_GFN_NATIVE_INTEGRATION_V1', self.source)
-        self.assertIn('python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED"', self.source)
+        self.assertIn('python3 -m py_compile "$DOWNLOADED" "$NATIVE_INTEGRATION_DOWNLOADED" "$STEAM_INPUT_DOWNLOADED"', self.source)
         self.assertIn('install -m 0644 "$NATIVE_INTEGRATION_DOWNLOADED" "$NATIVE_INTEGRATION_FILE"', self.source)
 
     def test_installer_integrates_the_official_native_menu_entry_when_flatpak_is_present(self):
@@ -80,6 +80,22 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("Restoring the original NVIDIA GeForce NOW application-menu entry", self.source)
         self.assertIn('command -v python3 >/dev/null 2>&1 || fail "python3 is required to restore the NVIDIA menu entry safely."', self.source)
         self.assertIn('python3 "$NATIVE_INTEGRATION_FILE" --remove || fail "Native GeForce NOW menu restoration failed; refusing to remove the FLASH application files."', self.source)
+
+    def test_installer_bundles_the_steam_input_shortcut_manager(self):
+        self.assertIn('flash_gfn_steam_input.py', self.source)
+        self.assertIn('# FLASH_GFN_STEAM_INPUT_V1', self.source)
+        self.assertIn('install -m 0644 "$STEAM_INPUT_DOWNLOADED" "$STEAM_INPUT_FILE"', self.source)
+        self.assertIn('"$BIN_FILE" --steam-input-install', self.source)
+
+    def test_installer_attempts_steam_shortcut_registration_only_when_steam_exists(self):
+        self.assertIn('command -v steam >/dev/null 2>&1', self.source)
+        self.assertIn('flatpak info com.valvesoftware.Steam', self.source)
+        self.assertIn('Close Steam fully, sign in once if needed', self.source)
+
+    def test_uninstaller_removes_only_managed_steam_shortcut_before_deleting_app_bundle(self):
+        self.assertIn('python3 "$STEAM_INPUT_FILE" --remove', self.source)
+        self.assertIn("Removing only the FLASH GeForce NOW Steam Input library shortcut", self.source)
+        self.assertIn("Steam Input shortcut removal failed; close Steam and retry uninstall", self.source)
 
     def test_installer_rejects_root_and_exposes_safe_uninstall_flags(self):
         self.assertTrue('[[ $EUID -ne 0 ]]' in self.source or '$(id -u)" -ne 0' in self.source)
