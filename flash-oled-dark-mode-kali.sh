@@ -2554,12 +2554,19 @@ install_windows10_shell_apps() {
       continue
     fi
 
-    install -m 0644 "$temporary/$filename" "$temporary/$filename.new" || {
-      warn "Could not stage $filename."
+    local staged="$target.flash-new.$$"
+    [[ ! -e "$staged" && ! -L "$staged" ]] || {
+      warn "Refusing to overwrite an existing staging path: $staged"
       continue
     }
-    mv -f -- "$temporary/$filename.new" "$target" || {
-      warn "Could not install $filename."
+    install -m 0644 "$temporary/$filename" "$staged" || {
+      warn "Could not stage $filename."
+      rm -f -- "$staged"
+      continue
+    }
+    mv -f -- "$staged" "$target" || {
+      warn "Could not atomically install $filename."
+      rm -f -- "$staged"
       continue
     }
   done
@@ -2577,7 +2584,12 @@ install_windows10_shell_apps() {
       warn "Cannot create $command_name: its FLASH application source is missing."
       return 1
     fi
-    cat > "$path" <<EOF
+    local staged="$path.flash-new.$$"
+    [[ ! -e "$staged" && ! -L "$staged" ]] || {
+      warn "Refusing to overwrite an existing launcher staging path: $staged"
+      return 1
+    }
+    cat > "$staged" <<EOF
 #!/usr/bin/env bash
 # FLASH_WINDOWS10_APP_LAUNCHER_V1
 set -Eeuo pipefail
@@ -2585,7 +2597,8 @@ app="$apps_dir/$script_name"
 [[ -r "\$app" ]] || { printf 'FLASH application not installed: %s\\n' "\$app" >&2; exit 127; }
 exec /usr/bin/python3 "\$app" "\$@"
 EOF
-    chmod 0755 "$path"
+    chmod 0755 "$staged"
+    mv -f -- "$staged" "$path"
   }
 
   write_wrapper flash-explorer flash_explorer.py || true
@@ -2604,13 +2617,39 @@ EOF
       warn "Cannot register $name: its FLASH launcher is unavailable."
       return 1
     fi
-    if [[ -L "$desktop_path" ]] ||
-       { [[ -e "$desktop_path" ]] && ! grep -Fq 'FLASH_WINDOWS10_SHELL_APP_V1' "$desktop_path" 2>/dev/null; }; then
-      warn "Refusing to replace an unowned desktop entry: $desktop_path"
+    if [[ -L "$desktop_path" ]]; then
+      warn "Refusing to replace a symbolic-link desktop entry: $desktop_path"
       return 1
     fi
+    if [[ -e "$desktop_path" ]] && ! grep -Fq 'FLASH_WINDOWS10_SHELL_APP_V1' "$desktop_path" 2>/dev/null; then
+      case "$desktop_id" in
+        flash-windows10-file-manager.desktop)
+          grep -Fqx 'Name=File Explorer' "$desktop_path" &&
+            grep -Fqx 'Icon=system-file-manager' "$desktop_path" || {
+              warn "Refusing to replace an unowned desktop entry: $desktop_path"
+              return 1
+            }
+          ;;
+        flash-windows10-task-manager.desktop)
+          grep -Fqx 'Name=Task Manager' "$desktop_path" &&
+            grep -Fqx 'Icon=utilities-system-monitor' "$desktop_path" || {
+              warn "Refusing to replace an unowned desktop entry: $desktop_path"
+              return 1
+            }
+          ;;
+        *)
+          warn "Refusing to replace an unowned desktop entry: $desktop_path"
+          return 1
+          ;;
+      esac
+    fi
     escaped_command="$(desktop_exec_escape "$launcher")"
-    cat > "$desktop_path" <<EOF
+    local staged="$desktop_path.flash-new.$$"
+    [[ ! -e "$staged" && ! -L "$staged" ]] || {
+      warn "Refusing to overwrite an existing desktop-entry staging path: $staged"
+      return 1
+    }
+    cat > "$staged" <<EOF
 [Desktop Entry]
 # FLASH_WINDOWS10_SHELL_APP_V1
 Type=Application
@@ -2623,7 +2662,8 @@ StartupNotify=true
 Categories=$category_list
 MimeType=$mime_types
 EOF
-    chmod 0644 "$desktop_path"
+    chmod 0644 "$staged"
+    mv -f -- "$staged" "$desktop_path"
   }
 
   write_desktop_entry flash-windows10-file-manager.desktop \
