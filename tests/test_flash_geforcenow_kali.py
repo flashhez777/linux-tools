@@ -297,7 +297,7 @@ class SafeTuningTests(unittest.TestCase):
             type("R", (), {"returncode": 0, "stdout": "Freedesktop runtime installed", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "com.nvidia.geforcenow installed", "stderr": ""})(),
         ]
-        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \\
+        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
              patch.object(app, "run_command", side_effect=responses) as run:
             message = app.install_official_client(as_of=app.date(2026, 12, 24))
         self.assertIn("Installed/updated NVIDIA's official GeForce NOW Flatpak", message)
@@ -323,7 +323,7 @@ class SafeTuningTests(unittest.TestCase):
             type("R", (), {"returncode": 0, "stdout": "Freedesktop runtime installed", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "com.nvidia.geforcenow installed", "stderr": ""})(),
         ]
-        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \\
+        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
              patch.object(app, "run_command", side_effect=responses) as run:
             message = app.install_official_client(as_of=app.date(2026, 12, 24))
         self.assertIn("Freedesktop 26.08 runtime", message)
