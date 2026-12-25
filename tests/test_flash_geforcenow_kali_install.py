@@ -37,12 +37,10 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("optional FSR/NIS upscaling runtime", self.source)
         self.assertIn("Gamescope is not available in the configured APT repositories", self.source)
 
-    def test_installer_prints_optional_controller_bridge_info_line(self):
-        self.assertIn(
-            'log "Optional controller compatibility bridge is bundled but not enabled; '
-            'use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."',
-            self.source,
-        )
+    def test_installer_describes_the_kernel_native_controller_driver(self):
+        self.assertIn("kernel-native controller mapper", self.source.lower())
+        self.assertIn("DKMS", self.source)
+        self.assertIn("--no-controller-bridge", self.source)
 
     def test_installer_enables_controller_bridge_and_dependencies_by_default(self):
         self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", self.source)
