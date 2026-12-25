@@ -672,7 +672,8 @@ apply_arch_kali_mint_desktop() {
   set_xfconf xsettings /Net/CursorThemeName string "$CURSOR_THEME"
   set_xfconf xsettings /Net/CursorThemeSize int 24
   # does not replace Kali's panel or application menu.
-  # does not replace the installed Kali icon pack or active sound theme.
+  # does not replace the installed Kali icon pack.
+  # does not replace the active sound theme.
   # Native Xfwm4 compositor settings; this does not launch a second compositor.
   set_xfconf xfwm4 /general/theme string "$WM_THEME"
   set_xfconf xfwm4 /general/use_compositing bool true
