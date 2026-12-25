@@ -187,5 +187,99 @@ class Windows10VisualIdentityTests(unittest.TestCase):
             self.assertIn(helper + "() {", self.source)
 
 
+    def test_existing_xfce_start_menu_uses_original_windows_logo_icon(self):
+        for value in (
+            "xfce_menu_plugins() {",
+            "xfce4-whiskermenu|start|apps",
+            "org.xfce.panel.whiskermenu|start|apps",
+            "xfce4-panel-menu|start|apps",
+            "applicationsmenu|start|apps",
+            "button-icon",
+            "start-here",
+            "show-button-icon",
+            "show-button-title",
+        ):
+            self.assertIn(value, self.source)
+
+        self.assertIn('button-title" "Start"', self.source)
+        self.assertIn('apply_windows10_start_menu() {', self.source)
+        self.assertIn("apply_windows10_start_menu\n", self.source)
+
+    def test_start_menu_preferences_are_version_aware_and_reversible(self):
+        for value in (
+            "apply_windows10_whiskermenu_xfconf()",
+            "apply_windows10_applicationsmenu_xfconf()",
+            "set_whiskermenu_rc_value()",
+            "whiskermenu-$plugin_id.rc",
+            "launcher-show-name",
+            "launcher-show-description",
+            "launcher-show-tooltip",
+            "recent-items-max",
+            "favorites-in-recent",
+            "default-category",
+            "display-recent-default",
+            "menu-width",
+            "menu-height",
+            "menu-opacity",
+            "xfce_menu_plugins)",
+        ):
+            self.assertIn(value, self.source)
+
+        self.assertIn("No existing Whisker/Applications Menu plugin was found", self.source)
+        self.assertIn("no panel item was created or changed", self.source)
+
+    def test_start_menu_upgrade_does_not_reorder_or_restart_the_panel(self):
+        start = self.source.index("apply_windows10_start_menu() {")
+        end = self.source.index("\n}\n", start)
+        menu_function = self.source[start:end]
+        for forbidden in (
+            "xfconf_array_set",
+            "/panels/panel-",
+            "/panels|",
+            "restart_xfce_panel",
+            "xfce4-panel --restart",
+            "plugin-ids",
+        ):
+            self.assertNotIn(forbidden, menu_function)
+
+        self.assertIn("target_files", self.source)
+        self.assertIn("xfconf_targets", self.source)
+        self.assertIn("save_xfconf_backup", self.source)
+
+
+    def test_start_logo_is_the_four_pane_windows_mark(self):
+        start = self.source.index('    start)\n')
+        end = self.source.index('    ;;', start)
+        artwork = self.source[start:end]
+        for pane in ("M5 10 29 6v23H5z", "M35 5 59 1v28H35z",
+                     "M5 35h24v23L5 54z", "M35 35h24v27l-24-4z"):
+            self.assertIn(pane, artwork)
+
+
+
+    def test_legacy_whisker_backup_discovery_does_not_spawn_xfconf_queries(self):
+        start = self.source.index("target_files() {")
+        end = self.source.index("\n}\n", start)
+        target_files = self.source[start:end]
+        self.assertIn("whiskermenu-[0-9]*.rc", target_files)
+        self.assertIn('[[ -f "$legacy_whisker_file" && ! -L "$legacy_whisker_file" ]]', target_files)
+        self.assertNotIn("xfce_menu_plugins", target_files)
+
+
+    def test_modern_whisker_uses_favorites_enum_and_legacy_rc_uses_boolean(self):
+        menu_start = self.source.index("apply_windows10_whiskermenu_xfconf() {")
+        menu_end = self.source.index("\n}\n", menu_start)
+        modern = self.source[menu_start:menu_end]
+        self.assertIn('"$root/default-category" 0 int', modern)
+        self.assertNotIn('"$root/display-recent-default"', modern)
+
+        legacy_marker = "done <<'WHISKERSETTINGS'\n"
+        legacy_start = self.source.index(legacy_marker) + len(legacy_marker)
+        legacy_end = self.source.index("\nWHISKERSETTINGS", legacy_start)
+        legacy = self.source[legacy_start:legacy_end]
+        self.assertIn("default-category|0", legacy)
+        self.assertIn("display-recent-default|false", legacy)
+
+
 if __name__ == "__main__":
     unittest.main()

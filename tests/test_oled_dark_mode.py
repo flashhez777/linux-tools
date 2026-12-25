@@ -411,6 +411,17 @@ else:
                 "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/image-style|int|4\n"
                 "xfce4-panel|/panels|array:int|0\n"
                 "xfce4-panel|/panels/panel-1/plugin-ids|array:int|10\x1f11\n"
+                "xfce4-panel|/plugins/plugin-10|string|whiskermenu\n"
+                "xfce4-panel|/plugins/plugin-10/button-icon|string|xfce4-whiskermenu\n"
+                "xfce4-panel|/plugins/plugin-10/button-title|string|Applications\n"
+                "xfce4-panel|/plugins/plugin-10/show-button-icon|bool|true\n"
+                "xfce4-panel|/plugins/plugin-10/show-button-title|bool|true\n"
+                "xfce4-panel|/plugins/plugin-11|string|applicationsmenu\n"
+                "xfce4-panel|/plugins/plugin-11/button-icon|string|xfce4-panel-menu\n"
+                "xfce4-panel|/plugins/plugin-11/button-title|string|Applications\n"
+                "xfce4-panel|/plugins/plugin-11/show-button-title|bool|true\n"
+                "xfce4-panel|/plugins/plugin-11/show-menu-icons|bool|true\n"
+                "xfce4-panel|/plugins/plugin-11/show-tooltips|bool|false\n"
                 "xfce4-panel|/plugins/plugin-2/items|array:string|/usr/share/applications/old-launcher.desktop\n",
                 encoding="utf-8",
             )
@@ -503,6 +514,27 @@ else:
             self.assertIn("xfce4-panel|/panels|array:int|0", xfconf_after_install)
             self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10" + chr(31) + "11", xfconf_after_install)
             self.assertIn("old-launcher.desktop", xfconf_after_install)
+            # Existing menu plugins retain their IDs/order; only their menu
+            # appearance/preferences are changed to the Windows 10 Start style.
+            self.assertIn("xfce4-panel|/plugins/plugin-10/button-icon|string|start-here", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/button-title|string|Start", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/show-button-icon|bool|true", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/show-button-title|bool|false", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/launcher-show-name|bool|true", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/launcher-show-description|bool|false", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/launcher-show-tooltip|bool|true", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/recent-items-max|int|8", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/default-category|int|0", xfconf_after_install)
+            self.assertNotIn("xfce4-panel|/plugins/plugin-10/display-recent-default", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/menu-width|int|520", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/menu-height|int|580", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/menu-opacity|int|100", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-11/button-icon|string|start-here", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-11/button-title|string|Start", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-11/show-button-title|bool|false", xfconf_after_install)
+            self.assertIn("xfce4-panel|/plugins/plugin-11/show-menu-icons|bool|true", xfconf_after_install)
+            # The panel's item-ID array remains byte-for-byte unchanged.
+            self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10" + chr(31) + "11", xfconf_after_install)
             # This Kali/Linux appearance profile must not modify PowerShell files.
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             autostart = home / ".config/autostart/flash-oled-dark-mode.desktop"
@@ -533,6 +565,14 @@ else:
             self.assertIn("xfce4-panel|/panels|array:int|0", restored_xfconf)
             self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10", restored_xfconf)
             self.assertIn("old-launcher.desktop", restored_xfconf)
+            # Restore rolls menu button settings back to the original values.
+            self.assertIn("xfce4-panel|/plugins/plugin-10/button-icon|string|xfce4-whiskermenu", restored_xfconf)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/button-title|string|Applications", restored_xfconf)
+            self.assertIn("xfce4-panel|/plugins/plugin-10/show-button-title|bool|true", restored_xfconf)
+            self.assertNotIn("xfce4-panel|/plugins/plugin-10/default-category", restored_xfconf)
+            self.assertIn("xfce4-panel|/plugins/plugin-11/button-icon|string|xfce4-panel-menu", restored_xfconf)
+            self.assertIn("xfce4-panel|/plugins/plugin-11/button-title|string|Applications", restored_xfconf)
+            self.assertIn("xfce4-panel|/plugins/plugin-11/show-button-title|bool|true", restored_xfconf)
             self.assertFalse(file_manager_launcher.exists())
             self.assertFalse(task_manager_launcher.exists())
             self.assertFalse(wallpaper.exists())

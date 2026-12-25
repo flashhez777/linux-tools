@@ -159,6 +159,24 @@ check_os() {
 
 # Save every target only once. The manifest distinguishes pre-existing files
 # from files created by FLASH, allowing an exact restore without guessing.
+# Enumerate only existing Xfce application-menu plugins. This does not
+# create, remove, reorder, move, resize or restart any panel item.
+xfce_menu_plugins() {
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  local property plugin_id plugin_type
+  while IFS= read -r property; do
+    [[ "$property" =~ ^/plugins/plugin-([0-9]+)$ ]] || continue
+    plugin_id="${BASH_REMATCH[1]}"
+    plugin_type="$(xfconf-query -c xfce4-panel -p "$property" 2>/dev/null || true)"
+    plugin_type="$(printf '%s' "$plugin_type" | tr -d '\r\n')"
+    case "$plugin_type" in
+      whiskermenu|applicationsmenu)
+        printf '%s|%s\n' "$plugin_id" "$plugin_type"
+        ;;
+    esac
+  done < <(xfconf-query -c xfce4-panel -l 2>/dev/null || true)
+}
+
 target_files() {
   printf '%s\n' \
     '.gtkrc-2.0' \
@@ -244,6 +262,15 @@ target_files() {
     '.themes/FLASH-Windows10-Light-OLED/cinnamon/metadata.json' \
     '.themes/FLASH-Windows10-Light-OLED/cinnamon/cinnamon.css' \
     '.themes/FLASH-Windows10-Light-OLED/gnome-shell/gnome-shell.css'
+  # Older Whisker Menu releases store settings in per-plugin RC files.
+  # Snapshot only files already present; avoid spawning Xfconf probes while
+  # the backup manifest is repeatedly enumerated during install and restore.
+  local legacy_whisker_file
+  for legacy_whisker_file in "$HOME"/.config/xfce4/panel/whiskermenu-[0-9]*.rc; do
+    [[ -f "$legacy_whisker_file" && ! -L "$legacy_whisker_file" ]] || continue
+    printf '.config/xfce4/panel/%s\n' "${legacy_whisker_file##*/}"
+  done
+
 }
 
 # Older installers and interrupted upgrades could leave literal "\n"
@@ -564,6 +591,28 @@ xfconf_targets() {
       esac
     done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
   fi
+  # Back up only the menu preferences that FLASH will change. Plugin IDs are
+  # discovered from the current panel; panel arrays and geometry are never set.
+  local menu_plugin_id menu_plugin_type menu_property
+  while IFS='|' read -r menu_plugin_id menu_plugin_type; do
+    case "$menu_plugin_type" in
+      whiskermenu)
+        for menu_property in \
+          button-icon button-title show-button-icon show-button-title \
+          launcher-show-name launcher-show-description launcher-show-tooltip \
+          recent-items-max favorites-in-recent default-category \
+          menu-width menu-height menu-opacity; do
+          printf 'xfce4-panel|/plugins/plugin-%s/%s\n' "$menu_plugin_id" "$menu_property"
+        done
+        ;;
+      applicationsmenu)
+        for menu_property in button-icon button-title show-button-title show-menu-icons show-tooltips show-generic-names; do
+          printf 'xfce4-panel|/plugins/plugin-%s/%s\n' "$menu_plugin_id" "$menu_property"
+        done
+        ;;
+    esac
+  done < <(xfce_menu_plugins)
+
 }
 
 xfconf_array_targets() {
@@ -844,6 +893,11 @@ WINDOWS10ICONINDEX
     chmod 0644 "$target"
   done <<'WINDOWS10ICONLIST'
 start-here|start|apps
+xfce4-whiskermenu|start|apps
+org.xfce.panel.whiskermenu|start|apps
+xfce4-panel-menu|start|apps
+applicationsmenu|start|apps
+start-menu|start|apps
 system-file-manager|file-manager|apps
 utilities-system-monitor|taskmgr|apps
 utilities-terminal|terminal|apps
@@ -1036,6 +1090,120 @@ apply_xfce_desktop_icons() {
   xfconf_set xfce4-desktop /desktop-icons/file-icons/show-network-removable true bool || warn "Could not show network locations on the desktop."
 }
 
+
+# Older Whisker versions use a root-level key/value RC file instead of Xfconf.
+# This writer updates root keys only and preserves every other setting/section.
+set_whiskermenu_rc_value() {
+  local file="$1" key="$2" value="$3" temporary
+  [[ -f "$file" && ! -L "$file" ]] || return 1
+  temporary="$(mktemp "${file}.flash-XXXXXX")" || return 1
+  awk -v key="$key" -v value="$value" '
+    BEGIN { root=1; found=0 }
+    /^\[[^]]+\]$/ {
+      if (root && !found) { print key "=" value; found=1 }
+      root=0
+    }
+    root && index($0, key "=") == 1 {
+      if (!found) print key "=" value
+      found=1
+      next
+    }
+    { print }
+    END {
+      if (root && !found) print key "=" value
+    }
+  ' "$file" > "$temporary" || { rm -f -- "$temporary"; return 1; }
+  chmod 0600 "$temporary"
+  mv -f -- "$temporary" "$file"
+}
+
+apply_windows10_whiskermenu_xfconf() {
+  local root="$1"
+  xfconf_set xfce4-panel "$root/button-icon" "start-here" string || return 1
+  xfconf_set xfce4-panel "$root/button-title" "Start" string || return 1
+  xfconf_set xfce4-panel "$root/show-button-icon" true bool || return 1
+  xfconf_set xfce4-panel "$root/show-button-title" false bool || return 1
+  xfconf_set xfce4-panel "$root/launcher-show-name" true bool || return 1
+  xfconf_set xfce4-panel "$root/launcher-show-description" false bool || return 1
+  xfconf_set xfce4-panel "$root/launcher-show-tooltip" true bool || return 1
+  xfconf_set xfce4-panel "$root/recent-items-max" 8 int || return 1
+  xfconf_set xfce4-panel "$root/favorites-in-recent" true bool || return 1
+  # Whisker 2.8+ stores the default category as an enum: Favorites = 0.
+  xfconf_set xfce4-panel "$root/default-category" 0 int || return 1
+  xfconf_set xfce4-panel "$root/menu-width" 520 int || return 1
+  xfconf_set xfce4-panel "$root/menu-height" 580 int || return 1
+  xfconf_set xfce4-panel "$root/menu-opacity" 100 int || return 1
+}
+
+apply_windows10_applicationsmenu_xfconf() {
+  local root="$1"
+  xfconf_set xfce4-panel "$root/button-icon" "start-here" string || return 1
+  xfconf_set xfce4-panel "$root/button-title" "Start" string || return 1
+  xfconf_set xfce4-panel "$root/show-button-title" false bool || return 1
+  xfconf_set xfce4-panel "$root/show-menu-icons" true bool || return 1
+  xfconf_set xfce4-panel "$root/show-tooltips" true bool || return 1
+  xfconf_set xfce4-panel "$root/show-generic-names" false bool || return 1
+}
+
+apply_windows10_start_menu() {
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  local plugin_id plugin_type root rc_file menu_applied=0
+  while IFS='|' read -r plugin_id plugin_type; do
+    root="/plugins/plugin-$plugin_id"
+    case "$plugin_type" in
+      whiskermenu)
+        rc_file="$HOME/.config/xfce4/panel/whiskermenu-$plugin_id.rc"
+        if xfconf-query -c xfce4-panel -p "$root/button-icon" >/dev/null 2>&1 ||
+           xfconf-query -c xfce4-panel -p "$root/show-button-icon" >/dev/null 2>&1; then
+          if apply_windows10_whiskermenu_xfconf "$root"; then
+            info "Windows 10 Start icon and Whisker menu layout applied to existing plugin $plugin_id."
+            menu_applied=1
+          else
+            warn "Whisker plugin $plugin_id exposed Xfconf settings but rejected one or more appearance preferences."
+          fi
+        elif [[ -f "$rc_file" && ! -L "$rc_file" ]]; then
+          local key value
+          while IFS='|' read -r key value; do
+            set_whiskermenu_rc_value "$rc_file" "$key" "$value" ||
+              warn "Could not update Whisker setting $key in $rc_file."
+          done <<'WHISKERSETTINGS'
+button-icon|start-here
+button-title|Start
+show-button-icon|true
+show-button-title|false
+launcher-show-name|true
+launcher-show-description|false
+launcher-show-tooltip|true
+recent-items-max|8
+favorites-in-recent|true
+default-category|0
+display-recent-default|false
+menu-width|520
+menu-height|580
+menu-opacity|100
+WHISKERSETTINGS
+          info "Windows 10 Start icon and Whisker layout saved for legacy plugin $plugin_id; it will reload at the next panel/session start."
+          menu_applied=1
+        else
+          warn "Whisker plugin $plugin_id has no writable supported settings backend; it was left unchanged."
+        fi
+        ;;
+      applicationsmenu)
+        if apply_windows10_applicationsmenu_xfconf "$root"; then
+          info "Windows 10 Start icon applied to existing Applications Menu plugin $plugin_id."
+          menu_applied=1
+        else
+          warn "Applications Menu plugin $plugin_id rejected one or more appearance preferences."
+        fi
+        ;;
+    esac
+  done < <(xfce_menu_plugins)
+
+  if (( ! menu_applied )); then
+    info "No existing Whisker/Applications Menu plugin was found; no panel item was created or changed."
+  fi
+}
+
 choose_existing_icon_theme() {
   local candidate directory
   for candidate in "FLASH-Windows10-Light" "Papirus" "Tela" "Adwaita" "Yaru" "Mint-Y" "Breeze" "hicolor"; do
@@ -1088,6 +1256,9 @@ apply_xfce_appearance() {
   [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set light GTK theme $gtk_theme."
   [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set light icon theme $icon_theme."
   [[ -z "$cursor_theme" ]] || xfconf_set xsettings /Gtk/CursorThemeName "$cursor_theme" || warn "Could not set cursor theme $cursor_theme."
+  # Apply the Start icon only after the FLASH icon theme is selected, so GTK
+  # resolves start-here from the four-pane Windows 10 SVG artwork immediately.
+  apply_windows10_start_menu
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
   xfconf_set xfwm4 /general/double_click_action maximize string || warn "Could not set title-bar double-click maximize."
